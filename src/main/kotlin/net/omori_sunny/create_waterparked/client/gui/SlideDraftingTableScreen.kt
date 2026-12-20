@@ -119,8 +119,9 @@ class SlideDraftingTableScreen(
 
     override fun init() {
         super.init()
-        loadFromSketchSlot()
+        syncSketchSlot()
         buildToolbar()
+        refreshBezierButton()
     }
 
     private fun loadFromSketchSlot() {
@@ -261,6 +262,7 @@ class SlideDraftingTableScreen(
         if (selectedAnchors.isEmpty()) return
         val first = selectedAnchors.firstOrNull()?.let { anchorModes.getOrNull(it) } ?: return
         val next = first.next()
+        pushUndo()
         for (i in selectedAnchors) {
             if (i < anchorModes.size) anchorModes[i] = next
             if (next == BezierMode.SYMMETRIC && i < handles.size && i < inHandles.size) {
@@ -277,6 +279,7 @@ class SlideDraftingTableScreen(
     }
 
     private fun onUndo() {
+        if (syncSketchSlot()) return
         val state = undoStack.removeLastOrNull() ?: return
         redoStack.addLast(EditState(anchors.toList(), handles.toList(), inHandles.toList(), anchorModes.toList()))
         anchors = ArrayList(state.anchors)
@@ -289,6 +292,7 @@ class SlideDraftingTableScreen(
     }
 
     private fun onRedo() {
+        if (syncSketchSlot()) return
         val state = redoStack.removeLastOrNull() ?: return
         undoStack.addLast(EditState(anchors.toList(), handles.toList(), inHandles.toList(), anchorModes.toList()))
         anchors = ArrayList(state.anchors)
@@ -301,6 +305,7 @@ class SlideDraftingTableScreen(
     }
 
     private fun onSave() {
+        if (syncSketchSlot()) return
         if (hasSketch && loopSelfIntersects()) {
             dev.silvergold.simulatedcoasters.client.track.BezierHandleClientSounds.playCreateDeny()
             return
@@ -351,14 +356,27 @@ class SlideDraftingTableScreen(
         return SlideProfile.of(flatA, flatH, flatI, modes, SlideProfile.DEFAULT_TRANSITION)
     }
 
-    public override fun renderBg(graphics: GuiGraphics, partialTicks: Float, mouseX: Int, mouseY: Int) {
+    private fun syncSketchSlot(): Boolean {
         val current = menu.sketchStack()
-        if (!ItemStack.matches(current, lastSketchStack)) {
-            lastSketchStack = current.copy()
-            loadFromSketchSlot()
-            refreshBezierButton()
-            updateToolbarState()
-        }
+        if (ItemStack.matches(current, lastSketchStack)) return false
+
+        lastSketchStack = current.copy()
+        // Changes from the previous item must never apply to the new sketch.
+        undoStack.clear()
+        redoStack.clear()
+        if (dragAnchor >= 0 || dragHandle >= 0 || dragInHandle >= 0) setDragging(false)
+        dragAnchor = -1
+        dragHandle = -1
+        dragInHandle = -1
+        lastSoundPos = null
+        loadFromSketchSlot()
+        refreshBezierButton()
+        updateToolbarState()
+        return true
+    }
+
+    public override fun renderBg(graphics: GuiGraphics, partialTicks: Float, mouseX: Int, mouseY: Int) {
+        syncSketchSlot()
         graphics.blit(BACKGROUND, leftPos, topPos, 0f, 0f, imageWidth, PANEL_H, 256, 256)
         graphics.blit(
             SLIDER_TRACK,
