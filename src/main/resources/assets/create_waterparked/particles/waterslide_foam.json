@@ -1,0 +1,16 @@
+{
+  "textures": [
+    "create_waterparked:waterslide_foam",
+    "create_waterparked:waterslide_foam_1",
+    "create_waterparked:waterslide_foam_2",
+    "create_waterparked:waterslide_foam_3",
+    "create_waterparked:waterslide_boil",
+    "create_waterparked:waterslide_boil_1",
+    "create_waterparked:waterslide_boil_2",
+    "create_waterparked:waterslide_boil_3",
+    "create_waterparked:waterslide_crown",
+    "create_waterparked:waterslide_crown_1",
+    "create_waterparked:waterslide_crown_2",
+    "create_waterparked:waterslide_crown_3"
+  ]
+}

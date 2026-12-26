@@ -1,8 +1,16 @@
 {
   "textures": [
-    "minecraft:splash_0",
-    "minecraft:splash_1",
-    "minecraft:splash_2",
-    "minecraft:splash_3"
+    "create_waterparked:waterslide_drop",
+    "create_waterparked:waterslide_drop_1",
+    "create_waterparked:waterslide_drop_2",
+    "create_waterparked:waterslide_drop_3",
+    "create_waterparked:waterslide_sheet",
+    "create_waterparked:waterslide_sheet_1",
+    "create_waterparked:waterslide_sheet_2",
+    "create_waterparked:waterslide_sheet_3",
+    "create_waterparked:waterslide_thread",
+    "create_waterparked:waterslide_thread_1",
+    "create_waterparked:waterslide_thread_2",
+    "create_waterparked:waterslide_thread_3"
   ]
 }

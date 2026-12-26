@@ -15,4 +15,8 @@ object ModParticles {
     val WATER_SLIDE_SPLASH: SimpleParticleType by REGISTRY.register("waterslide_splash") { ->
         SimpleParticleType(false)
     }
+    val WATER_SLIDE_MIST: SimpleParticleType by REGISTRY.register("waterslide_mist") { -> SimpleParticleType(false) }
+    val WATER_SLIDE_FOAM: SimpleParticleType by REGISTRY.register("waterslide_foam") { -> SimpleParticleType(false) }
+    val WATER_SLIDE_BUBBLE: SimpleParticleType by REGISTRY.register("waterslide_bubble") { -> SimpleParticleType(false) }
+    val WATER_SLIDE_SPARK: SimpleParticleType by REGISTRY.register("waterslide_spark") { -> SimpleParticleType(false) }
 }
