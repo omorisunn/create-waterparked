@@ -50,6 +50,7 @@ base {
 
 tasks.named('jar') {
     archiveClassifier = "coaster${project.simulatedcoasters_version}"
+    from(rootProject.file('LICENSE'))
 }
 
 configurations.matching { it.name == 'testRuntimeClasspath' }.all {
