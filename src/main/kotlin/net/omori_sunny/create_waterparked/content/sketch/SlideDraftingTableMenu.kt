@@ -55,6 +55,7 @@ class SlideDraftingTableMenu(
         if (index == SKETCH_SLOT) {
             if (moveItemStackTo(stack, 1, slots.size, false)) {
                 slot.onQuickCraft(stack, copy)
+                slot.setChanged()
             }
         } else {
             if (stack.item === ModItems.SLIDE_SKETCH && !getSlot(SKETCH_SLOT).hasItem()) {
