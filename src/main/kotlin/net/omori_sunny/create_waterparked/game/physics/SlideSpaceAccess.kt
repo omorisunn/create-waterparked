@@ -22,12 +22,14 @@ interface SlideSpaceAccess {
     fun worldNormalToLocal(world: Vec3): Vec3
     fun worldVelocityAt(localPos: Vec3): Vec3
     fun localGravity(): Vec3
+    fun worldVector(p: Vec3, v: Vec3): Vec3 = toWorld(p.add(v)).subtract(toWorld(p))
+    fun localVector(pWorld: Vec3, v: Vec3): Vec3 = worldToLocal(pWorld.add(v)).subtract(worldToLocal(pWorld))
 }
 
 class MainSlideSpaceAccess(override val level: ServerLevel) : SlideSpaceAccess {
     override val space: SlideSpace = SlideSpace.Main
     private val gravity = Vec3(0.0, -32.0, 0.0)
-    override fun getBlockEntity(pos: BlockPos): BlockEntity? = level.getBlockEntity(pos)
+    override fun getBlockEntity(pos: BlockPos): BlockEntity? = if (level.hasChunkAt(pos)) level.getBlockEntity(pos) else null
     override fun getBlockState(pos: BlockPos): BlockState = level.getBlockState(pos)
     override fun toWorld(local: Vec3): Vec3 = local
     override fun toWorldNormal(local: Vec3): Vec3 = local.normalize()
@@ -42,10 +44,9 @@ class SubSlideSpaceAccess(
     val sub: ServerSubLevel
 ) : SlideSpaceAccess {
     override val space: SlideSpace = SlideSpace.SubLevel(sub.uniqueId)
-    private val gravity: Vec3 by lazy { worldNormalToLocal(Vec3(0.0, -32.0, 0.0)) }
 
     // sub level blocks sit at plot global positions, treated as local
-    override fun getBlockEntity(pos: BlockPos): BlockEntity? = level.getBlockEntity(pos)
+    override fun getBlockEntity(pos: BlockPos): BlockEntity? = if (level.hasChunkAt(pos)) level.getBlockEntity(pos) else null
     override fun getBlockState(pos: BlockPos): BlockState = level.getBlockState(pos)
 
     override fun toWorld(local: Vec3): Vec3 {
@@ -68,7 +69,7 @@ class SubSlideSpaceAccess(
         return JOMLConversion.toMojang(out)
     }
 
-    override fun localGravity(): Vec3 = gravity
+    override fun localGravity(): Vec3 = localVector(Vec3.ZERO, Vec3(0.0,-32.0,0.0))
 
     override fun worldVelocityAt(localPos: Vec3): Vec3 =
         Sable.HELPER.getVelocity(level, sub, localPos)

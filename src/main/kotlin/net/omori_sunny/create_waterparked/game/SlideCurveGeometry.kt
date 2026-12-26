@@ -76,35 +76,43 @@ object SlideCurveGeometry {
         r1: Float,
         spacing: Double = 0.5,
         includeExtensions: Boolean = true
-    ): List<Frame> {
+    ): List<Frame> = sampleFrames(level, bc, r0, r1, spacing, includeExtensions, null)
+
+    private fun sampleFrames(level: Level, bc: BezierConnection, r0: Float, r1: Float,
+                             spacing: Double, includeExtensions: Boolean, access: SlideSpaceAccess?): List<Frame> =
+        sampleFrames(level, bc, r0, r1, spacing, includeExtensions, access, emptyMap())
+
+    /** A proposal replaces the entire map for a changed endpoint, including a cleared sketch. */
+    internal fun sampleEditFrames(level: Level, bc: BezierConnection, r0: Float, r1: Float,
+                                  profiles: Map<BlockPos, Map<BlockPos, SlideProfile>>): List<Frame> =
+        sampleFrames(level, bc, r0, r1, .0625, false, null, profiles)
+
+    private fun sampleFrames(level: Level, bc: BezierConnection, r0: Float, r1: Float,
+                             spacing: Double, includeExtensions: Boolean, access: SlideSpaceAccess?,
+                             profiles: Map<BlockPos, Map<BlockPos, SlideProfile>>): List<Frame> {
+        if (!r0.isFinite() || !r1.isFinite() || !spacing.isFinite() || spacing <= 0.0) return emptyList()
         val count = bc.getSegmentCount().coerceAtLeast(1)
         val ts = FloatArray(count + 1) { i ->
             if (i == 0) 0f else if (i == count) 1f else bc.getSegmentT(i)
         }
-        val own = curveProfile(level, bc)
-        val before = neighborProfile(level, bc, atFirst = true)
-        val after = neighborProfile(level, bc, atFirst = false)
-        val length = bc.length.coerceAtLeast(0.01)
-        val window0 = (transitionOf(own, before) / length).toFloat().coerceIn(0f, 0.45f)
-        val window1 = (transitionOf(own, after) / length).toFloat().coerceIn(0f, 0.45f)
-        fun sectionAt(t: Float): FloatArray? {
-            if (own == null && before == null && after == null) return null
-            val ownRadii = own?.radii ?: SlideProfile.CIRCLE
-            var s = SlideProfile.blendShared(before?.radii, ownRadii, SlideProfile.smoothstep((t / window0).coerceIn(0f, 1f)))
-            // own at t <= 1-window1, the downstream neighbour's shape at t=1
-            s = SlideProfile.blendShared(s, after?.radii, SlideProfile.smoothstep(((t - (1f - window1)) / window1).coerceIn(0f, 1f)))
-            return s
+        val sectionAt = sectionSampler(level, bc, access, profiles)
+        fun extension(first: Boolean): Float {
+            if (!includeExtensions) return 0f
+            if (access == null) return openEndExtension(level,bc,first)
+            val be = access.getBlockEntity(if (first) bc.bePositions.first else bc.bePositions.second)
+                as? CoasterAnchorpointBlockEntity ?: return 0f
+            return if (be.legCount() == 1) be.openEndExtensionBlocks else 0f
         }
 
         val coarse = ArrayList<Frame>(count + 3)
-        val ext0 = if (includeExtensions) openEndExtension(level, bc, atFirst = true) else 0f
+        val ext0 = extension(true)
         if (ext0 > 0.01f) {
             val first = frameAt(level, bc, 0f, r0, r1, sectionAt(0f))
             coarse += Frame(0f, first.center.subtract(first.tangent.scale(ext0.toDouble())),
                 first.tangent, first.lateral, first.up, r0, first.profile)
         }
         for (t in ts) coarse += frameAt(level, bc, t, r0, r1, sectionAt(t))
-        val ext1 = if (includeExtensions) openEndExtension(level, bc, atFirst = false) else 0f
+        val ext1 = extension(false)
         if (ext1 > 0.01f) {
             val last = frameAt(level, bc, 1f, r0, r1, sectionAt(1f))
             coarse += Frame(1f, last.center.add(last.tangent.scale(ext1.toDouble())),
@@ -115,6 +123,7 @@ object SlideCurveGeometry {
         val out = ArrayList<Frame>(coarse.size * 4)
         var prevLat: Vec3? = null
         fun push(f: Frame) {
+            if (out.lastOrNull()?.center?.distanceToSqr(f.center)?.let { it < ZERO_EPS } == true) return
             var lat = f.lateral
             var up = f.up
             if (prevLat != null && lat.dot(prevLat!!) < 0.0) {
@@ -133,7 +142,8 @@ object SlideCurveGeometry {
             for (j in 1 until steps) {
                 val f = j.toDouble() / steps
                 val t = a.t + (b.t - a.t) * f.toFloat()
-                push(frameAt(level, bc, t, r0, r1, sectionAt(t)))
+                push(if (a.t == b.t) a.copy(center = a.center.lerp(b.center,f))
+                    else frameAt(level, bc, t, r0, r1, sectionAt(t)))
             }
             push(b)
         }
@@ -147,21 +157,34 @@ object SlideCurveGeometry {
         r1: Float,
         spacing: Double = 0.5,
         includeExtensions: Boolean = true
-    ): List<Frame> = sampleFrames(access.level, bc, r0, r1, spacing, includeExtensions)
+    ): List<Frame> = sampleFrames(access.level, bc, r0, r1, spacing, includeExtensions, access)
 
-    fun sectionSampler(level: Level, bc: BezierConnection): (Float) -> FloatArray? {
-        val own = curveProfile(level, bc)
-        val before = neighborProfile(level, bc, atFirst = true)
-        val after = neighborProfile(level, bc, atFirst = false)
+    fun sectionSampler(level: Level, bc: BezierConnection): (Float) -> FloatArray? = sectionSampler(level,bc,null)
+
+    private fun sectionSampler(level: Level, bc: BezierConnection, access: SlideSpaceAccess?): (Float) -> FloatArray? =
+        sectionSampler(level, bc, access, emptyMap())
+
+    private fun sectionSampler(level: Level, bc: BezierConnection, access: SlideSpaceAccess?,
+                               profiles: Map<BlockPos, Map<BlockPos, SlideProfile>>): (Float) -> FloatArray? {
+        fun get(pos: BlockPos) = (if (access == null) level.getBlockEntity(pos) else access.getBlockEntity(pos)) as? WaterslideAnchorBlockEntity
+        val a = bc.bePositions.first
+        val b = bc.bePositions.second
+        val first = get(a)
+        val second = get(b)
+        val from = profiles[a] ?: first?.curveProfiles.orEmpty()
+        val to = profiles[b] ?: second?.curveProfiles.orEmpty()
+        val own = from[b] ?: to[a]
+        val before = neighborProfile(first, b, from)
+        val after = neighborProfile(second, a, to)
         if (own == null && before == null && after == null) return { null }
         val length = bc.length.coerceAtLeast(0.01)
         val window0 = (transitionOf(own, before) / length).toFloat().coerceIn(0f, 0.45f)
         val window1 = (transitionOf(own, after) / length).toFloat().coerceIn(0f, 0.45f)
         return { t ->
             val ownRadii = own?.radii ?: SlideProfile.CIRCLE
-            var s = SlideProfile.blendShared(before?.radii, ownRadii, SlideProfile.smoothstep((t / window0).coerceIn(0f, 1f)))
+            var s = if (window0 <= 0f) ownRadii else SlideProfile.blendShared(before?.radii, ownRadii, SlideProfile.smoothstep((t / window0).coerceIn(0f, 1f)))
             // own at t <= 1-window1, the downstream neighbour's shape at t=1
-            s = SlideProfile.blendShared(s, after?.radii, SlideProfile.smoothstep(((t - (1f - window1)) / window1).coerceIn(0f, 1f)))
+            if (window1 > 0f) s = SlideProfile.blendShared(s, after?.radii, SlideProfile.smoothstep(((t - (1f - window1)) / window1).coerceIn(0f, 1f)))
             s
         }
     }
@@ -189,15 +212,13 @@ object SlideCurveGeometry {
         return (level.getBlockEntity(b) as? WaterslideAnchorBlockEntity)?.curveProfileFor(a)
     }
 
-    private fun neighborProfile(level: Level, bc: BezierConnection, atFirst: Boolean): SlideProfile? {
-        val self = if (atFirst) bc.bePositions.first else bc.bePositions.second
-        val peer = if (atFirst) bc.bePositions.second else bc.bePositions.first
-        val be = level.getBlockEntity(self) as? WaterslideAnchorBlockEntity ?: return null
+    private fun neighborProfile(be: WaterslideAnchorBlockEntity?, peer: BlockPos, profiles: Map<BlockPos, SlideProfile>): SlideProfile? {
+        if (be == null) return null
         val key = peer.immutable()
         return be.anchorPeerCurvesView.keys
             .filter { it != key }
             .sortedBy { it.asLong() }
-            .firstNotNullOfOrNull { be.curveProfileFor(it) }
+            .firstNotNullOfOrNull { profiles[it] }
     }
 
     private fun transitionOf(own: SlideProfile?, neighbor: SlideProfile?): Double =

@@ -176,7 +176,9 @@ class SlideProfile private constructor(
             modes: ByteArray?,
             transition: Float
         ): SlideProfile? {
-            if (anchors.size < 6 || handles.size != anchors.size) return null
+            if (anchors.size !in 6..1024 || anchors.size % 2 != 0 || handles.size != anchors.size ||
+                !transition.isFinite() || anchors.any { !it.isFinite() } || handles.any { !it.isFinite() } ||
+                inHandles?.any { !it.isFinite() } == true) return null
             val count = anchors.size / 2
             val cleanIn = if (inHandles != null && inHandles.size == anchors.size) inHandles.copyOf() else null
             val cleanModes = if (modes != null && modes.size == count) {
