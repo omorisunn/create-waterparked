@@ -1,681 +1,336 @@
 package net.omori_sunny.create_waterparked.client.water
 
+import com.simibubi.create.content.contraptions.AbstractContraptionEntity
 import com.simibubi.create.content.trains.track.BezierConnection
+import dev.ryanhcode.sable.Sable
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer
 import dev.ryanhcode.sable.companion.math.JOMLConversion
 import dev.ryanhcode.sable.sublevel.ClientSubLevel
-import net.omori_sunny.create_waterparked.CreateWaterparked
-import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeMesh
-import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeVisual
-import net.omori_sunny.create_waterparked.client.render.WaterslideCurveRenderer
-import net.omori_sunny.create_waterparked.content.waterslide.SectorMaterial
-import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorConfig
-import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorLayout
-import net.omori_sunny.create_waterparked.content.waterslide.WaterslideTrackMaterials
-import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
-import net.omori_sunny.create_waterparked.game.SlideProfile
-import net.omori_sunny.create_waterparked.game.physics.SlideSpace
-import net.omori_sunny.create_waterparked.game.water.ServerWaterSimulation
-import net.omori_sunny.create_waterparked.network.WaterslideWaterSyncPayload
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
-import net.minecraft.resources.ResourceKey
-import net.minecraft.util.Mth
 import net.minecraft.world.level.Level
+import net.minecraft.world.level.material.Fluids
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
-import net.neoforged.api.distmarker.Dist
-import net.neoforged.api.distmarker.OnlyIn
+import net.neoforged.neoforge.fluids.FluidStack
+import net.omori_sunny.create_waterparked.client.water.render.LiquidFlowCoordinates as Flow
+import net.omori_sunny.create_waterparked.client.water.render.WetCoverage
+import net.omori_sunny.create_waterparked.client.water.sync.FlowReceiver
+import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity
+import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorConfig
+import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
+import net.omori_sunny.create_waterparked.game.flow.api.*
+import net.omori_sunny.create_waterparked.game.flow.solver.FrozenEdge
+import net.omori_sunny.create_waterparked.game.flow.solver.FlowSource
+import net.omori_sunny.create_waterparked.game.flow.solver.SweptFlowSolver
+import net.omori_sunny.create_waterparked.game.flow.solver.SurfaceProfileBuilder
+import net.omori_sunny.create_waterparked.game.physics.SlideSpace
+import net.omori_sunny.create_waterparked.network.flow.ReplicatedEdge
 import org.joml.Vector3d
-import kotlin.math.cos
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.roundToLong
-import kotlin.math.sin
+import java.lang.ref.WeakReference
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 
-// client water data warehouse fed by the server simulation
-@OnlyIn(Dist.CLIENT)
+/** One immutable map per logical space. A scene is never a world subscription. */
 object WaterFlowSimulation {
-
-    const val WATER_V_CYCLES_PER_BLOCK = 1.0f
-
-    private val DEBUG = CreateWaterparked.LOGGER.isDebugEnabled
-
-    data class CurveWater(
-        val exists: Boolean,
-        val flowSign: Float,
-        val segments: List<ServerWaterSimulation.WaterSegment>,
-        val exit: ServerWaterSimulation.ExitInfo?
-    )
-
-    private data class TubeSeg(
-        val a: Vec3,
-        val b: Vec3,
-        val r0: Float,
-        val r1: Float,
-        val edge: Pair<Long, Long>,
-        val lat: Vec3,
-        val up: Vec3,
-        val profile: FloatArray? = null
-    ) {
-        fun outerAt(t: Float, radial: Vec3): Float {
-            val centerline = r0 + (r1 - r0) * t
-            if (profile == null || radial.lengthSqr() < 1.0E-12) return centerline
-            val angle = Math.toDegrees(
-                kotlin.math.atan2(radial.dot(up), radial.dot(lat))
-            ).toFloat()
-            return centerline * SlideProfile.multiplierAt(profile, angle)
-        }
-    }
-
-    private val fields = HashMap<String, HashMap<Pair<Long, Long>, CurveWater>>()
-    private val segCache = HashMap<Pair<ResourceKey<Level>, String>, Pair<String, List<TubeSeg>>>()
-    private var version = 0
-    private var debugPolylines: List<List<Vec3>> = emptyList()
-    private var streamCacheVersion = -1
-    private val streamCache = HashMap<String, Pair<List<List<Vec3>>, List<List<Vec3>>>>()
-
-    @JvmStatic
-    fun debugPolylines(): List<List<Vec3>> = debugPolylines
-
-    @JvmStatic
-    fun applyDebugTrajectories(polylines: List<List<Vec3>>) {
-        debugPolylines = polylines
-    }
-
-    @JvmStatic
-    fun clearDebugTrajectories() {
-        debugPolylines = emptyList()
-    }
-
-    @JvmStatic
-    fun version(): Int = version
-
-    @JvmStatic
-    fun bumpVersion() {
-        version++
-    }
-
-    @JvmStatic
-    fun injectPonderField(level: Level, bc: BezierConnection, speed: Float) {
-        val edge = edgeKeyOf(bc)
-        val total = bc.getSegmentCount().coerceAtLeast(1)
-        val segments = (0 until total).map { i ->
-            net.omori_sunny.create_waterparked.game.water.ServerWaterSimulation.WaterSegment(
-                i.toFloat() + 0.5f, speed
-            )
-        }
-        val target = HashMap<Pair<Long, Long>, CurveWater>()
-        target[edge] = CurveWater(true, 1f, segments, null)
-        fields[SlideSpace.Main.cacheKey(level)] = target
-        bumpVersion()
-        WaterslideTubeVisual.refreshAll()
-    }
-
-    @JvmStatic
-    fun clearPonderField(bc: BezierConnection) {
-        val edge = edgeKeyOf(bc)
-        var removed = false
-        for (map in fields.values) {
-            if (map.containsKey(edge)) {
-                @Suppress("UNCHECKED_CAST")
-                (map as? HashMap<Pair<Long, Long>, CurveWater>)?.remove(edge)
-                removed = true
+    private fun freeze(data: ReplicatedEdge) = if (data.frames.size < 2) null else FrozenEdge(data.field.edge, data.frames,
+        data.config ?: WaterslideSectorConfig.defaultConfig(), Vec3(0.0,-32.0,0.0), false, false)
+    class CurveWater internal constructor(val data: ReplicatedEdge, internal val geometry: FrozenEdge?,internal val body: Flow.Shape) {
+        val shape: Any get() = body
+        internal val coordinates get() = body.coordinates
+        val field = data.field
+        val exists = field.wetSpans.isNotEmpty()
+        internal val first = BlockPos.of(field.edge.primaryStart)
+        internal val last = BlockPos.of(field.edge.primaryEnd)
+        internal val bounds = data.frames.firstOrNull()?.let { frame ->
+            var box = AABB(frame.center,frame.center)
+            var radius = 0.0
+            for (f in data.frames) {
+                box = box.minmax(AABB(f.center,f.center))
+                radius = maxOf(radius,(f.radius*f.maxMultiplier).toDouble())
             }
+            box.inflate(radius+.05)
         }
-        if (removed) {
-            bumpVersion()
-            WaterslideTubeVisual.refreshAll()
+        internal val jetBounds = field.exits.fold(null as AABB?) { box,exit ->
+            var result = box
+            for (p in exit.flight) {
+                val point = AABB(p.position,p.position)
+                result = result?.minmax(point) ?: point
+            }
+            result
         }
     }
+    private val snapshots = ConcurrentHashMap<FlowSpaceKey, Map<SlideEdgeKey, CurveWater>>()
+    private val versions = ConcurrentHashMap<FlowSpaceKey, MutableMap<Long, Int>>()
+    private val carriers = ConcurrentHashMap<java.util.UUID,WeakReference<AbstractContraptionEntity>>()
+    @Volatile private var epoch: Long? = null
+    @Volatile private var rev = 0
+    private var debug = emptyList<List<Vec3>>()
+    private var handle: AutoCloseable? = null
+    private class Scene(val level: WeakReference<Level>, val handle: AutoCloseable)
+    private val scenes = ConcurrentHashMap<FlowSpaceKey.Ponder, Scene>()
+    private val view = object : SlideFlowReadView {
+        override fun field(edge: SlideEdgeKey) = snapshots[edge.space]?.get(edge)?.field
+        override fun surface(field: SlideSurfaceField, s: Double, lateral01: Double): SurfaceSample? {
+            val record = snapshots[field.edge.space]?.get(field.edge) ?: return null
+            if (record.field !== field) return null
+            return SurfaceProfileBuilder.surface(record.geometry ?: return null, field, s, lateral01)
+        }
+    }
+    fun install() { if (handle == null) handle = ClientFlowViews.register(view) }
+    fun tick() {
+        install(); FlowReceiver.tick()
+        if (scenes.isNotEmpty()) for ((k,v) in scenes) if (v.level.get() == null) endScene(k)
+    }
+    fun currentEpoch() = epoch ?: 0L
+    internal fun hasEpoch() = epoch != null
+    private fun scene(level: Level) = scenes.entries.firstOrNull { it.value.level.get() === level }?.key
+    fun beginScene(level: Level): FlowSpaceKey.Ponder {
+        require(level !== Minecraft.getInstance().level)
+        scene(level)?.let { endScene(it) }
+        val key = FlowSpaceKey.Ponder.fresh()
+        scenes[key] = Scene(WeakReference(level), ClientFlowViews.registerScene(key, view))
+        return key
+    }
+    fun endScene(key: FlowSpaceKey.Ponder) {
+        val old = scenes.remove(key) ?: return
+        old.handle.close(); snapshots.remove(key); versions.remove(key); rev++
+    }
+    fun endScenes() { for (k in scenes.keys.toList()) endScene(k) }
+    fun publishScene(key: FlowSpaceKey.Ponder, fields: Collection<SlideSurfaceField>) {
+        val level = scenes[key]?.level?.get() ?: return
+        publish(key, fields.map { f ->
+            require(f.edge.space == key)
+            val a = BlockPos.of(f.edge.primaryStart); val b = BlockPos.of(f.edge.primaryEnd)
+            val be = level.getBlockEntity(a) as? WaterslideAnchorBlockEntity
+            val bc = be?.anchorPeerCurvesView?.get(b)
+            val frames = if (bc == null) emptyList() else SlideCurveGeometry.sampleFrames(level, bc, be.radius, SlideCurveGeometry.radiusAt(level,b))
+            ReplicatedEdge(f, frames, be?.sectorConfigFor(b)?.copyOf())
+        })
+    }
+    @JvmStatic @JvmOverloads fun injectPonderField(level: Level, bc: BezierConnection, speed: Float,
+        fluid: SlideFluidSpec = SlideFluidSpec(FluidStack(Fluids.WATER,1), FluidCategory.WATER)) {
+        solveScene(level,listOf(if (bc.isPrimary) bc else bc.secondary()),speed,fluid,replace=false)
+    }
 
-    @JvmStatic
-    fun applySync(payload: WaterslideWaterSyncPayload) {
+    /** Freeze each curve once. The solver and the replicated geometry must use the same radii. */
+    internal fun solveScene(level: Level, curves: List<BezierConnection>, speed: Float?, spec: SlideFluidSpec?,
+                            entrances: Set<BlockPos> = emptySet(), replace: Boolean = true) {
+        if (level === Minecraft.getInstance().level || speed?.isFinite()==false) return
+        if (speed==null) { scene(level)?.let { publish(it,emptyList()) }; return }
+        val k = scene(level) ?: beginScene(level)
+        val fluid = spec ?: SlideFluidSpec(FluidStack(Fluids.WATER,1), FluidCategory.WATER)
+        val edges = curves.mapNotNull { primary ->
+            val a = primary.bePositions.first; val b = primary.bePositions.second
+            val frames = SlideCurveGeometry.sampleFrames(level,primary,SlideCurveGeometry.radiusAt(level,a),SlideCurveGeometry.radiusAt(level,b))
+            if (frames.size<2) return@mapNotNull null
+            val cfg = (level.getBlockEntity(a) as? WaterslideAnchorBlockEntity)?.sectorConfigFor(b) ?: WaterslideSectorConfig.defaultConfig()
+            FrozenEdge(SlideEdgeKey(k,a,b),frames,cfg,Vec3(.0,-32.0,.0),false,false)
+        }.sortedWith(compareBy({ it.key.primaryStart },{ it.key.primaryEnd }))
+        val generation = rev.toLong()+1
+        val fields = if (speed==0f) edges.map { still(it,fluid,generation) } else {
+            val nodes = HashMap<Long,MutableList<FrozenEdge>>()
+            for (e in edges) for (node in listOf(e.key.primaryStart,e.key.primaryEnd)) nodes.getOrPut(node) { ArrayList() }.add(e)
+            val seen = HashSet<FrozenEdge>(); val sources = ArrayList<FlowSource>()
+            for (root in edges) {
+                if (!seen.add(root)) continue
+                val component = arrayListOf(root)
+                var i=0
+                while (i<component.size) {
+                    val e=component[i++]
+                    for (node in listOf(e.key.primaryStart,e.key.primaryEnd))
+                        for (next in nodes.getValue(node)) if (seen.add(next)) component.add(next)
+                }
+                fun entry(e: FrozenEdge) = if (speed<0) e.key.primaryEnd else e.key.primaryStart
+                val ids=component.flatMap { listOf(it.key.primaryStart,it.key.primaryEnd) }.distinct()
+                val explicit=ids.filter { BlockPos.of(it) in entrances }
+                val ends=ids.filter { nodes.getValue(it).size==1 }
+                val loop=explicit.isEmpty() && ends.isEmpty()
+                val starts=when {
+                    loop -> listOf(entry(root))
+                    explicit.isNotEmpty() -> explicit
+                    else -> listOf(ends.minWith(compareBy({ id -> entry(nodes.getValue(id).single())!=id },{ id -> id })))
+                }
+                for (node in starts) sources += FlowSource(node,fluid,.2,initialSpeed=abs(speed.toDouble()),
+                    target=if (loop) root.key else null)
+            }
+            SweptFlowSolver(edges,512.0,.01,.5,30.0).solve(sources,generation,generation,generation)
+        }
+        val other=if (replace) emptyList() else snapshots[k].orEmpty().values.filter { old -> edges.none { it.key==old.field.edge } }.map { it.data }
+        publish(k,other+fields.mapIndexed { i,field -> ReplicatedEdge(field,edges[i].frames,edges[i].sectors) })
+    }
+
+    private fun still(edge: FrozenEdge,fluid: SlideFluidSpec,generation: Long): SlideSurfaceField {
+        val sections = ArrayList<SurfaceCrossSection>()
+        val runs = ArrayList<WetSpan>()
+        fun flush() {
+            if (sections.size > 1) runs += WetSpan(sections.first().s,sections.last().s,0,fluid,.0,fluxQ=.2,sections=sections)
+            sections.clear()
+        }
+        for (s in edge.arc) {
+            val f = SurfaceProfileBuilder.section(edge,s,.0,0,.2,fluid.relativeViscosity,.0,sections.lastOrNull())
+            if (f == null) flush() else sections.add(f)
+        }
+        flush()
+        return SlideSurfaceField(edge.key,edge.length,generation,runs)
+    }
+    fun clearPonderField(level: Level, bc: BezierConnection) {
+        val k = scene(level) ?: return
+        val id = SlideEdgeKey(k,bc.bePositions.first,bc.bePositions.second)
+        publish(k, snapshots[k].orEmpty().values.filter { it.field.edge != id }.map { it.data })
+    }
+    private fun unchanged(a: ReplicatedEdge, b: ReplicatedEdge, geometryOnly: Boolean = false): Boolean {
+        if (a === b) return true
+        val x = a.field; val y = b.field
+        if ((!geometryOnly && (x.generation != y.generation || x.geometryRev != y.geometryRev || x.sourceRev != y.sourceRev)) || x.primaryDirection != y.primaryDirection ||
+            x.length != y.length || x.wetSpans.size != y.wetSpans.size || x.junctions.size != y.junctions.size || x.exits.size != y.exits.size ||
+            a.config?.startAngle != b.config?.startAngle || a.config?.sectors != b.config?.sectors || a.frames.size != b.frames.size) return false
+        for (i in a.frames.indices) {
+            val u = a.frames[i]; val v = b.frames[i]
+            if (u.t != v.t || u.center != v.center || u.tangent != v.tangent || u.lateral != v.lateral || u.up != v.up || u.radius != v.radius || !u.profile.contentEquals(v.profile)) return false
+        }
+        for (i in x.wetSpans.indices) {
+            val u = x.wetSpans[i]; val v = y.wetSpans[i]
+            if (u.arc != v.arc || u.flowSign != v.flowSign || u.fluid != v.fluid || u.runId != v.runId || u.sourceId != v.sourceId ||
+                u.avgSpeed != v.avgSpeed || u.minSpeed != v.minSpeed || u.maxSpeed != v.maxSpeed || u.fluxQ != v.fluxQ || u.sections != v.sections) return false
+        }
+        for (i in x.junctions.indices) {
+            val u = x.junctions[i]; val v = y.junctions[i]
+            if (u.anchor != v.anchor || u.runId != v.runId || u.frame != v.frame || u.section != v.section || u.fluidKey != v.fluidKey ||
+                u.vertices != v.vertices || u.dTimeDs != v.dTimeDs || u.phase != v.phase) return false
+        }
+        for (i in x.exits.indices) {
+            val u = x.exits[i]; val v = y.exits[i]
+            if (geometryOnly) {
+                if (u.s != v.s || u.runId != v.runId || u.fluid != v.fluid || (u.flight.size < 2) != (v.flight.size < 2)) return false
+                continue
+            }
+            if (u.s != v.s || u.origin != v.origin || u.velocity != v.velocity || u.frame != v.frame || u.fluid != v.fluid || u.fluxQ != v.fluxQ ||
+                u.runId != v.runId || u.target != v.target || u.target?.primaryDirection != v.target?.primaryDirection || u.flight != v.flight || u.impact != v.impact) return false
+        }
+        return true
+    }
+    internal fun publish(k: FlowSpaceKey, entries: List<ReplicatedEdge>) {
+        if (k is FlowSpaceKey.World) { install(); require(epoch == null || k.epoch == epoch); epoch = k.epoch }
+        val old = snapshots[k].orEmpty()
+        val reusable = HashMap<SlideEdgeKey,CurveWater>()
+        val geometry = entries.associate { e ->
+            require(e.field.edge.space == k)
+            val prior = old[e.field.edge]?.takeIf { unchanged(it.data,e,true) }
+            if (prior != null) reusable[e.field.edge] = prior
+            e.field.edge to (prior?.geometry ?: freeze(e))
+        }
+        // An unchanged local edge can still inherit a different upstream prefix or wall inset.
+        val tracks = Flow.connect(entries.flatMap { Flow.spans(it,geometry[it.field.edge]) },old.mapValues { it.value.coordinates })
+        val next = entries.associate { e ->
+            val coords = tracks[e.field.edge].orEmpty()
+            val prior = reusable[e.field.edge]
+            val body = Flow.shape(coords,prior?.body)
+            e.field.edge to if (prior!=null && prior.body===body && unchanged(prior.data,e)) prior
+                else CurveWater(e,geometry[e.field.edge],body)
+        }
+        val changed = (old.keys + next.keys).filter { old[it] !== next[it] }
+        if (changed.isEmpty()) return
+        if (next.isEmpty()) {
+            snapshots.remove(k); versions.remove(k)
+            if (k is FlowSpaceKey.Contraption) carriers.remove(k.contraptionId)
+        } else {
+            snapshots[k] = next
+            val v = versions.computeIfAbsent(k) { ConcurrentHashMap() }
+            val version = rev+1
+            for (e in changed) { v[e.primaryStart] = version; v[e.primaryEnd] = version }
+        }
+        rev++ // publish only after all per-anchor versions are visible
+    }
+    fun key(level: Level, space: SlideSpace): FlowSpaceKey? {
+        if (level !== Minecraft.getInstance().level) return scene(level)
+        val e = epoch ?: return null
+        val d = level.dimension().location()
+        return when (space) {
+            SlideSpace.Main -> FlowSpaceKey.Main(e,d)
+            is SlideSpace.SubLevel -> FlowSpaceKey.SubLevel(e,d,space.id)
+            is SlideSpace.Contraption -> (level.getEntity(space.entityId) as? AbstractContraptionEntity)?.let { FlowSpaceKey.Contraption(e,d,it.uuid) }
+        }
+    }
+    fun versionAt(space: FlowSpaceKey?, pos: BlockPos) = if (space == null) 0 else versions[space]?.get(pos.asLong()) ?: 0
+    fun versionAt(level: Level, pos: BlockPos) = versionAt(key(level, SlideSpace.ofLevelAndSub(level,pos)),pos)
+    @JvmStatic fun version() = rev
+    @JvmStatic fun resultFor(level: Level, space: SlideSpace, bc: BezierConnection) = fieldFor(level,space,bc.bePositions.first,bc.bePositions.second)
+    @JvmStatic fun resultFor(level: Level, bc: BezierConnection) = resultFor(level,SlideSpace.ofLevelAndSub(level,bc.bePositions.first),bc)
+    fun fieldFor(level: Level, space: SlideSpace, a: BlockPos, b: BlockPos): CurveWater? {
+        val k = key(level,space) ?: return null
+        return snapshots[k]?.get(SlideEdgeKey(k,a,b))
+    }
+    fun record(edge: SlideEdgeKey) = snapshots[edge.space]?.get(edge)
+    fun forEachVisibleEdge(visit: (SlideEdgeKey) -> Unit) {
         val level = Minecraft.getInstance().level ?: return
-        val space = when {
-            payload.contraptionEntityId != null -> SlideSpace.Contraption(payload.contraptionEntityId!!)
-            payload.subLevelId != null -> SlideSpace.SubLevel(payload.subLevelId)
-            else -> SlideSpace.Main
+        for ((k,m) in snapshots) {
+            if (k !is FlowSpaceKey.World || k.dimension != level.dimension().location() || k.epoch != epoch) continue
+            if (k is FlowSpaceKey.Contraption && carrier(k) == null || k is FlowSpaceKey.SubLevel && sub(k) == null) continue
+            for (c in m.values) if (c.exists) visit(c.field.edge)
         }
-        val key = space.cacheKey(level)
-        if (DEBUG) CreateWaterparked.LOGGER.debug(
-            "Water sync received space={} entries={}", key, payload.entries.size
-        )
-        val target = HashMap<Pair<Long, Long>, CurveWater>()
-        for (e in payload.entries) {
-            if (e.segments.isEmpty()) continue
-            var sum = 0.0
-            for (s in e.segments) sum += s.speed
-            val flowSign = if (sum >= 0.0) -1f else 1f
-            val segments = e.segments.map {
-                ServerWaterSimulation.WaterSegment(it.arc, it.speed)
-            }
-            val exit = if (e.exitPos != null) {
-                ServerWaterSimulation.ExitInfo(e.exitPos, e.exitVel ?: Vec3.ZERO)
-            } else null
-            target[edgeKey(e.edgeA, e.edgeB)] = CurveWater(true, flowSign, segments, exit)
-        }
-        fields[key] = target
-        bumpVersion()
-        WaterslideTubeVisual.refreshAll()
     }
-
-    @JvmStatic
-    fun resultFor(level: Level, space: SlideSpace, bc: BezierConnection): CurveWater? =
-        fields[space.cacheKey(level)]?.get(edgeKeyOf(bc))
-
-    @JvmStatic
-    fun resultFor(level: Level, bc: BezierConnection): CurveWater? {
-        val edge = edgeKeyOf(bc)
-        for (map in fields.values) {
-            map[edge]?.let { return it }
-        }
-        return null
+    private fun sub(k: FlowSpaceKey.SubLevel): ClientSubLevel? {
+        val level = Minecraft.getInstance().level ?: return null
+        return SubLevelContainer.getContainer(level)?.getSubLevel(k.uuid) as? ClientSubLevel
     }
-
-    @JvmStatic
-    fun fieldFor(level: Level, space: SlideSpace, a: BlockPos, b: BlockPos): CurveWater? =
-        fields[space.cacheKey(level)]?.get(edgeKey(a.asLong(), b.asLong()))
-
-    @JvmStatic
-    fun fieldFor(level: Level, a: BlockPos, b: BlockPos): CurveWater? {
-        val edge = edgeKey(a.asLong(), b.asLong())
-        for (map in fields.values) {
-            map[edge]?.let { return it }
-        }
-        return null
+    private fun carrier(k: FlowSpaceKey.Contraption): AbstractContraptionEntity? {
+        val level = Minecraft.getInstance().level ?: return null
+        carriers[k.contraptionId]?.get()?.let { if (!it.isRemoved && it.level() === level && it.uuid == k.contraptionId) return it }
+        val found = level.entitiesForRendering().firstOrNull { it.uuid == k.contraptionId && !it.isRemoved } as? AbstractContraptionEntity ?: return null
+        carriers[k.contraptionId] = WeakReference(found)
+        return found
     }
-
-    @JvmStatic
-    fun isInsideWateredTube(level: Level, pos: Vec3, margin: Double = 0.6): Boolean {
-        val seen = HashSet<Pair<Long, Long>>()
-        for (be in WaterslideCurveRenderer.clientAnchors()) {
-            if (be.level !== level || be.isRemoved) continue
-            for (raw in be.anchorPeerCurvesView.values) {
-                val bc = if (raw.isPrimary) raw else raw.secondary()
-                if (!WaterslideTrackMaterials.isWaterslide(bc)) continue
-                val key = edgeKeyOf(bc)
-                if (!seen.add(key)) continue
-                val space = SlideSpace.ofLevelAndSub(level, be.blockPos)
-                if (fields[space.cacheKey(level)]?.get(key)?.exists != true) continue
-                val a = bc.bePositions.getFirst()
-                val b = bc.bePositions.getSecond()
-                val r0 = SlideCurveGeometry.radiusAt(level, a)
-                val r1 = SlideCurveGeometry.radiusAt(level, b)
-                val samples = 24
-                for (i in 0..samples) {
-                    val t = i.toFloat() / samples
-                    val center = bc.getPosition(t.toDouble())
-                    val radius = r0 + (r1 - r0) * t + margin
-                    if (center.distanceToSqr(pos) <= radius * radius) return true
+    fun toWorldPosition(space: FlowSpaceKey, localPoint: Vec3): Vec3? = when (space) {
+        is FlowSpaceKey.Main -> localPoint
+        is FlowSpaceKey.Ponder -> null
+        is FlowSpaceKey.Contraption -> carrier(space)?.toGlobalVector(localPoint,1f)
+        is FlowSpaceKey.SubLevel -> sub(space)?.let { JOMLConversion.toMojang(it.logicalPose().transformPosition(JOMLConversion.toJOML(localPoint),Vector3d())) }
+    }
+    fun toWorldDirection(space: FlowSpaceKey, localVector: Vec3): Vec3? = when (space) {
+        is FlowSpaceKey.Main -> localVector
+        is FlowSpaceKey.Ponder -> null
+        is FlowSpaceKey.Contraption -> carrier(space)?.let { it.toGlobalVector(localVector,1f).subtract(it.toGlobalVector(Vec3.ZERO,1f)) }
+        is FlowSpaceKey.SubLevel -> sub(space)?.let { JOMLConversion.toMojang(it.logicalPose().transformNormal(JOMLConversion.toJOML(localVector),Vector3d())) }
+    }
+    fun carrierVelocity(space: FlowSpaceKey, localPoint: Vec3): Vec3? = when (space) {
+        is FlowSpaceKey.Main -> Vec3.ZERO
+        is FlowSpaceKey.Ponder -> null
+        is FlowSpaceKey.Contraption -> carrier(space)?.let { it.toGlobalVector(localPoint,1f).subtract(it.toGlobalVector(localPoint,0f)).scale(20.0) }
+        is FlowSpaceKey.SubLevel -> sub(space)?.let { Sable.HELPER.getVelocity(it.getLevel(),it,localPoint) }
+    }
+    fun intersectsWateredTubeBox(level: Level, box: AABB, space: SlideSpace = SlideSpace.Main): Boolean {
+        val k = key(level,space) ?: return false
+        for (c in snapshots[k]?.values ?: return false) {
+            if (c.bounds?.intersects(box) != true) continue
+            val edge = c.geometry ?: continue
+            WetCoverage.clip(edge.arc,c.field.wetSpans,{it.s0},{it.s1}) { _,run,lo,hi ->
+                val a = edge.frame(lo); val b = edge.frame(hi)
+                val radius = maxOf(a.radius*a.maxMultiplier,b.radius*b.maxMultiplier).toDouble()
+                if (AABB(a.center,b.center).inflate(radius).intersects(box)) {
+                    val mid = SurfaceProfileBuilder.surface(edge,c.field,(lo+hi)*.5,.5)
+                    if (mid != null && mid.runId == run.runId && AABB(mid.surface,mid.bottom).minmax(AABB(mid.leftEdge,mid.rightEdge)).inflate((hi-lo)*.5+.05).intersects(box)) return true
                 }
             }
         }
         return false
     }
-
-    @JvmStatic
-    fun hasAnyWaterFields(): Boolean = fields.values.any { map -> map.values.any { it.exists } }
-
-    @JvmStatic
-    fun allStreamPolylines(): List<List<Vec3>> {
-        val out = ArrayList<List<Vec3>>()
-        for ((outer, inner) in streamCache.values) {
-            out.addAll(outer)
-            out.addAll(inner)
-        }
-        return out
-    }
-
-    data class StreamContact(val pos: Vec3, val velocity: Vec3)
-
-    @JvmStatic
-    fun streamVelocityAt(level: Level, pos: Vec3, radius: Double): Vec3? =
-        streamContactAt(level, pos, radius)?.velocity
-
-    @JvmStatic
-    fun streamContactAt(level: Level, pos: Vec3, radius: Double): StreamContact? {
-        val maxDistSq = radius * radius
-        var bestSq = Double.MAX_VALUE
-        var bestPos: Vec3? = null
-        var bestVel: Vec3? = null
-        for (poly in allStreamPolylines()) {
-            for (i in 0 until poly.size - 1) {
-                val a = poly[i]
-                val b = poly[i + 1]
-                val ab = b.subtract(a)
-                val lenSq = ab.lengthSqr()
-                val t = if (lenSq < 1.0E-12) 0.0
-                else ((pos.subtract(a)).dot(ab) / lenSq).coerceIn(0.0, 1.0)
-                val closest = a.add(ab.scale(t))
-                val distSq = pos.distanceToSqr(closest)
-                if (distSq <= maxDistSq && distSq < bestSq) {
-                    bestSq = distSq
-                    bestPos = closest
-                    bestVel = streamPointVelocity(poly, i).lerp(streamPointVelocity(poly, i + 1), t)
-                }
-            }
-        }
-        val p = bestPos ?: return null
-        return StreamContact(p, bestVel ?: Vec3.ZERO)
-    }
-
-    private fun streamPointVelocity(poly: List<Vec3>, idx: Int): Vec3 {
-        val i0 = (idx - 1).coerceAtLeast(0)
-        val i1 = (idx + 1).coerceAtMost(poly.size - 1)
-        if (i1 <= i0) return Vec3.ZERO
-        val span = 0.05 * (i1 - i0)
-        return poly[i1].subtract(poly[i0]).scale(1.0 / span)
-    }
-
-    @JvmStatic
-    fun intersectsWateredTubeBox(level: Level, box: AABB, space: SlideSpace? = null): Boolean {
-        val seen = HashSet<Pair<Long, Long>>()
-        for (be in WaterslideCurveRenderer.clientAnchors()) {
-            if (be.level !== level || be.isRemoved) continue
-            for (raw in be.anchorPeerCurvesView.values) {
-                val bc = if (raw.isPrimary) raw else raw.secondary()
-                if (!WaterslideTrackMaterials.isWaterslide(bc)) continue
-                val key = edgeKeyOf(bc)
-                if (!seen.add(key)) continue
-                val keySpace = space ?: SlideSpace.ofLevelAndSub(level, be.blockPos)
-                if (fields[keySpace.cacheKey(level)]?.get(key)?.exists != true) continue
-                val a = bc.bePositions.getFirst()
-                val b = bc.bePositions.getSecond()
-                val r0 = SlideCurveGeometry.radiusAt(level, a)
-                val r1 = SlideCurveGeometry.radiusAt(level, b)
-                val samples = 48
-                for (i in 0..samples) {
-                    val t = i.toFloat() / samples
-                    val center = bc.getPosition(t.toDouble())
-                    val radius = r0 + (r1 - r0) * t + 0.1
-                    val dx = min(max(center.x, box.minX), box.maxX) - center.x
-                    val dy = min(max(center.y, box.minY), box.maxY) - center.y
-                    val dz = min(max(center.z, box.minZ), box.maxZ) - center.z
-                    if (dx * dx + dy * dy + dz * dz <= radius * radius) return true
-                }
-            }
-        }
-        return false
-    }
-
-    @JvmStatic
     fun intersectsStreamBox(level: Level, box: AABB, radius: Double): Boolean {
-        for (poly in allStreamPolylines()) {
-            for (i in 0 until poly.size - 1) {
-                val segBox = AABB(poly[i], poly[i + 1]).inflate(radius)
-                if (box.intersects(segBox)) return true
+        if (level !== Minecraft.getInstance().level) return false
+        for (m in snapshots.values) for (c in m.values) {
+            if (c.field.edge.space !is FlowSpaceKey.World) continue
+            for (x in c.field.exits) for (i in 1 until x.flight.size) {
+                if (AABB(x.flight[i-1].position,x.flight[i].position).inflate(radius).intersects(box)) return true
             }
         }
         return false
     }
-
-    @JvmStatic
-    fun isInsideStream(level: Level, pos: Vec3, radius: Double): Boolean {
-        val r2 = radius * radius
-        for (poly in allStreamPolylines()) {
-            for (i in 0 until poly.size - 1) {
-                val a = poly[i]
-                val b = poly[i + 1]
-                val ab = b.subtract(a)
-                val lenSq = ab.lengthSqr()
-                val t = if (lenSq < 1.0E-12) 0.0
-                else ((pos.subtract(a)).dot(ab) / lenSq).coerceIn(0.0, 1.0)
-                if (pos.distanceToSqr(a.add(ab.scale(t))) <= r2) return true
-            }
-        }
-        return false
+    @JvmStatic fun debugPolylines() = debug
+    @JvmStatic fun applyDebugTrajectories(polylines: List<List<Vec3>>) { debug = polylines }
+    @JvmStatic fun clearDebugTrajectories() { debug = emptyList() }
+    internal fun clearWorld() {
+        snapshots.keys.removeIf { it is FlowSpaceKey.World }; versions.keys.removeIf { it is FlowSpaceKey.World }
+        carriers.clear(); epoch = null; rev++; clearDebugTrajectories()
     }
-
-    @JvmStatic
-    fun debugNearestWateredTube(level: Level, pos: Vec3): Double {
-        var best = Double.MAX_VALUE
-        val seen = HashSet<Pair<Long, Long>>()
-        for (be in WaterslideCurveRenderer.clientAnchors()) {
-            if (be.level !== level || be.isRemoved) continue
-            for (raw in be.anchorPeerCurvesView.values) {
-                val bc = if (raw.isPrimary) raw else raw.secondary()
-                if (!WaterslideTrackMaterials.isWaterslide(bc)) continue
-                val key = edgeKeyOf(bc)
-                if (!seen.add(key)) continue
-                val space = SlideSpace.ofLevelAndSub(level, be.blockPos)
-                if (fields[space.cacheKey(level)]?.get(key)?.exists != true) continue
-                val a = bc.bePositions.getFirst()
-                val b = bc.bePositions.getSecond()
-                val r0 = SlideCurveGeometry.radiusAt(level, a)
-                val r1 = SlideCurveGeometry.radiusAt(level, b)
-                val samples = 24
-                for (i in 0..samples) {
-                    val t = i.toFloat() / samples
-                    val center = bc.getPosition(t.toDouble())
-                    val radius = r0 + (r1 - r0) * t
-                    val d = center.distanceTo(pos) - radius
-                    if (d < best) best = d
-                }
-            }
-        }
-        return best
-    }
-
-    @JvmStatic
-    fun clear() {
-        fields.clear()
-        segCache.clear()
-        debugPolylines = emptyList()
-    }
-
-    private fun edgeKeyOf(bc: BezierConnection): Pair<Long, Long> =
-        edgeKey(bc.bePositions.getFirst().asLong(), bc.bePositions.getSecond().asLong())
-
-    private fun edgeKey(a: Long, b: Long): Pair<Long, Long> =
-        if (a <= b) a to b else b to a
-
-    private class SegGrid {
-        private val buckets = HashMap<Long, MutableList<TubeSeg>>()
-
-        fun add(seg: TubeSeg) {
-            val r = max(seg.r0, seg.r1).toDouble() + 0.5
-            val minX = Mth.floor((min(seg.a.x, seg.b.x) - r) / GRID_SIZE)
-            val maxX = Mth.floor((max(seg.a.x, seg.b.x) + r) / GRID_SIZE)
-            val minY = Mth.floor((min(seg.a.y, seg.b.y) - r) / GRID_SIZE)
-            val maxY = Mth.floor((max(seg.a.y, seg.b.y) + r) / GRID_SIZE)
-            val minZ = Mth.floor((min(seg.a.z, seg.b.z) - r) / GRID_SIZE)
-            val maxZ = Mth.floor((max(seg.a.z, seg.b.z) + r) / GRID_SIZE)
-            for (x in minX..maxX) {
-                for (y in minY..maxY) {
-                    for (z in minZ..maxZ) {
-                        buckets.getOrPut(bucketKey(x, y, z)) { ArrayList() } += seg
-                    }
-                }
-            }
-        }
-
-        fun hit(p: Vec3): TubeSeg? {
-            val cx = Mth.floor(p.x / GRID_SIZE)
-            val cy = Mth.floor(p.y / GRID_SIZE)
-            val cz = Mth.floor(p.z / GRID_SIZE)
-            var best: TubeSeg? = null
-            var bestD = Double.MAX_VALUE
-            for (x in cx - 1..cx + 1) {
-                for (y in cy - 1..cy + 1) {
-                    for (z in cz - 1..cz + 1) {
-                        val list = buckets[bucketKey(x, y, z)] ?: continue
-                        for (s in list) {
-                            val ab = s.b.subtract(s.a)
-                            val lenSq = ab.lengthSqr()
-                            if (lenSq < 1.0E-12) continue
-                            val t = ((p.subtract(s.a)).dot(ab) / lenSq).coerceIn(0.0, 1.0)
-                            val closest = s.a.add(ab.scale(t))
-                            val r = s.outerAt(t.toFloat(), p.subtract(closest)).toDouble()
-                            val d = p.distanceToSqr(closest)
-                            if (d < r * r && d < bestD) {
-                                bestD = d
-                                best = s
-                            }
-                        }
-                    }
-                }
-            }
-            return best
-        }
-
-        companion object {
-            const val GRID_SIZE = 8.0
-
-            fun bucketKey(x: Int, y: Int, z: Int): Long =
-                ((x.toLong() and 0x1FFFFF) shl 42) or
-                    ((y.toLong() and 0x1FFFFF) shl 21) or
-                    (z.toLong() and 0x1FFFFF)
-        }
-    }
-
-    @JvmStatic
-    fun predictStreams(
-        level: Level,
-        exitPos: Vec3,
-        exitVel: Vec3,
-        center: Vec3,
-        lat: Vec3,
-        up: Vec3,
-        rIn: Float,
-        rSurf: Float,
-        coverStart: Float,
-        coverEnd: Float,
-        ownFrames: List<Vec3>,
-        gravity: Vec3 = Vec3(0.0, -32.0, 0.0),
-        sourceSpace: SlideSpace = SlideSpace.Main
-    ): Pair<List<List<Vec3>>, List<List<Vec3>>>? {
-        if (streamCacheVersion != version) {
-            streamCacheVersion = version
-            streamCache.clear()
-        }
-        val cacheKey = "${sourceSpace.cacheKey(level)}|${center.x},${center.y},${center.z}|${exitVel.x},${exitVel.y},${exitVel.z}|$rIn|$rSurf|$coverStart|$coverEnd|${gravity.x},${gravity.y},${gravity.z}"
-        streamCache[cacheKey]?.let { return it }
-
-        val own = ownCenterHash(ownFrames)
-        val grid = SegGrid()
-        for (s in allTubeSegments(level, sourceSpace)) {
-            if (own.contains(hashVec(s.a)) || own.contains(hashVec(s.b))) continue
-            grid.add(s)
-        }
-        val count = 16
-        val outer = ArrayList<List<Vec3>>(count)
-        val inner = ArrayList<List<Vec3>>(count)
-        for (i in 0 until count) {
-            val theta = Math.toRadians(
-                (coverStart + (i + 0.5) / count * (coverEnd - coverStart)).toDouble()
-            )
-            val c = cos(theta)
-            val s = sin(theta)
-            val outerPos = center.add(lat.scale(c * rIn)).add(up.scale(s * rIn))
-            val innerPos = center.add(lat.scale(c * rSurf)).add(up.scale(s * rSurf))
-            outer += traceStream(level, outerPos, exitVel, grid, gravity)
-            inner += traceStream(level, innerPos, exitVel, grid, gravity)
-        }
-        if (outer.any { it.size >= 2 } && inner.any { it.size >= 2 }) {
-            val result = outer to inner
-            streamCache[cacheKey] = result
-            return result
-        }
-        return null
-    }
-
-    private fun traceStream(
-        level: Level,
-        pos: Vec3,
-        vel: Vec3,
-        grid: SegGrid,
-        gravity: Vec3
-    ): List<Vec3> {
-        val dt = 0.05
-        val poly = ArrayList<Vec3>()
-        var p = pos
-        var v = vel
-        poly += p
-        var grace = 0
-        for (step in 0 until 240) {
-            val v0 = v
-            val delta = v0.scale(dt)
-            val subSteps = max(1, Math.ceil(delta.length() / 0.25).toInt())
-            var hitFrac: Double? = null
-            for (j in 1..subSteps) {
-                val f = j.toDouble() / subSteps
-                val q = p.add(delta.scale(f))
-                val bp = BlockPos.containing(q)
-                if (level.getBlockState(bp).isSolid || q.y < level.minBuildHeight) {
-                    hitFrac = f
-                    break
-                }
-                val hitSeg = grid.hit(q)
-                if (hitSeg != null && streamHitsWall(level, hitSeg, q)) {
-                    grace++
-                    if (grace >= 8) {
-                        hitFrac = f
-                        break
-                    }
-                } else {
-                    grace = 0
-                }
-            }
-            v = v0.add(gravity.scale(dt))
-            val stepEnd = p.add(delta)
-            p = if (hitFrac != null) p.add(delta.scale(hitFrac)) else stepEnd
-            poly += p
-            if (hitFrac != null) break
-        }
-        return poly
-    }
-
-    private fun streamHitsWall(level: Level, seg: TubeSeg, p: Vec3): Boolean {
-        val a = BlockPos.of(seg.edge.first)
-        val b = BlockPos.of(seg.edge.second)
-        val config = SlideCurveGeometry.sectorConfig(level, a, b)
-            ?: WaterslideSectorConfig.defaultConfig()
-        val ab = seg.b.subtract(seg.a)
-        val lenSq = ab.lengthSqr()
-        if (lenSq < 1.0E-12) return false
-        val t = ((p.subtract(seg.a)).dot(ab) / lenSq).coerceIn(0.0, 1.0)
-        val closest = seg.a.add(ab.scale(t))
-        val radial = p.subtract(closest)
-        if (radial.lengthSqr() < 1.0E-12) return false
-        val lat = seg.lat.normalize()
-        val up = seg.up.normalize()
-        val angle = Math.toDegrees(
-            kotlin.math.atan2(radial.dot(up), radial.dot(lat))
-        ).toFloat()
-        val placed = WaterslideSectorLayout.place(config)
-        val sector = WaterslideSectorLayout.sectorAt(placed, angle)
-        return sector != null && sector.sector.material != SectorMaterial.OPEN
-    }
-
-    private fun allTubeSegments(level: Level, sourceSpace: SlideSpace): List<TubeSeg> {
-        val sig = structureSignature(level, sourceSpace)
-        val cacheKey = level.dimension() to sourceSpace.cacheKey(level)
-        segCache[cacheKey]?.let { if (it.first == sig) return it.second }
-        val out = ArrayList<TubeSeg>()
-        for (be in WaterslideCurveRenderer.clientAnchors()) {
-            if (be.level !== level || be.isRemoved) continue
-            for (raw in be.anchorPeerCurvesView.values) {
-                val bc = if (raw.isPrimary) raw else raw.secondary()
-                if (!WaterslideTrackMaterials.isWaterslide(bc)) continue
-                val a = bc.bePositions.getFirst()
-                val b = bc.bePositions.getSecond()
-                val r0 = SlideCurveGeometry.radiusAt(level, a)
-                val r1 = SlideCurveGeometry.radiusAt(level, b)
-                val segmentSpace = SlideSpace.ofLevelAndSub(level, be.blockPos)
-                val frames = WaterslideTubeMesh.sampleSegments(level, bc, r0, r1, Vec3.ZERO)
-                val radiusScale = radiusScaleBetween(level, segmentSpace, sourceSpace)
-                for (f in frames) {
-                    val fa = mapToSpace(level, f.prevSpine, segmentSpace, sourceSpace)
-                    val fb = mapToSpace(level, f.currSpine, segmentSpace, sourceSpace)
-                    val latMid = f.prevLateral.lerp(f.currLateral, 0.5).normalize()
-                    val tanMid = f.prevTangent.lerp(f.currTangent, 0.5).normalize()
-                    val upMid = tanMid.cross(latMid).normalize()
-                    val lat = mapNormalToSpace(level, latMid, segmentSpace, sourceSpace)
-                    val up = mapNormalToSpace(level, upMid, segmentSpace, sourceSpace)
-                    out += TubeSeg(
-                        fa, fb,
-                        (f.prevRadius * radiusScale), (f.currRadius * radiusScale),
-                        edgeKeyOf(bc), lat, up,
-                        SlideProfile.blendShared(f.prevProfile, f.currProfile, 0.5f)
-                    )
-                }
-            }
-        }
-        if (segCache.size > 8) segCache.clear()
-        segCache[cacheKey] = sig to out
-        return out
-    }
-
-    private fun mapToSpace(level: Level, local: Vec3, from: SlideSpace, to: SlideSpace): Vec3 {
-        if (from == to) return local
-        val world = spaceToWorld(level, from, local)
-        return worldToSpace(level, to, world)
-    }
-
-    private fun mapNormalToSpace(level: Level, local: Vec3, from: SlideSpace, to: SlideSpace): Vec3 {
-        if (from == to) return local
-        val world = spaceToWorldNormal(level, from, local)
-        return worldNormalToSpace(level, to, world)
-    }
-
-    private fun spaceToWorldNormal(level: Level, space: SlideSpace, local: Vec3): Vec3 {
-        val sub = clientSubLevel(level, space) ?: return local
-        val out = sub.logicalPose().transformNormal(JOMLConversion.toJOML(local), Vector3d())
-        return JOMLConversion.toMojang(out)
-    }
-
-    private fun worldNormalToSpace(level: Level, space: SlideSpace, world: Vec3): Vec3 {
-        val sub = clientSubLevel(level, space) ?: return world
-        val out = sub.logicalPose().transformNormalInverse(JOMLConversion.toJOML(world), Vector3d())
-        return JOMLConversion.toMojang(out)
-    }
-
-    private fun spaceToWorld(level: Level, space: SlideSpace, local: Vec3): Vec3 {
-        val sub = clientSubLevel(level, space) ?: return local
-        val out = sub.logicalPose().transformPosition(JOMLConversion.toJOML(local), Vector3d())
-        return JOMLConversion.toMojang(out)
-    }
-
-    private fun worldToSpace(level: Level, space: SlideSpace, world: Vec3): Vec3 {
-        val sub = clientSubLevel(level, space) ?: return world
-        val out = sub.logicalPose().transformPositionInverse(JOMLConversion.toJOML(world), Vector3d())
-        return JOMLConversion.toMojang(out)
-    }
-
-    private fun clientSubLevel(level: Level, space: SlideSpace): ClientSubLevel? {
-        val id = (space as? SlideSpace.SubLevel)?.id ?: return null
-        val container = SubLevelContainer.getContainer(level) ?: return null
-        return container.getSubLevel(id) as? ClientSubLevel
-    }
-
-    private fun radiusScaleBetween(level: Level, from: SlideSpace, to: SlideSpace): Float {
-        fun scaleOf(space: SlideSpace): Float {
-            val sub = clientSubLevel(level, space) ?: return 1f
-            val s = sub.logicalPose().scale()
-            return maxOf(s.x(), s.y(), s.z()).coerceAtLeast(0.1).toFloat()
-        }
-        return scaleOf(from) / scaleOf(to)
-    }
-
-    private fun structureSignature(level: Level, sourceSpace: SlideSpace): String {
-        val anchors = WaterslideCurveRenderer.clientAnchors()
-            .filter { it.level === level && !it.isRemoved }
-            .sortedBy { it.blockPos.asLong() }
-        val sb = StringBuilder()
-        sb.append(sourceSpace.cacheKey(level)).append('|')
-        for (be in anchors) {
-            sb.append(be.blockPos.asLong()).append('|')
-            for (e in be.anchorPeerCurvesView.entries.sortedBy { it.key.asLong() }) {
-                val raw = e.value
-                val bc = if (raw.isPrimary) raw else raw.secondary()
-                if (!WaterslideTrackMaterials.isWaterslide(bc)) continue
-                val a = bc.bePositions.getFirst()
-                val b = bc.bePositions.getSecond()
-                sb.append(a.asLong()).append(',').append(b.asLong()).append(',')
-                    .append(bc.getSegmentCount()).append(',')
-                    .append(bc.starts.getFirst().x).append(',')
-                    .append(bc.starts.getFirst().y).append(',')
-                    .append(bc.starts.getFirst().z).append(',')
-                    .append(bc.starts.getSecond().x).append(',')
-                    .append(bc.starts.getSecond().y).append(',')
-                    .append(bc.starts.getSecond().z).append(',')
-                    .append(SlideCurveGeometry.radiusAt(level, a)).append(',')
-                    .append(SlideCurveGeometry.radiusAt(level, b)).append(',')
-                    .append(be.curveProfileFor(e.key)?.signature() ?: "-").append(';')
-            }
-        }
-        return sb.toString()
-    }
-
-    private fun ownCenterHash(frames: List<Vec3>): Set<Long> {
-        val set = HashSet<Long>(frames.size * 2 + 1)
-        for (f in frames) set.add(hashVec(f))
-        return set
-    }
-
-    private fun hashVec(v: Vec3): Long =
-        (v.x * 1000.0).roundToLong() * 73856093 xor
-            (v.y * 1000.0).roundToLong() * 19349663 xor
-            (v.z * 1000.0).roundToLong() * 83492791
+    @JvmStatic fun clear() { FlowReceiver.clear(); clearWorld(); handle?.close(); handle = null }
 }

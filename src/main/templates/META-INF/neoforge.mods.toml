@@ -101,3 +101,24 @@ side = "BOTH"
 # stop your mod loading on the server for example.
 #[features."${mod_id}"]
 #openGLVersion="[3.2,)"
+
+[[dependencies."${mod_id}"]]
+modId = "fusion"
+type = "optional"
+versionRange = "[1.1,)"
+ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies."${mod_id}"]]
+modId = "ragdoll_reactions"
+type = "optional"
+versionRange = "[0,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies."${mod_id}"]]
+modId = "sable_player_ragdoll"
+type = "optional"
+versionRange = "[0,)"
+ordering = "NONE"
+side = "BOTH"

@@ -113,7 +113,7 @@ abstract class SlideDistanceHandleEditor(
         return frameFor(be, be.entry?.t ?: 0.5f) != null
     }
 
-    private fun currentT(): Float = previewT ?: (clientBe()?.entry?.t ?: 0.5f)
+    protected fun currentT(): Float = previewT ?: (clientBe()?.entry?.t ?: 0.5f)
 
     protected fun frame(): Pair<Vec3, Vec3>? {
         val be = clientBe() ?: return null
@@ -149,8 +149,11 @@ abstract class SlideDistanceHandleEditor(
     override fun points(): List<ControlPoint> {
         val (centre, tangent) = frame() ?: return emptyList()
         val list = ArrayList<ControlPoint>(3)
-        list.add(ControlPoint("L", centre.subtract(tangent.scale(value("L"))), 0.3, tangent))
-        list.add(ControlPoint("R", centre.add(tangent.scale(value("R"))), 0.3, tangent))
+        val curve = resolveFor(clientBe() ?: return emptyList(),currentT())?.curve ?: return emptyList()
+        val arc = SlideAttachmentGeometry.arcTable(curve)
+        val s = arc.distance(currentT().toDouble())
+        list.add(ControlPoint("L", curve.getPosition(arc.parameter(s-value("L"))), 0.3, tangent))
+        list.add(ControlPoint("R", curve.getPosition(arc.parameter(s+value("R"))), 0.3, tangent))
         if (clientBe() != null) {
             list.add(ControlPoint("T", centre, 0.3, tangent, ccsStyle()))
         }
@@ -178,7 +181,7 @@ abstract class SlideDistanceHandleEditor(
         return if (point.key == "T") {
             val ref = dragStartCentre ?: return null
             val axis = dragAxis ?: tangent
-            lineLineDistance(eye, view, ref, axis) ?: value("T") * arcLen()
+            lineLineDistance(eye, view, ref, axis)
         } else {
             val d = lineLineDistance(eye, view, centre, tangent) ?: return value(point.key)
             abs(d).coerceIn(MIN_DIST.toDouble(), MAX_DIST.toDouble())
@@ -196,8 +199,9 @@ abstract class SlideDistanceHandleEditor(
             "L" -> previewL = value.coerceIn(MIN_DIST.toDouble(), MAX_DIST.toDouble())
             "R" -> previewR = value.coerceIn(MIN_DIST.toDouble(), MAX_DIST.toDouble())
             else -> {
-                val dt = value / arcLen()
-                previewT = (dragStartT + dt).toFloat().coerceIn(MIN_T, MAX_T)
+                val curve = resolveFor(clientBe() ?: return,dragStartT)?.curve ?: return
+                val arc = SlideAttachmentGeometry.arcTable(curve)
+                previewT = arc.parameter(arc.distance(dragStartT.toDouble()) + value).toFloat().coerceIn(MIN_T, MAX_T)
             }
         }
     }
@@ -210,6 +214,7 @@ abstract class SlideDistanceHandleEditor(
         previewT = null
         dragStartCentre = null
         dragAxis = null
+        if (outlineSegments > 0) renderPositionOutline()
     }
 
     override fun statusReadout(): Component = line()
@@ -228,7 +233,7 @@ abstract class SlideDistanceHandleEditor(
     protected fun positionMeters(): Float {
         val be = clientBe() ?: return 0f
         val r = resolveFor(be, currentT()) ?: return 0f
-        return arcLengthTo(r.curve, currentT())
+        return SlideAttachmentGeometry.arcTable(r.curve).distance(currentT().toDouble()).toFloat()
     }
 
     private fun arcLengthTo(
@@ -255,7 +260,7 @@ abstract class SlideDistanceHandleEditor(
         }
         net.neoforged.neoforge.network.PacketDistributor.sendToServer(
             net.omori_sunny.create_waterparked.network.SlideAttachmentEditPayload(
-                bePos, kind, value(point.key).toFloat()
+                bePos, kind, value(point.key).toFloat(), clientBe()?.bindingRev ?: return
             )
         )
     }
@@ -294,14 +299,18 @@ abstract class SlideDistanceHandleEditor(
         cameraPos: Vec3,
         cameraRotation: Matrix4f
     ) {
-        val (centre, tangent) = frame() ?: return
-        val a = centre.subtract(tangent.scale(value("L")))
-        val b = centre.add(tangent.scale(value("R")))
+        val curve = resolveFor(clientBe() ?: return,currentT())?.curve ?: return
+        val arc = SlideAttachmentGeometry.arcTable(curve)
+        val start = arc.distance(currentT().toDouble()) - value("L")
+        val length = value("L") + value("R")
         val consumer = bufferSource.getBuffer(WaterslideEditorRenderTypes.COLORED_QUADS)
-        WaterslideEditorRenderTypes.worldLine(
-            poseStack, consumer, cameraPos, cameraRotation,
-            toRender(a), toRender(b), 0.045f, 0.9f, 0.2f, 0.2f, 1.0f
-        )
+        var a = curve.getPosition(arc.parameter(start))
+        for (i in 1..32) {
+            val b = curve.getPosition(arc.parameter(start + length * i / 32))
+            if (a.distanceToSqr(b) > 1e-10) WaterslideEditorRenderTypes.worldLine(poseStack, consumer, cameraPos,
+                cameraRotation, toRender(a), toRender(b), 0.045f, 0.9f, 0.2f, 0.2f, 1.0f)
+            a = b
+        }
         renderPositionOutline()
     }
 

@@ -14,6 +14,7 @@ import net.minecraft.world.item.context.UseOnContext
 import net.neoforged.neoforge.registries.DeferredBlock
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.content.registry.ModDataComponents
+import net.omori_sunny.create_waterparked.content.attachment.logistics.AttachmentAccess
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity
 
 // two-phase placement: the stack stores the slide position, the block binds it
@@ -44,18 +45,26 @@ class SlideAttachmentBlockItem(
         if (level.isClientSide) return InteractionResult.SUCCESS
 
         val type = type()
-        val error = validatePlacement(level, context.clickedPos, type, pos)
+        val player = context.player as? net.minecraft.server.level.ServerPlayer ?: return InteractionResult.FAIL
+        val target = BlockPlaceContext(context).clickedPos.immutable()
+        val error = if (AttachmentAccess.valid(player, context.hand, pos, type, target)) null else "create_waterparked.attachment.wrong_site"
         if (error != null) {
             context.player?.displayClientMessage(
                 net.minecraft.network.chat.Component.translatable(error), true
             )
             return InteractionResult.FAIL
         }
-        val before = bindingBlocksAround(level, context.clickedPos)
+        if (level.getBlockEntity(target) != null) return InteractionResult.FAIL
+        val before = level.getBlockState(target)
+        val count = stack.count
         val result = super.useOn(context)
         if (!result.consumesAction()) return result
-        val placed = findPlacedHost(level, context, before)
-        if (placed != null) {
+        val placed = level.getBlockEntity(target) as? SlideAttachmentBlockEntity
+        if (placed == null || placed.type() !== type || placed.entry != null) {
+            if (level.getBlockState(target).block === blockRef.get()) level.setBlockAndUpdate(target, before)
+            stack.count = count
+            return InteractionResult.FAIL
+        } else {
             placed.bind(
                 SlideAttachmentEntry(
                     type.id.toString(),
@@ -70,49 +79,18 @@ class SlideAttachmentBlockItem(
             context.player?.displayClientMessage(
                 net.minecraft.network.chat.Component.translatable("create_waterparked.attachment.placed"), true
             )
-            val player = context.player
-            if (player == null || !player.isCreative) stack.shrink(1)
-            stack.remove(ModDataComponents.SLIDE_ATTACHMENT_POS)
+            AttachmentAccess.forget(player)
         }
         return result
     }
 
-    // clicked and type are unused: it only checks that the stored slide still exists
     internal fun validatePlacement(
         level: net.minecraft.world.level.Level,
         clicked: BlockPos,
         type: SlideAttachmentType,
         pos: SlideAttachmentPos
     ): String? {
-        val anchor = level.getBlockEntity(pos.curveA) as? WaterslideAnchorBlockEntity
-            ?: return "create_waterparked.attachment.no_slide"
-        if (anchor.anchorPeerCurvesView.containsKey(pos.curveB.immutable())) return null
-        return "create_waterparked.attachment.no_slide"
-    }
-
-    private fun bindingBlocksAround(
-        level: net.minecraft.world.level.Level,
-        clicked: BlockPos
-    ): Set<BlockPos> {
-        val found = HashSet<BlockPos>()
-        for (dx in -2..2) for (dy in -2..2) for (dz in -2..2) {
-            val p = clicked.offset(dx, dy, dz)
-            if (level.getBlockEntity(p) is SlideAttachmentBlockEntity) found.add(p.immutable())
-        }
-        return found
-    }
-
-    private fun findPlacedHost(
-        level: net.minecraft.world.level.Level,
-        context: UseOnContext,
-        before: Set<BlockPos>
-    ): SlideAttachmentBlockEntity? {
-        val after = bindingBlocksAround(level, context.clickedPos)
-        for (p in after) {
-            if (p in before) continue
-            (level.getBlockEntity(p) as? SlideAttachmentBlockEntity)?.let { return it }
-        }
-        return null
+        return if (AttachmentAccess.resolve(level,type,pos,clicked) != null) null else "create_waterparked.attachment.wrong_site"
     }
 
     companion object {
@@ -124,7 +102,7 @@ class SlideAttachmentBlockItem(
                 Codec.FLOAT.fieldOf("t").forGetter { it.t },
                 Codec.FLOAT.fieldOf("angle").forGetter { it.angle }
             ).apply(i) { a, b, site, t, angle ->
-                SlideAttachmentPos(a, b, SlideAttachmentSite.valueOf(site), t, angle)
+                parsed(a,b,site,t,angle)
             }
         }
 
@@ -136,8 +114,14 @@ class SlideAttachmentBlockItem(
                 ByteBufCodecs.FLOAT, { it.t },
                 ByteBufCodecs.FLOAT, { it.angle },
                 { a, b, site, t, angle ->
-                    SlideAttachmentPos(a, b, SlideAttachmentSite.valueOf(site), t, angle)
+                    parsed(a,b,site,t,angle)
                 }
             )
+
+        private fun parsed(a: BlockPos,b: BlockPos,site: String,t: Float,angle: Float): SlideAttachmentPos {
+            val kind = SlideAttachmentSite.entries.firstOrNull { it.name == site }
+            return if (kind != null && t in 0f..1f && angle.isFinite()) SlideAttachmentPos(a,b,kind,t,angle)
+            else SlideAttachmentPos(a,a,SlideAttachmentSite.INTERIOR,0f,0f)
+        }
     }
 }

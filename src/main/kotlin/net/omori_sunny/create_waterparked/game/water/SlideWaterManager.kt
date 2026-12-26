@@ -15,18 +15,17 @@ object SlideWaterManager {
 
     @JvmStatic
     fun tickServer(level: ServerLevel, be: WaterslideAnchorBlockEntity) {
-        if (level.gameTime % REPORT_INTERVAL == 0L && be.hasWater()) {
-            if (DEBUG) CreateWaterparked.LOGGER.debug(
-                "Water anchor {} amount={} mb", be.blockPos, be.waterAmount()
-            )
-        }
-
         // source anchors drain continuously
-        if (!be.hasWater()) {
+        if (be.legCount() == 0 || !be.hasWater() ||
+            !ModConfig.multiFluidSlides() && !be.slideFluid().fluid.isSame(net.minecraft.world.level.material.Fluids.WATER)) {
             be.resetDrainAccum()
             return
         }
+        if (DEBUG && level.gameTime % REPORT_INTERVAL == 0L) {
+            CreateWaterparked.LOGGER.debug("Water anchor {} amount={} mb", be.blockPos, be.waterAmount())
+        }
         val rate = ModConfig.waterDrainRate()
+        if (rate <= 0.0) return
         be.addDrainAccum(rate / TICKS_PER_SECOND)
         val want = be.waterDrainAccum().toInt()
         if (want <= 0) return

@@ -41,7 +41,7 @@ class WaterslideAnchorBlock(properties: BlockBehaviour.Properties) : CoasterAnch
         newState: BlockState,
         isMoving: Boolean
     ) {
-        if (!isMoving && !state.`is`(newState.block)) {
+        if (!level.isClientSide && !isMoving && !state.`is`(newState.block)) {
             (level.getBlockEntity(pos) as? WaterslideAnchorBlockEntity)?.dropSupportConsumedItems()
         }
         super.onRemove(state, level, pos, newState, isMoving)

@@ -13,7 +13,7 @@ import net.minecraft.world.level.block.StairBlock
 import net.minecraft.world.level.block.TrapDoorBlock
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.properties.BlockStateProperties
-import net.minecraft.world.phys.shapes.Shapes
+import net.minecraft.world.level.block.Block
 
 // copycat parity helpers for anchor stored support materials
 object WaterslideSupportMaterials {
@@ -22,20 +22,12 @@ object WaterslideSupportMaterials {
     fun acceptedBlockState(level: Level, pos: BlockPos, stack: ItemStack, face: Direction?): BlockState? {
         val blockItem = stack.item as? BlockItem ?: return null
         val block = blockItem.block
-        if (block is CopycatBlock) return null
+        if (block is CopycatBlock || block is EntityBlock || block is StairBlock ||
+            AllBlockTags.COPYCAT_DENY.matches(block)) return null
 
         var applied = block.defaultBlockState()
-        val hardCodedAllow = isAcceptedRegardless(applied)
-
-        if (!AllBlockTags.COPYCAT_ALLOW.matches(block) && !hardCodedAllow) {
-            if (AllBlockTags.COPYCAT_DENY.matches(block)) return null
-            if (block is EntityBlock) return null
-            if (block is StairBlock) return null
-
-            val shape = applied.getShape(level, pos)
-            if (shape.isEmpty || !shape.bounds().equals(Shapes.block().bounds())) return null
-            if (applied.getCollisionShape(level, pos).isEmpty) return null
-        }
+        if (applied.hasBlockEntity() || !Block.isShapeFullBlock(applied.getShape(level,pos)) ||
+            !Block.isShapeFullBlock(applied.getCollisionShape(level,pos))) return null
 
         if (face != null) {
             val axis = face.axis

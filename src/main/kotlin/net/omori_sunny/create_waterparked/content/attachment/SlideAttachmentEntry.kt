@@ -21,7 +21,7 @@ class SlideAttachmentEntry(
         tag.putString("Site", site.name)
         tag.putFloat("CurveT", t)
         tag.putFloat("WallAngle", angle)
-        tag.put("Data", data)
+        tag.put("Data", data.copy())
     }
 
     companion object {
@@ -29,6 +29,10 @@ class SlideAttachmentEntry(
             if (!tag.contains("Type")) return null
             val site = runCatching { SlideAttachmentSite.valueOf(tag.getString("Site")) }.getOrNull()
                 ?: return null
+            if (tag.getLong("CurveA") == tag.getLong("CurveB") || tag.getFloat("CurveT") !in 0f..1f ||
+                !tag.getFloat("WallAngle").isFinite() || tag.getString("Type").length > 128) return null
+            val data = tag.getCompound("Data").copy()
+            for (k in data.allKeys.toList()) if (!data.getFloat(k).isFinite()) data.remove(k)
             return SlideAttachmentEntry(
                 tag.getString("Type"),
                 BlockPos.of(tag.getLong("CurveA")),
@@ -36,7 +40,7 @@ class SlideAttachmentEntry(
                 site,
                 tag.getFloat("CurveT"),
                 tag.getFloat("WallAngle"),
-                tag.getCompound("Data")
+                data
             )
         }
     }

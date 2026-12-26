@@ -1,63 +1,10 @@
 package net.omori_sunny.create_waterparked.mixin.client.iris;
 
-import org.joml.Matrix4f;
-import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.Pseudo;
 
-import com.mojang.math.MatrixUtil;
-
-import net.caffeinemc.mods.sodium.client.gl.shader.GlProgram;
-import net.caffeinemc.mods.sodium.client.render.chunk.ShaderChunkRenderer;
-import net.caffeinemc.mods.sodium.client.render.chunk.shader.ChunkShaderInterface;
-import net.caffeinemc.mods.sodium.client.render.chunk.terrain.DefaultTerrainRenderPasses;
-import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
-import net.minecraft.client.Camera;
-import net.minecraft.client.Minecraft;
-import net.minecraft.world.phys.Vec3;
-import net.omori_sunny.create_waterparked.client.compat.IrisColorwheelCompat;
-import net.omori_sunny.create_waterparked.client.compat.IrisWaterInjection;
-import org.joml.Vector3f;
-
-// draw tube water through the pack water program when Sodium and Iris run it
-@Mixin(ShaderChunkRenderer.class)
-public abstract class IrisWaterPassMixin {
-
-    @Shadow
-    protected GlProgram<ChunkShaderInterface> activeProgram;
-
-    @Inject(method = "begin", at = @At("TAIL"), remap = false)
-    private void waterparked$flushWaterPass(TerrainRenderPass pass, CallbackInfo ci) {
-        // keep this path only when Colorwheel is absent
-        if (!IrisColorwheelCompat.waterShadingActive() || IrisColorwheelCompat.colorwheelPresent()) return;
-        if (pass != DefaultTerrainRenderPasses.TRANSLUCENT) return;
-        GlProgram<ChunkShaderInterface> prog = this.activeProgram;
-        if (prog == null) return;
-
-        Minecraft mc = Minecraft.getInstance();
-        Camera cam = mc.gameRenderer.getMainCamera();
-        if (mc.level == null || mc.player == null) return;
-
-        // view = inverse camera rotation times negative eye position
-        Matrix4f view = new Matrix4f().set(cam.rotation());
-        view.invert();
-        view.translate(new Vector3f(
-            (float) -cam.getPosition().x,
-            (float) -cam.getPosition().y,
-            (float) -cam.getPosition().z));
-
-        Matrix4f proj = new Matrix4f(mc.gameRenderer.getProjectionMatrix(1.0F));
-
-        ChunkShaderInterface iface = prog.getInterface();
-        iface.setupState();
-        iface.setProjectionMatrix(proj);
-        iface.setModelViewMatrix(view);
-        Vec3 off = IrisWaterInjection.currentRegionOffset();
-        iface.setRegionOffset((float) off.x, (float) off.y, (float) off.z);
-        IrisWaterInjection.renderWaterGeometry();
-        iface.resetState();
-    }
-}
+/** Compatibility name for older mixin lists. Iris without Colorwheel uses the regular translucent
+ * atlas material. Never re-enter the terrain renderer or modify another program's uniforms. */
+@Pseudo
+@Mixin(targets = "net.caffeinemc.mods.sodium.client.render.chunk.ShaderChunkRenderer", remap = false)
+public abstract class IrisWaterPassMixin {}

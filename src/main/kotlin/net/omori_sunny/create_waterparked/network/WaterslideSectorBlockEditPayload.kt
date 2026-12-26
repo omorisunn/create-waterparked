@@ -1,6 +1,6 @@
 package net.omori_sunny.create_waterparked.network
 
-import dev.silvergold.simulatedcoasters.track.CoasterTrackGauge
+import net.omori_sunny.create_waterparked.game.WaterslideTrackPlacement
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity
 import net.omori_sunny.create_waterparked.game.WaterslideSectorBlockEdit
@@ -11,7 +11,6 @@ import net.minecraft.network.codec.StreamCodec
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket
 import net.minecraft.resources.ResourceLocation
-import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.neoforged.neoforge.network.handling.IPayloadContext
 import java.util.Optional
@@ -31,16 +30,13 @@ class WaterslideSectorBlockEditPayload(
             val player = ctx.player() ?: return@enqueueWork
             if (player !is ServerPlayer) return@enqueueWork
             val level = player.serverLevel()
-            val globalA = resolveSubLevelPos(level, curveA)
-            val globalB = resolveSubLevelPos(level, curveB)
-            val range = CoasterTrackGauge.maxCoasterCurvePacketInteractionRangeBlocks().toDouble()
-            if (!player.canInteractWithBlock(globalA, range)) return@enqueueWork
-            if (!WaterslideSectorBlockEdit.setSectorBlock(level, globalA, globalB, sectorId, blockId)) {
+            val curve = WaterslideTrackPlacement.editableCurve(player, curveA, curveB) ?: return@enqueueWork
+            if (!WaterslideSectorBlockEdit.setSectorBlock(level, curve, sectorId, blockId)) {
                 return@enqueueWork
             }
 
             // send fresh BE data to the player
-            for (pos in listOf(globalA, globalB)) {
+            for (pos in listOf(curveA, curveB)) {
                 (level.getBlockEntity(pos) as? WaterslideAnchorBlockEntity)
                     ?.let { player.connection.send(ClientboundBlockEntityDataPacket.create(it)) }
             }

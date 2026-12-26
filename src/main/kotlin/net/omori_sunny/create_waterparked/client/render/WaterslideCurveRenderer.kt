@@ -19,6 +19,7 @@ import net.omori_sunny.create_waterparked.client.editor.WaterslideEditorRenderTy
 import net.omori_sunny.create_waterparked.client.editor.WaterslideRadiusEdit
 import net.omori_sunny.create_waterparked.client.editor.WaterslideSectorEdit
 import net.omori_sunny.create_waterparked.client.water.WaterFlowSimulation
+import net.omori_sunny.create_waterparked.client.water.render.LiquidMesh
 import net.omori_sunny.create_waterparked.config.ModClientConfig
 import net.omori_sunny.create_waterparked.config.ModConfig
 import net.omori_sunny.create_waterparked.content.waterslide.PlacedSector
@@ -29,7 +30,6 @@ import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorLay
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideTrackMaterials
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
 import net.omori_sunny.create_waterparked.game.SlideProfile
-import net.omori_sunny.create_waterparked.game.water.ServerWaterSimulation
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.LightTexture
 import net.minecraft.client.renderer.LevelRenderer
@@ -85,11 +85,6 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
         private const val PIXELS_PER_BLOCK = 16f
         private const val TILE_SUBDIVISION_PX = 8f
         private const val MAX_DRAW_DISTANCE_SQ = 192.0 * 192.0
-        private const val WATER_FADE_BLOCKS = 2f
-        private const val STREAM_FLOW_SPEED = 0.05f
-        private val WATER_TINT = floatArrayOf(0.3f, 0.6f, 1f)
-        private val WATER_SURFACE_TINT = floatArrayOf(0.65f, 0.9f, 1f)
-
         private val CLIENT_ANCHORS: MutableSet<WaterslideAnchorBlockEntity> =
             java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
 
@@ -112,114 +107,19 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
         fun clientAnchors(): Iterable<WaterslideAnchorBlockEntity> = CLIENT_ANCHORS
 
         @JvmStatic
-        fun renderAllInEvent(poseStack: PoseStack, bufferSource: MultiBufferSource) {
+        fun renderWorldWater(poseStack: PoseStack, bufferSource: MultiBufferSource, jetsOnly: Boolean) {
             val mc = Minecraft.getInstance()
             val level = mc.level ?: return
             val camera = mc.gameRenderer.mainCamera.position
-            val flywheelActive = VisualizationManager.supportsVisualization(level)
-            renderDebugTrajectories(poseStack, bufferSource)
-            endBatches(bufferSource)
+            val type = if (jetsOnly) TUBE_STREAM_TRANSLUCENT else TUBE_TRANSLUCENT
+            LiquidMesh.emitWorld(level,camera,poseStack.last(),bufferSource.getBuffer(type),LiquidMesh.renderSeconds(level),jetsOnly)
+            if (bufferSource is MultiBufferSource.BufferSource) bufferSource.endBatch(type)
         }
 
         @JvmStatic
-        fun renderWorldStreams(
-            poseStack: PoseStack,
-            bufferSource: MultiBufferSource,
-            cameraPos: Vec3,
-            cameraRotation: Matrix4f
-        ) {
-            val mc = Minecraft.getInstance()
-            val level = mc.level ?: return
-            val sheets = WaterslideTubeVisual.worldStreamSheets()
-            if (sheets.isEmpty()) return
-            val sprite = mc.getTextureAtlas(TextureAtlas.LOCATION_BLOCKS)
-                .apply(ResourceLocation.withDefaultNamespace("block/water_still"))
-            val consumer = bufferSource.getBuffer(TUBE_STREAM_TRANSLUCENT)
-            val pose = poseStack.last()
-            val flow = -AnimationTickHolder.getRenderTime(level) * STREAM_FLOW_SPEED
-            for ((outer, inner) in sheets) {
-                val outerEye = outer.map { ray ->
-                    ray.map { toEye(cameraPos, cameraRotation, it) }
-                }
-                val innerEye = inner.map { ray ->
-                    ray.map { toEye(cameraPos, cameraRotation, it) }
-                }
-                renderWorldSheet(level, outerEye, innerEye, pose, consumer, sprite, flow)
-            }
-            if (bufferSource is MultiBufferSource.BufferSource) {
-                bufferSource.endBatch(TUBE_STREAM_TRANSLUCENT)
-            }
-        }
-
-        private fun toEye(cameraPos: Vec3, cameraRotation: Matrix4f, world: Vec3): Vec3 {
-            val eye = WaterslideEditorRenderTypes.worldToEye(cameraPos, cameraRotation, world)
-            return Vec3(eye.x().toDouble(), eye.y().toDouble(), eye.z().toDouble())
-        }
-
-        private fun renderWorldSheet(
-            level: Level,
-            outer: List<List<Vec3>>,
-            inner: List<List<Vec3>>,
-            pose: PoseStack.Pose,
-            consumer: VertexConsumer,
-            sprite: net.minecraft.client.renderer.texture.TextureAtlasSprite,
-            flow: Float
-        ) {
-            if (outer.size < 2 || inner.size != outer.size) return
-            val samples = minOf(
-                outer.minOfOrNull { it.size } ?: return,
-                inner.minOfOrNull { it.size } ?: return
-            )
-            if (samples < 2) return
-            val cum = FloatArray(samples)
-            for (k in 1 until samples) {
-                cum[k] = cum[k - 1] + outer[0][k - 1].distanceTo(outer[0][k]).toFloat()
-            }
-            val maxSegments = max(4, (48 * ModClientConfig.polygonScale()).roundToInt())
-            val stride = max(1, (samples - 1) / maxSegments)
-
-            fun vAt(k: Int): Float = mod(
-                cum[k] * WaterFlowSimulation.WATER_V_CYCLES_PER_BLOCK + flow, 1f
-            )
-
-            fun sheet(
-                a: List<Vec3>,
-                b: List<Vec3>,
-                u0: Float,
-                u1: Float,
-                tint: FloatArray,
-                alpha: Float,
-                flip: Boolean
-            ) {
-                for (k in 0 until samples - 1 step stride) {
-                    val k1 = minOf(k + stride, samples - 1)
-                    val a0 = a[k]
-                    val a1 = a[k1]
-                    val b1 = b[k1]
-                    val b0 = b[k]
-                    val edge1 = a1.subtract(a0)
-                    val edge2 = b0.subtract(a0)
-                    var normal = edge1.cross(edge2).normalize()
-                    if (flip) normal = normal.scale(-1.0)
-                    val light = LevelRenderer.getLightColor(level, BlockPos.containing(a0))
-                    vertex(consumer, pose, sprite, a0, normal, u0 to vAt(k), light, 0.7f, alpha, tint)
-                    vertex(consumer, pose, sprite, a1, normal, u0 to vAt(k1), light, 0.7f, alpha, tint)
-                    vertex(consumer, pose, sprite, b1, normal, u1 to vAt(k1), light, 0.7f, alpha, tint)
-                    vertex(consumer, pose, sprite, b0, normal, u1 to vAt(k), light, 0.7f, alpha, tint)
-                }
-            }
-
-            val n = outer.size
-            val colArc = FloatArray(n)
-            for (i in 1 until n) {
-                colArc[i] = colArc[i - 1] + outer[i - 1][0].distanceTo(outer[i][0]).toFloat()
-            }
-            for (i in 0 until n - 1) {
-                val u0 = mod(colArc[i], 1f)
-                val u1 = mod(colArc[i + 1], 1f)
-                sheet(outer[i], outer[i + 1], u0, u1, WATER_TINT, 0.75f, false)
-                sheet(inner[i], inner[i + 1], u0, u1, WATER_SURFACE_TINT, 0.95f, true)
-            }
+        fun renderAllInEvent(poseStack: PoseStack, bufferSource: MultiBufferSource) {
+            renderDebugTrajectories(poseStack, bufferSource)
+            endBatches(bufferSource)
         }
 
         private fun renderDebugTrajectories(poseStack: PoseStack, bufferSource: MultiBufferSource) {
@@ -260,8 +160,8 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
             if (bufferSource is MultiBufferSource.BufferSource) {
                 bufferSource.endBatch(TUBE_SOLID)
                 bufferSource.endBatch(TUBE_CUTOUT)
+                bufferSource.endBatch(GLASS_TRANSLUCENT)
                 bufferSource.endBatch(TUBE_TRANSLUCENT)
-                bufferSource.endBatch(TUBE_WATER_TRANSLUCENT)
                 bufferSource.endBatch(TUBE_STREAM_TRANSLUCENT)
             }
         }
@@ -281,10 +181,8 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
                 val config = WaterslideSectorEdit.previewConfigFor(
                     primary.bePositions.getFirst(), primary.bePositions.getSecond()
                 ) ?: be.sectorConfigFor(peer)
-                val water = WaterFlowSimulation.resultFor(level, primary)
                 if (flywheelActive) continue
-                if (water != null) renderStreams(water, poseStack, bufferSource)
-                renderCurve(level, primary, config, poseStack, bufferSource, water)
+                renderCurve(level, primary, config, poseStack, bufferSource)
             }
         }
 
@@ -320,50 +218,22 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
                 .createCompositeState(true)
         )
 
-        private val TUBE_TRANSLUCENT: RenderType = RenderType.create(
-            "create_waterparked:waterslide_tube_translucent",
-            DefaultVertexFormat.BLOCK,
-            VertexFormat.Mode.QUADS,
-            262144,
-            RenderType.CompositeState.builder()
-                .setShaderState(RenderStateShard.RENDERTYPE_TRANSLUCENT_SHADER)
-                .setTextureState(RenderStateShard.BLOCK_SHEET_MIPPED)
-                .setLightmapState(RenderStateShard.LIGHTMAP)
-                .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
-                .setWriteMaskState(RenderStateShard.COLOR_WRITE)
-                .setCullState(RenderStateShard.CULL)
-                .setDepthTestState(RenderStateShard.LEQUAL_DEPTH_TEST)
-                .createCompositeState(false)
-        )
+        val TUBE_TRANSLUCENT = translucent("tube",262144,false)
+        val GLASS_TRANSLUCENT = translucent("glass",262144,true)
+        private val TUBE_STREAM_TRANSLUCENT = translucent("stream",131072,false)
 
-        private val TUBE_WATER_TRANSLUCENT: RenderType = RenderType.create(
-            "create_waterparked:waterslide_water_translucent",
+        private fun translucent(name: String,size: Int,cull: Boolean): RenderType = RenderType.create(
+            "create_waterparked:waterslide_${name}_translucent",
             DefaultVertexFormat.BLOCK,
             VertexFormat.Mode.QUADS,
-            131072,
+            size,false,true,
             RenderType.CompositeState.builder()
                 .setShaderState(RenderStateShard.RENDERTYPE_TRANSLUCENT_SHADER)
                 .setTextureState(RenderStateShard.BLOCK_SHEET_MIPPED)
                 .setLightmapState(RenderStateShard.LIGHTMAP)
                 .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
                 .setWriteMaskState(RenderStateShard.COLOR_WRITE)
-                .setCullState(RenderStateShard.CULL)
-                .setDepthTestState(RenderStateShard.LEQUAL_DEPTH_TEST)
-                .createCompositeState(false)
-        )
-
-        private val TUBE_STREAM_TRANSLUCENT: RenderType = RenderType.create(
-            "create_waterparked:waterslide_stream_translucent",
-            DefaultVertexFormat.BLOCK,
-            VertexFormat.Mode.QUADS,
-            131072,
-            RenderType.CompositeState.builder()
-                .setShaderState(RenderStateShard.RENDERTYPE_TRANSLUCENT_SHADER)
-                .setTextureState(RenderStateShard.BLOCK_SHEET_MIPPED)
-                .setLightmapState(RenderStateShard.LIGHTMAP)
-                .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
-                .setWriteMaskState(RenderStateShard.COLOR_WRITE)
-                .setCullState(RenderStateShard.NO_CULL)
+                .setCullState(if (cull) RenderStateShard.CULL else RenderStateShard.NO_CULL)
                 .setDepthTestState(RenderStateShard.LEQUAL_DEPTH_TEST)
                 .createCompositeState(false)
         )
@@ -374,6 +244,8 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
             poseStack: PoseStack,
             bufferSource: MultiBufferSource
         ) {
+            // The anchor BER or its Flywheel visual owns these curves; never issue a second pass.
+            if (anchor is WaterslideAnchorBlockEntity) return
             val level = anchor.level ?: return
             if (VisualizationManager.supportsVisualization(level)) return
             val bePos = anchor.blockPos
@@ -385,8 +257,7 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
                 val primary = if (raw.isPrimary) raw else raw.secondary()
                 if (!WaterslideTrackMaterials.isWaterslide(primary)) continue
                 val config = self?.sectorConfigFor(peer) ?: WaterslideSectorConfig.defaultConfig()
-                val water = WaterFlowSimulation.resultFor(level, primary)
-                renderCurve(level, primary, config, poseStack, bufferSource, water)
+                renderCurve(level, primary, config, poseStack, bufferSource)
             }
 
             poseStack.popPose()
@@ -397,8 +268,7 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
             bc: com.simibubi.create.content.trains.track.BezierConnection,
             config: WaterslideSectorConfig,
             poseStack: PoseStack,
-            bufferSource: MultiBufferSource,
-            water: WaterFlowSimulation.CurveWater?
+            bufferSource: MultiBufferSource
         ) {
             val placed = WaterslideSectorLayout.place(config)
             val r0 = radiusAt(level, bc.bePositions.getFirst())
@@ -530,16 +400,6 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
                     }
                 }
 
-                if (water != null && water.exists && water.segments.isNotEmpty() && i == 0) {
-                    val waterSprite = Minecraft.getInstance()
-                        .getTextureAtlas(TextureAtlas.LOCATION_BLOCKS)
-                        .apply(ResourceLocation.withDefaultNamespace("block/water_still"))
-                    val waterConsumer = bufferSource.getBuffer(TUBE_WATER_TRANSLUCENT)
-                    renderWaterEnvelope(
-                        level, extCenters, extLats, extUps, extRads, water,
-                        waterSprite, poseStack, waterConsumer, extSections
-                    )
-                }
                 arcBase += center0.distanceTo(center1).toFloat()
             }
 
@@ -886,213 +746,6 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
             }
         }
 
-        private fun renderWaterEnvelope(
-            level: Level,
-            centers: List<Vec3>,
-            lats: List<Vec3>,
-            ups: List<Vec3>,
-            rads: List<Float>,
-            water: WaterFlowSimulation.CurveWater,
-            sprite: net.minecraft.client.renderer.texture.TextureAtlasSprite,
-            poseStack: PoseStack,
-            consumer: VertexConsumer,
-            sections: List<FloatArray?> = emptyList()
-        ) {
-            val pose = poseStack.last()
-            val light = LightTexture.FULL_BRIGHT
-            val flowScale = ModClientConfig.waterFlowScale()
-            val time = AnimationTickHolder.getRenderTime(level)
-            val segLen = 0.5f
-            val frameArc = FloatArray(centers.size)
-            for (i in 1 until centers.size) {
-                frameArc[i] = frameArc[i - 1] + centers[i - 1].distanceTo(centers[i]).toFloat()
-            }
-            val totalLen = frameArc.lastOrNull() ?: return
-
-            fun frameAt(arc: Float): Int {
-                for (i in 1 until centers.size) {
-                    if (frameArc[i] >= arc) return i - 1
-                }
-                return centers.size - 2
-            }
-
-            val crossN = WaterslideTubeMesh.crossSections()
-            val degStep = 360f / crossN
-            val gridAnchor = 90f
-            val angles = ArrayList<Float>()
-            for (k in 0 until crossN) {
-                val raw0 = gridAnchor + k * degStep
-                val raw1 = gridAnchor + (k + 1) * degStep
-                val cells = if (raw1 <= 360f) listOf(raw0 to raw1)
-                else if (raw0 >= 360f) listOf(raw0 - 360f to raw1 - 360f)
-                else listOf(raw0 to 360f, 0f to raw1 - 360f)
-                for ((cg0, cg1) in cells) {
-                    val s = max(cg0, 210f)
-                    val e = min(cg1, 330f)
-                    if (e <= s) continue
-                    if (angles.lastOrNull()?.let { abs(it - s) < 0.01f } != true) angles += s
-                    angles += e
-                }
-            }
-            val sorted = angles.map { a -> if (a < 210f - 0.01f) a + 360f else a }.sorted()
-            val ring = ArrayList<Float>(sorted.size * 2)
-            for (a in sorted) ring += a
-            for (a in sorted.asReversed()) ring += a
-            val half = ring.size / 2
-            for (seg in water.segments) {
-                val segForward = seg.speed >= 0f
-                val depth = 0.25f
-                val arc0 = (if (segForward) seg.arc else totalLen - seg.arc).coerceIn(0f, totalLen)
-                val arc1 = (arc0 + segLen).coerceAtMost(totalLen)
-                val fi0 = frameAt(arc0)
-                val fi1 = frameAt(arc1)
-                val c0 = centers[fi0]
-                val c1 = centers[fi1]
-                val la0 = lats[fi0]
-                val la1 = lats[fi1]
-                val up0 = ups[fi0]
-                val up1 = ups[fi1]
-                val rIn0 = (rads[fi0] - WALL_THICKNESS).coerceAtLeast(0.05f)
-                val rIn1 = (rads[fi1] - WALL_THICKNESS).coerceAtLeast(0.05f)
-                val rSurf0 = (rIn0 - depth).coerceAtLeast(0.01f)
-                val rSurf1 = (rIn1 - depth).coerceAtLeast(0.01f)
-                val speed = abs(seg.speed) * WaterFlowSimulation.WATER_V_CYCLES_PER_BLOCK * flowScale
-                val flow = -time * speed
-                val tiles = (2.0 * Math.PI * rIn0).toFloat().coerceAtLeast(0.5f)
-                fun drawRingQuad(k: Int, j: Int) {
-                    val aK = ring[k]
-                    val aJ = ring[j]
-                    val secK = sections.getOrNull(fi0)
-                    val secJ = sections.getOrNull(fi1)
-                    val rK0 = if (k < half) rIn0 else rSurf0
-                    val rK1 = if (k < half) rIn1 else rSurf1
-                    val rJ0 = if (j < half) rIn0 else rSurf0
-                    val rJ1 = if (j < half) rIn1 else rSurf1
-                    val p0 = tubePoint(c0, la0, up0, rK0, aK, secK)
-                    val p1 = tubePoint(c1, la1, up1, rK1, aK, secJ)
-                    val p2 = tubePoint(c1, la1, up1, rJ1, aJ, secJ)
-                    val p3 = tubePoint(c0, la0, up0, rJ0, aJ, secK)
-                    val uK = k.toFloat() / ring.size * tiles
-                    val uJ = j.toFloat() / ring.size * tiles
-                    val v0 = mod(arc0 * WaterFlowSimulation.WATER_V_CYCLES_PER_BLOCK + flow, 1f)
-                    val v1 = mod(arc1 * WaterFlowSimulation.WATER_V_CYCLES_PER_BLOCK + flow, 1f)
-                    quad(
-                        consumer, pose, sprite,
-                        p0, p1, p2, p3,
-                        p0, p1, p2, p3,
-                        uK to v0, uK to v1, uJ to v1, uJ to v0,
-                        light, light, light, light,
-                        0.55f, 0.55f, 0.55f, 0.55f,
-                        0.75f, if (k >= half) WATER_SURFACE_TINT else WATER_TINT
-                    )
-                }
-                for (k in 0 until half - 1) {
-                    drawRingQuad(k, k + 1)
-                }
-                for (k in half until ring.size - 1) {
-                    drawRingQuad(k, k + 1)
-                }
-            }
-        }
-
-        private fun renderStreams(
-            water: WaterFlowSimulation.CurveWater,
-            poseStack: PoseStack,
-            bufferSource: MultiBufferSource
-        ) {
-            val exit = water.exit ?: return
-            val mc = Minecraft.getInstance()
-            val level = mc.level ?: return
-            val sprite = mc.getTextureAtlas(TextureAtlas.LOCATION_BLOCKS)
-                .apply(ResourceLocation.withDefaultNamespace("block/water_still"))
-            val consumer = bufferSource.getBuffer(TUBE_STREAM_TRANSLUCENT)
-            val pose = poseStack.last()
-            val light = LightTexture.FULL_BRIGHT
-            val (lat, up) = SlideCurveGeometry.stableFrame(exit.vel.normalize())
-            val count = 8
-            val outer = ArrayList<List<Vec3>>(count)
-            val inner = ArrayList<List<Vec3>>(count)
-            for (i in 0 until count) {
-                val theta = Math.toRadians((i + 0.5) / count * 120.0 + 210.0)
-                val c = Math.cos(theta)
-                val s = Math.sin(theta)
-                val pOut = exit.pos.add(lat.scale(c * 0.9)).add(up.scale(s * 0.9))
-                val pIn = exit.pos.add(lat.scale(c * 0.6)).add(up.scale(s * 0.6))
-                outer += traceFall(level, pOut, exit.vel)
-                inner += traceFall(level, pIn, exit.vel)
-            }
-            val maxSamples = minOf(
-                outer.minOfOrNull { it.size } ?: return,
-                inner.minOfOrNull { it.size } ?: return
-            )
-            if (maxSamples < 2) return
-            val samples = maxSamples
-            val cum = FloatArray(samples)
-            for (k in 1 until samples) {
-                cum[k] = cum[k - 1] + outer[0][k - 1].distanceTo(outer[0][k]).toFloat()
-            }
-            val flow = -AnimationTickHolder.getRenderTime(level) * STREAM_FLOW_SPEED
-            fun vAt(k: Int): Float = mod(
-                cum[k] * WaterFlowSimulation.WATER_V_CYCLES_PER_BLOCK + flow, 1f
-            )
-            val maxSegments = max(4, (48 * ModClientConfig.polygonScale()).roundToInt())
-            val stride = max(1, (samples - 1) / maxSegments)
-
-            fun sheet(
-                a: List<Vec3>,
-                b: List<Vec3>,
-                u0: Float,
-                u1: Float,
-                tint: FloatArray,
-                alpha: Float,
-                flip: Boolean
-            ) {
-                for (k in 0 until samples - 1 step stride) {
-                    val k1 = minOf(k + stride, samples - 1)
-                    val a0 = a[k]
-                    val a1 = a[k1]
-                    val b1 = b[k1]
-                    val b0 = b[k]
-                    val edge1 = a1.subtract(a0)
-                    val edge2 = b0.subtract(a0)
-                    var normal = edge1.cross(edge2).normalize()
-                    if (flip) normal = normal.scale(-1.0)
-                    vertex(consumer, pose, sprite, a0, normal, u0 to vAt(k), light, 0.7f, alpha, tint)
-                    vertex(consumer, pose, sprite, a1, normal, u0 to vAt(k1), light, 0.7f, alpha, tint)
-                    vertex(consumer, pose, sprite, b1, normal, u1 to vAt(k1), light, 0.7f, alpha, tint)
-                    vertex(consumer, pose, sprite, b0, normal, u1 to vAt(k), light, 0.7f, alpha, tint)
-                }
-            }
-
-            val n = outer.size
-            val colArc = FloatArray(n)
-            for (i in 1 until n) {
-                colArc[i] = colArc[i - 1] + outer[i - 1][0].distanceTo(outer[i][0]).toFloat()
-            }
-            for (i in 0 until n - 1) {
-                val u0 = mod(colArc[i], 1f)
-                val u1 = mod(colArc[i + 1], 1f)
-                sheet(outer[i], outer[i + 1], u0, u1, WATER_TINT, 0.75f, false)
-                sheet(inner[i], inner[i + 1], u0, u1, WATER_SURFACE_TINT, 0.95f, true)
-            }
-        }
-
-        private fun traceFall(level: Level, pos: Vec3, vel: Vec3): List<Vec3> {
-            val dt = 0.5
-            val poly = ArrayList<Vec3>()
-            var p = pos
-            var v = vel
-            poly += p
-            for (step in 0 until 400) {
-                p = p.add(v.scale(dt / 20.0))
-                v = v.add(0.0, -32.0 * dt / 20.0, 0.0)
-                val bp = BlockPos.containing(p)
-                if (level.getBlockState(bp).isSolid || p.y < level.minBuildHeight) break
-                if (step % 2 == 0) poly += p
-            }
-            return poly
-        }
-
         private fun renderSideWall(
             center0: Vec3,
             center1: Vec3,
@@ -1166,7 +819,7 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
         private fun tubeRenderType(forced: RenderType?, base: RenderType): RenderType =
             if (forced != null) TUBE_TRANSLUCENT
             else when (base) {
-                RenderType.translucent() -> TUBE_TRANSLUCENT
+                RenderType.translucent() -> GLASS_TRANSLUCENT
                 RenderType.cutout(), RenderType.cutoutMipped() -> TUBE_CUTOUT
                 else -> TUBE_SOLID
             }

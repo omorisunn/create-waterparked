@@ -10,6 +10,7 @@ import net.minecraft.world.phys.Vec3
 import net.neoforged.neoforge.fluids.FluidStack
 import net.neoforged.neoforge.network.PacketDistributor
 import net.omori_sunny.create_waterparked.game.flow.api.*
+import net.omori_sunny.create_waterparked.game.water.ServerWaterSimulation
 import net.omori_sunny.create_waterparked.network.SpillwaySlicePayload
 import java.util.UUID
 import java.util.WeakHashMap
@@ -174,6 +175,14 @@ object SpillwayRows {
         }
         // Row fill is only a visual average. Sample each root after all incoming splashes, even on deferred rows.
         for (plan in plans) for (root in plan.roots) root.machine!!.syncSpillway(level)
+        queue.impacts.flush { id,impact ->
+            val space=FlowSpaceKey.Main(ServerWaterSimulation.epochFor(level),level.dimension().location())
+            // Keep the lip's direction on the pool surface, unlike an isolated player splash.
+            val tangent=if (impact.pool) impact.velocity.multiply(1.0,0.0,1.0).normalize() else null
+            val source=SlideFxSource(space,id,++queue.sequence,level.gameTime,impact.point,impact.velocity,water,
+                (impact.q/25.0).coerceAtMost(1.0),Vec3.atLowerCornerOf(impact.face.normal),tangent)
+            ServerFxEvents.offer(SlideFxEvent.Splash(source,if (impact.pool) SplashKind.POOL_IMPACT else SplashKind.JET))
+        }
         queue.partial.keys.retainAll(pending)
         queue.cursor=if (plans.isEmpty()) 0 else (queue.cursor+1)%plans.size
     }

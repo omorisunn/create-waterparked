@@ -123,6 +123,13 @@ object SlideAttachmentRegistry {
         name: String,
         site: SlideAttachmentSite,
         spec: SlideAttachmentSpec.() -> Unit
+    ): SlideAttachmentType = register(name, site, name, spec)
+
+    fun register(
+        name: String,
+        site: SlideAttachmentSite,
+        typePath: String,
+        spec: SlideAttachmentSpec.() -> Unit
     ): SlideAttachmentType {
         val builder = SlideAttachmentSpec(name, site).apply(spec)
         val blockName = "${name}_attachment"
@@ -144,7 +151,7 @@ object SlideAttachmentRegistry {
                 SlideAttachmentBlockItem(block, { resolved!! }, Item.Properties())
             }
         val type = SlideAttachmentType(
-            ResourceLocation.fromNamespaceAndPath(CreateWaterparked.ID, name),
+            ResourceLocation.fromNamespaceAndPath(CreateWaterparked.ID, typePath),
             site,
             builder.attachmentFactory ?: error("attachment() missing for $name"),
             builder.providerFactory ?: error("provider() missing for $name"),

@@ -30,6 +30,8 @@ object SlideAttachmentEditorRegistry {
 
     @JvmStatic
     fun discard(pos: BlockPos) {
-        byPos.remove(pos)
+        byPos.remove(pos)?.let(SlideControlPointEditor::unregister)
     }
+
+    fun clear() { byPos.keys.toList().forEach(::discard) }
 }

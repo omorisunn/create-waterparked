@@ -1,180 +1,105 @@
 package net.omori_sunny.create_waterparked.ponder
 
+import com.simibubi.create.AllBlocks
 import com.simibubi.create.AllItems
-import com.simibubi.create.foundation.ponder.CreateSceneBuilder
-import net.createmod.catnip.math.Pointing
-import net.createmod.ponder.api.scene.SceneBuilder
-import net.createmod.ponder.api.scene.SceneBuildingUtil
+import net.createmod.ponder.api.PonderPalette.*
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
-import net.minecraft.world.level.block.state.BlockState
-import net.minecraft.world.level.block.state.properties.BlockStateProperties
-import net.omori_sunny.create_waterparked.content.registry.ModBlocks
+import net.minecraft.world.phys.Vec3
+import net.omori_sunny.create_waterparked.client.ponder.catalog.Lesson.*
+import net.omori_sunny.create_waterparked.client.ponder.scenes.*
+import net.omori_sunny.create_waterparked.content.raft.InflatableBoat1x2Entity
+import net.omori_sunny.create_waterparked.content.registry.ModItems
 import net.omori_sunny.create_waterparked.content.roller.RollerConveyorBlock
 import net.omori_sunny.create_waterparked.content.roller.RollerConveyorBlockEntity
 import net.omori_sunny.create_waterparked.content.roller.RollerHinge
 
-// the roller conveyor storyboards, laid out from the schematics block by block: both bring their own 5x5
-// checkerboard floor, so the ponder plate itself stays hidden and every block of the build is revealed one at
-// a time. Every world change is an instruction - the storyboard body runs once at compile, and a replay resets
-// the level from the schematic, so the run is formed, driven and loaded inside modifyBlockEntity each playback
-object RollerPonderScene {
-
-    @JvmStatic
-    fun rollerConveyor(builder: SceneBuilder, util: SceneBuildingUtil) {
-        val scene = CreateSceneBuilder(builder)
-        scene.title(WaterslidePonderScenes.ROLLER_SCENE_ID, "The Roller Conveyor")
-        scene.configureBasePlate(0, 0, 5)
-        scene.showBasePlate()
-        scene.idle(10)
-
-        // the structure above its own ground: the scaffolding spine under the run, then the run, one block
-        // at a time - the checkerboard the schematic also carries stays with the base plate, shown Create's way
-        for (z in 0..4) {
-            scene.world().showSection(util.select().position(2, 1, z), Direction.DOWN)
-            scene.idle(2)
-        }
-        for (z in 0..3) {
-            scene.world().showSection(util.select().position(2, 2, z), Direction.DOWN)
-            scene.idle(3)
-        }
-        scene.world().showSection(util.select().position(2, 2, 4), Direction.DOWN)
-        scene.idle(3)
-        // the feeder: a funnel over the run and a chest at its end
-        scene.world().showSection(util.select().position(2, 3, 3), Direction.DOWN)
-        scene.idle(3)
-        scene.world().showSection(util.select().position(2, 3, 4), Direction.DOWN)
-        scene.idle(10)
-
-        val run = PonderRollerHelper.findRun(scene.scene.world) ?: return
-        seed(scene, run, 32f)
-        scene.idle(10)
-
-        val mid = run.controller.relative(run.facing, run.length / 2)
-        scene.overlay().showText(80)
-            .text("Roller conveyors carry loads along a run of rollers")
-            .attachKeyFrame()
-            .placeNearTarget()
-            .pointAt(util.vector().topOf(mid))
-        scene.idle(90)
-
-        scene.overlay().showControls(util.vector().topOf(2, 4, 3), Pointing.DOWN, 40)
-        scene.overlay().showText(80)
-            .text("Funnels and chests feed the run on their own")
-            .attachKeyFrame()
-            .placeNearTarget()
-            .pointAt(util.vector().topOf(2, 4, 3))
-        scene.idle(90)
-
-        dropLoad(scene, run, ItemStack(Items.IRON_INGOT), 0.5f)
-        scene.addInstruction(PonderRollerLoadInstruction(run.controller, 130))
-        scene.overlay().showText(80)
-            .text("Loads ride the rollers and leave the run at its end")
-            .attachKeyFrame()
-            .placeNearTarget()
-            .pointAt(util.vector().topOf(run.end))
-        scene.idle(140)
-    }
-
-    @JvmStatic
-    fun rollerHinge(builder: SceneBuilder, util: SceneBuildingUtil) {
-        val scene = CreateSceneBuilder(builder)
-        scene.title(WaterslidePonderScenes.ROLLER_HINGE_SCENE_ID, "The Roller Hinge")
-        scene.configureBasePlate(0, 0, 5)
-        scene.showBasePlate()
-        scene.idle(10)
-
-        // the drive above the base plate: girders, its shaft line, the cogs that turn it, one block at a time
-        for (pos in listOf(BlockPos(1, 1, 4), BlockPos(3, 1, 4))) {
-            scene.world().showSection(util.select().position(pos), Direction.DOWN)
-            scene.idle(3)
-        }
-        for (pos in listOf(
-            BlockPos(0, 2, 5), BlockPos(1, 2, 4), BlockPos(1, 2, 5), BlockPos(2, 2, 5),
-            BlockPos(3, 2, 4), BlockPos(3, 2, 5), BlockPos(4, 2, 5)
-        )) {
-            scene.world().showSection(util.select().position(pos), Direction.DOWN)
-            scene.idle(3)
-        }
-        for (pos in listOf(
-            BlockPos(0, 3, 4), BlockPos(1, 3, 4), BlockPos(2, 3, 4), BlockPos(3, 3, 4), BlockPos(4, 3, 4)
-        )) {
-            scene.world().showSection(util.select().position(pos), Direction.DOWN)
-            scene.idle(3)
-        }
-        scene.idle(10)
-
-        val shaft = BlockPos(2, 3, 4)
-        val facing = runFacingBeside(scene.scene.world, shaft)
-        val state = deckState(facing)
-        for (i in 1..3) {
-            scene.world().setBlock(shaft.relative(facing, i), state, true)
-            scene.world().showSection(util.select().position(shaft.relative(facing, i)), Direction.DOWN)
-            scene.idle(4)
-        }
-        val run = PonderRollerHelper.Run(shaft.relative(facing), facing, 3)
-        seed(scene, run, 32f)
-        scene.idle(10)
-
-        scene.overlay().showText(80)
-            .text("Mount a hinge shaft on the end of a run, insert a shaft, and the run can rotate")
-            .attachKeyFrame()
-            .placeNearTarget()
-            .pointAt(util.vector().topOf(shaft))
-        scene.idle(90)
-
-        scene.overlay().showControls(util.vector().topOf(shaft), Pointing.DOWN, 40)
-            .withItem(ItemStack(AllItems.WRENCH.get()))
-        scene.overlay().showText(80)
-            .text("A wrench on the shaft flips its latch")
-            .attachKeyFrame()
-            .placeNearTarget()
-            .pointAt(util.vector().topOf(shaft))
-        scene.idle(90)
-
-        scene.overlay().showText(80)
-            .text("Unlatched, a tilted run lets its loads slide on their own")
-            .attachKeyFrame()
-            .placeNearTarget()
-            .pointAt(util.vector().topOf(run.controller.relative(facing)))
-        scene.idle(90)
-    }
-
-    // the run is formed and driven inside one block entity instruction, so every replay seeds it again
-    private fun seed(scene: CreateSceneBuilder, run: PonderRollerHelper.Run, rpm: Float) {
-        scene.world().modifyBlockEntity(run.controller, RollerConveyorBlockEntity::class.java) { be ->
-            if (be == null) return@modifyBlockEntity
-            val level = be.level ?: return@modifyBlockEntity
-            PonderRollerHelper.formRun(level, run)
-            PonderRollerHelper.seedSpeed(level, run.controller, rpm)
+internal object RollerPonderScene {
+    fun rollers(story: Story) = with(story) {
+        val dinghy = ModItems.INFLATABLE_BOAT_1X2
+        when (lesson) {
+            R0 -> {
+                val head = BlockPos(3,2,5);val depot = BlockPos(3,2,1)
+                val feed = point(3,3,5)
+                show(BlockPos(3,1,1),BlockPos(3,1,6));show(depot)
+                beat(head.center()) {
+                    for (i in 0..3) { show(head.north(i));waitFor(5) }
+                    show(head.west());world.setKineticSpeed(util.select().fromTo(head.west(),head),32f)
+                    at { PonderRollerHelper.seedSpeed(it,head,32f) }
+                }
+                beat(feed) {
+                    show(head.south(),head.south().above());show(head.above());waitFor(14)
+                    val piece = stack(point(3,3,6),Items.COPPER_INGOT)
+                    move(piece,point(3,3,6),feed,22);remove(piece,23);waitFor(24)
+                    at { PonderRollerHelper.dropLoad(it,head,ItemStack(Items.COPPER_INGOT),.5f) }
+                }
+                beat(depot.center()) {
+                    scene.addInstruction(PonderRollerLoadInstruction(head,52));waitFor(53)
+                    world.modifyBlockEntity(head,RollerConveyorBlockEntity::class.java) { it.inventory?.transportedItems?.clear() }
+                    world.createItemOnBeltLike(depot,Direction.NORTH,ItemStack(Items.COPPER_INGOT));scene.effects().indicateSuccess(depot)
+                }
+            }
+            R1 -> {
+                val head = BlockPos(3,3,5);val pivot = head.east().center();val rail = head.center().add(.46,0.0,0.0)
+                val run = world.showIndependentSection(util.select().fromTo(head,head.north(2)),Direction.DOWN)
+                world.configureCenterOfRotation(run,pivot);waitFor(15)
+                beat(rail) { click(rail,AllBlocks.SHAFT.get());world.modifyBlock(head,{ it.setValue(RollerConveyorBlock.HINGE,RollerHinge.Side.RIGHT) },false) }
+                beat(pivot) { show(head.east(2).below(2),head.east(2));show(head.east());line(head.center(),pivot.add(1.0,0.0,0.0)) }
+                beat(rail) { world.setKineticSpeed(util.select().fromTo(head.east(),head.east(2)),16f);world.rotateSection(run,18.0,0.0,0.0,45) }
+                beat(rail,118) {
+                    click(rail,AllItems.WRENCH.get());world.rotateSection(run,-47.0,0.0,0.0,32);waitFor(32)
+                    world.rotateSection(run,12.0,0.0,0.0,18);waitFor(18)
+                    val top = Vec3(3.5,4.03,5.32);val bottom = Vec3(3.5,3.33,3.05)
+                    val load = stack(top,Items.COPPER_INGOT);move(load,top,bottom,46);remove(load,50)
+                }
+            }
+            R2 -> {
+                val a = BlockPos(6,1,7);val b = BlockPos(12,1,7)
+                val deck = util.select().fromTo(1,3,7,5,3,7)
+                show(a);show(b);show(BlockPos(1,1,6),BlockPos(5,3,7));waitFor(18)
+                val start = Vec3(2.5,4.04,7.5);val lip = Vec3(6.5,4.04,7.5)
+                beat(lip) {
+                    world.setKineticSpeed(deck,-32f);line(lip,start,RED,24);waitFor(28)
+                    world.setKineticSpeed(deck,32f);line(start,lip,GREEN);ring(lip.add(0.0,1.76,0.0),1.9,true)
+                }
+                val first = stack(start,dinghy)
+                beat(start,100) {
+                    click(start);waitFor(15);remove(first);val boat = boat(start);val seat = start.add(0.0,.42,0.0);val driver = rider(seat)
+                    move(boat,start,lip,38);move(driver,seat,lip.add(0.0,.42,0.0),38)
+                    ride(boat,a,b,ticks=38,delay=38,depth=1.76);ride(driver,a,b,ticks=38,delay=38,depth=1.34)
+                    remove(boat,79);remove(driver,79)
+                }
+                val spare = stack(start,dinghy)
+                beat(start) { click(start,sneak=true);move(spare,start,start.add(-1.0,1.0,1.0),26);remove(spare,27) }
+                beat(lip,105) {
+                    val cargo = stack(start,dinghy);move(cargo,start,lip,48);remove(cargo,48);waitFor(49)
+                    val empty = boat(lip);ride(empty,a,b,ticks=48,depth=1.76)
+                }
+            }
+            R3 -> {
+                show(BlockPos(1,1,1),BlockPos(11,2,11));waitFor(18)
+                val p = Vec3(4.0,3.0,3.7);val q = Vec3(6.4,3.0,7.0)
+                val small = boat(p);boat(q,true)
+                beat(q) {
+                    for (x in listOf(-.55,.55)) {
+                        focus(p.add(x,.45,0.0));for (z in listOf(-.55,.55)) focus(q.add(x,.45,z))
+                    }
+                }
+                beat(p) {
+                    val dye = stack(p.add(0.0,1.4,0.0),Items.BLUE_DYE);val base = stack(p.add(-1.0,1.4,0.0),dinghy)
+                    move(dye,p.add(0.0,1.4,0.0),p,24);remove(dye,24);remove(base,24);waitFor(25)
+                    world.modifyEntity(small) { (it as? InflatableBoat1x2Entity)?.color = 0x3c44aa }
+                }
+                val front = p.add(.52,.45,0.0);val rear = p.add(-.52,.45,0.0);val step = Vec3(3.2,0.0,0.0)
+                beat(front) {
+                    val driver = rider(front);focus(front,GREEN);waitFor(12);val other = rider(rear)
+                    line(front,front.add(step));move(small,p,p.add(step),52);move(driver,front,front.add(step),52);move(other,rear,rear.add(step),52)
+                }
+                beat(front.add(step)) { ring(p.add(step).add(0.0,1.25,0.0),.9,true);waitFor(35);ring(p.add(step).add(0.0,1.25,0.0),1.75,true) }
+            }
+            else -> error(lesson)
         }
     }
-
-    private fun dropLoad(scene: CreateSceneBuilder, run: PonderRollerHelper.Run, stack: ItemStack, position: Float) {
-        scene.world().modifyBlockEntity(run.controller, RollerConveyorBlockEntity::class.java) { be ->
-            if (be == null) return@modifyBlockEntity
-            val level = be.level ?: return@modifyBlockEntity
-            PonderRollerHelper.dropLoad(level, run.controller, stack, position)
-        }
-    }
-
-    // the run's facing that fits beside a world shaft: perpendicular to the shaft's axis, into open cells
-    private fun runFacingBeside(level: net.minecraft.world.level.Level, shaft: BlockPos): Direction {
-        val shaftAxis = level.getBlockState(shaft).getValue(BlockStateProperties.AXIS)
-        val candidates = Direction.Plane.HORIZONTAL.filter { it.axis != shaftAxis }
-        for (facing in candidates) {
-            var fits = true
-            for (i in 1..3) if (!level.getBlockState(shaft.relative(facing, i)).isAir) fits = false
-            if (fits) return facing
-        }
-        return candidates.first()
-    }
-
-    private fun deckState(facing: Direction): BlockState =
-        ModBlocks.ROLLER_CONVEYOR.defaultBlockState()
-            .setValue(RollerConveyorBlock.HORIZONTAL_FACING, facing)
-            .setValue(RollerConveyorBlock.HINGE, RollerHinge.Side.NONE)
-            .setValue(BlockStateProperties.WATERLOGGED, false)
 }

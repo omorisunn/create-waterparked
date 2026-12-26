@@ -35,6 +35,7 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
+import net.omori_sunny.create_waterparked.game.physics.PlayerSlideController
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -92,6 +93,11 @@ open class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Le
         // Slide sessions are transient; chunk reload must not leave a hovering hull.
         if (slidePose != null) tag.remove("NoGravity")
         tag.put("Hull", createItemStack().save(registryAccess()))
+    }
+
+    override fun startSeenByPlayer(player: ServerPlayer) {
+        super.startSeenByPlayer(player)
+        if (slidePose != null) PlayerSlideController.syncRaftTo(this, player)
     }
 
     override fun showVehicleHealth() = false

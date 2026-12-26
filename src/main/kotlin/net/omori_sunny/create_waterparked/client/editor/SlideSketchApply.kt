@@ -22,16 +22,16 @@ object SlideSketchApply {
         val raw = wall.curve
         val primary = if (raw.isPrimary) raw else raw.secondary() ?: return
         if (!WaterslideTrackMaterials.isWaterslide(primary)) return
-        val clearing = player.isShiftKeyDown || SlideSketchData.of(player.mainHandItem) == null
+        val clearing = player.isShiftKeyDown
         event.setCanceled(true)
         event.setSwingHand(true)
-        if (!clearing) {
-            player.displayClientMessage(
-                Component.translatable("create_waterparked.sketch.applied"), true
-            )
+        if (!clearing && SlideSketchData.of(player.mainHandItem) == null) {
+            event.setSwingHand(false)
+            player.displayClientMessage(Component.translatable("create_waterparked.sketch.empty"), true)
+            return
         }
         PacketDistributor.sendToServer(
-            SlideSketchApplyPayload(
+            SlideSketchApplyPayload.forEdit(mc.level ?: return,
                 primary.bePositions.getFirst(),
                 primary.bePositions.getSecond(),
                 clearing

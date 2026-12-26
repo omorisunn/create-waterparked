@@ -9,6 +9,7 @@ import net.minecraft.world.entity.player.Player
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import net.omori_sunny.create_waterparked.content.raft.InflatableBoat1x2Entity
+import net.omori_sunny.create_waterparked.game.physics.PlayerSlideController
 import kotlin.math.abs
 
 /** One contact per moving entity, not per deck, segment, or side of the network. */
@@ -110,6 +111,8 @@ class RollerMotion {
             if (!entity.decreaseInsertionTimer(null)) return
             val offset = hit.offset(pos, segment.index, deck.deckFacing)
             val inventory = deck.inventory ?: return
+            // Post must see the deployed hull if this very move crossed a lip.
+            if (hit.face == RollerDeckFace.UPPER && PlayerSlideController.crossedRaftMouth(entity)) return
             if (inventory.insertOn(hit.face, segment.index, entity.createItemStack(), hit.face.side, offset).isEmpty) {
                 entity.discard()
             }

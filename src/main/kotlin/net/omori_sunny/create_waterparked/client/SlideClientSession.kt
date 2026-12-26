@@ -1,6 +1,7 @@
 package net.omori_sunny.create_waterparked.client
 
 import com.simibubi.create.content.contraptions.AbstractContraptionEntity
+import dev.ryanhcode.sable.Sable
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer
 import dev.ryanhcode.sable.companion.math.JOMLConversion
 import net.omori_sunny.create_waterparked.CreateWaterparked
@@ -10,12 +11,12 @@ import net.omori_sunny.create_waterparked.config.ModClientConfig
 import net.omori_sunny.create_waterparked.game.physics.SlideEndReason
 import net.omori_sunny.create_waterparked.game.physics.SlideSpace
 import net.omori_sunny.create_waterparked.game.physics.SlideTrajectory
+import net.omori_sunny.create_waterparked.game.physics.resolveSafeExitPose
+import net.omori_sunny.create_waterparked.game.physics.slideFeetOffset
 import net.omori_sunny.create_waterparked.game.physics.SLIDE_WALL_THICKNESS
-import net.omori_sunny.create_waterparked.client.particle.WaterslideSplashSpawner
 import net.omori_sunny.create_waterparked.network.SlideCancelPayload
 import net.omori_sunny.create_waterparked.network.SlideEndPayload
 import net.omori_sunny.create_waterparked.network.SlideSegmentPayload
-import net.omori_sunny.create_waterparked.network.SlideSyncPayload
 import net.omori_sunny.create_waterparked.network.SlideTrajectoryPayload
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
@@ -37,7 +38,6 @@ import kotlin.math.sqrt
 @OnlyIn(Dist.CLIENT)
 object SlideClientSession {
 
-    private const val SIT_HEIGHT = 0.7
     private const val MAX_CAMERA_YAW_STEP = 6f
     private const val MAX_CAMERA_PITCH_STEP = 4f
     private const val MAX_CAMERA_ROLL_STEP = 4f
@@ -59,7 +59,7 @@ object SlideClientSession {
         var timeOffsetTicks = 0.0
         var scaledTicks = 0.0
         var scale = 1.0
-        var targetScale = 1.0
+        var lastPacket = Minecraft.getInstance().level?.gameTime ?: startTick
         var startTrackYaw = 0f
         var startTrackPitch = 0f
         var freeLookYaw = 0f
@@ -79,13 +79,14 @@ object SlideClientSession {
         var lastFramePitch: Float? = null
         var lastAppliedPos: Vec3? = null
 
-        var landFrom: Vec3? = null
-        var landTo: Vec3? = null
-        var landRemaining = 0
-        var landTotal = 1
-        var landVel: Vec3? = null
-        var landYaw = 0f
-        var landPitch = 0f
+        val originalNoGravity = Minecraft.getInstance().player?.isNoGravity ?: false
+        val originalPose = if (swimmingPose) Pose.SWIMMING else Pose.STANDING
+        val playerId = Minecraft.getInstance().player?.id
+        val dimension = Minecraft.getInstance().level?.dimension()
+
+        fun ready(level: Level): Boolean = level.dimension() == dimension &&
+            (subLevelId == null || subLevel(level) != null) &&
+            (contraptionEntityId == null || contraption(level)?.isRemoved == false)
 
         fun subLevel(level: Level): dev.ryanhcode.sable.sublevel.ClientSubLevel? {
             if (subLevelId == null) return null
@@ -100,6 +101,7 @@ object SlideClientSession {
     }
 
     private var active: Active? = null
+    private var latestSession = Long.MIN_VALUE
 
     @JvmStatic
     fun isReplayView(): Boolean {
@@ -125,7 +127,15 @@ object SlideClientSession {
     // drop a dangling session so it cannot write into another context
     @JvmStatic
     fun resetActive() {
+        val session = active
         active = null
+        latestSession = Long.MIN_VALUE
+        val player = Minecraft.getInstance().player
+        if (session != null && player != null && player.id == session.playerId && !isReplayView()) {
+            player.setNoGravity(session.originalNoGravity)
+            player.pose = session.originalPose
+            player.refreshDimensions()
+        }
         SlideSableOrientation.clearAll()
     }
 
@@ -151,15 +161,9 @@ object SlideClientSession {
         val playerBox = Minecraft.getInstance().player?.boundingBox ?: return false
 
         val space = currentSpace()
-        val sub = session.subLevel(level)
-        val localBox = if (sub != null) toLocalBox(level, session, playerBox) else null
-        val worldTube = WaterFlowSimulation.intersectsWateredTubeBox(level, playerBox, space)
-        val subTube = sub != null && localBox != null &&
-            WaterFlowSimulation.intersectsWateredTubeBox(sub.getLevel(), localBox, space)
-        val inStream = WaterFlowSimulation.intersectsStreamBox(level, playerBox, 0.45)
-        val hit = worldTube || subTube || inStream
-
-        return hit
+        val localBox = if (space is SlideSpace.Main) playerBox else toLocalBox(level, session, playerBox)
+        return (localBox != null && WaterFlowSimulation.intersectsWateredTubeBox(level, localBox, space)) ||
+            WaterFlowSimulation.intersectsStreamBox(level, playerBox, 0.45)
     }
 
     private fun toLocalBox(
@@ -167,8 +171,8 @@ object SlideClientSession {
         session: Active,
         worldBox: net.minecraft.world.phys.AABB
     ): net.minecraft.world.phys.AABB? {
-        val sub = session.subLevel(level) ?: return null
-        val pose = sub.logicalPose()
+        val pose = session.subLevel(level)?.logicalPose()
+        val carrier = session.contraption(level)
         val corners = listOf(
             Vec3(worldBox.minX, worldBox.minY, worldBox.minZ),
             Vec3(worldBox.minX, worldBox.minY, worldBox.maxZ),
@@ -180,6 +184,8 @@ object SlideClientSession {
             Vec3(worldBox.maxX, worldBox.maxY, worldBox.maxZ)
         )
         val local = corners.map { corner ->
+            if (carrier != null) return@map carrier.toLocalVector(corner, 1f)
+            if (pose == null) return null
             val out = pose.transformPositionInverse(JOMLConversion.toJOML(corner), Vector3d())
             JOMLConversion.toMojang(out)
         }
@@ -196,7 +202,7 @@ object SlideClientSession {
         val level = mc.level ?: return null
         val player = mc.player ?: return null
         val session = active ?: return null
-        if (isReplayView()) return null
+        if (isReplayView() || !session.ready(level) || player.id != session.playerId) return null
         val mouseDyaw = Mth.wrapDegrees(player.getYRot() - session.lastEntityYaw)
         val mouseDpitch = player.getXRot() - session.lastEntityPitch
         session.freeLookYaw += mouseDyaw
@@ -208,8 +214,7 @@ object SlideClientSession {
         val atNow = session.trajectory.sampleAt(nowTime)
         val atPrev = session.trajectory.sampleAt(prevTime)
         val worldPos = toWorldPos(level, session, atNow.sample.position)
-        val basePos = if (session.swimmingPose) worldPos
-        else worldPos.subtract(0.0, SIT_HEIGHT, 0.0)
+        val basePos = worldPos.subtract(0.0, slideFeetOffset(session.swimmingPose), 0.0)
         val worldTanNow = toWorldNormal(level, session, atNow.sample.tangent)
         val worldTanPrev = toWorldNormal(level, session, atPrev.sample.tangent)
         val rawOffset = worldTanNow.subtract(worldTanPrev).scale(0.8)
@@ -337,9 +342,16 @@ object SlideClientSession {
     @JvmStatic
     fun start(payload: SlideTrajectoryPayload) {
         if (isReplayView()) return
-        SlideSableOrientation.clearAll()
-        val level = Minecraft.getInstance().level
-        val origin = plotOffset(level, payload.subLevelId) ?: Vec3.ZERO
+        if (payload.sessionId <= latestSession) return
+        val level = Minecraft.getInstance().level ?: return
+        val origin = plotOffset(level, payload.subLevelId)
+        if (payload.samples.size < 2 || payload.subLevelId != null && origin == null ||
+            payload.contraptionEntityId?.let { level.getEntity(it) !is AbstractContraptionEntity } == true) {
+            PacketDistributor.sendToServer(SlideCancelPayload(payload.sessionId))
+            return
+        }
+        resetActive()
+        latestSession = payload.sessionId
         val session = Active(
             payload.sessionId,
             SlideTrajectory(payload.samples.map { it.toSample(origin) }, SlideEndReason.EXITED, true),
@@ -351,34 +363,16 @@ object SlideClientSession {
         active = session
         val mc = Minecraft.getInstance()
         val player = mc.player
-        if (level != null && payload.samples.isNotEmpty()) {
-            val first = payload.samples.first().toSample(origin)
-            val tan = toWorldNormal(level, session, first.tangent)
-            session.startTrackYaw = yawOf(tan)
-            session.startTrackPitch = pitchOf(tan)
-            if (player != null) {
-                session.freeLookYaw = player.getYRot()
-                session.freeLookPitch = player.getXRot()
-                session.lastEntityYaw = player.getYRot()
-                session.lastEntityPitch = player.getXRot()
-            } else {
-                session.lastEntityYaw = yawOf(tan)
-                session.lastEntityPitch = pitchOf(tan)
-            }
-            session.lastCameraYaw = session.freeLookYaw
-            session.lastCameraPitch = session.freeLookPitch
-
-            val worldPos = toWorldPos(level, session, first.position)
-            val bodyCenter = Vec3(
-                worldPos.x,
-                if (payload.swimmingPose) worldPos.y + 0.3 else worldPos.y - SIT_HEIGHT + 0.3,
-                worldPos.z
-            )
-            val velPerTick = tan.scale(first.speed / 20.0)
-            WaterslideSplashSpawner.onSlideStart(
-                mc, bodyCenter, velPerTick, first.speed, first.watered
-            )
-        }
+        session.scaledTicks = (level.gameTime - payload.startTick).coerceAtLeast(0L).toDouble()
+        val tan = toWorldNormal(level, session, session.trajectory.samples.first().tangent)
+        session.startTrackYaw = yawOf(tan)
+        session.startTrackPitch = pitchOf(tan)
+        session.freeLookYaw = player?.yRot ?: session.startTrackYaw
+        session.freeLookPitch = player?.xRot ?: session.startTrackPitch
+        session.lastEntityYaw = session.freeLookYaw
+        session.lastEntityPitch = session.freeLookPitch
+        session.lastCameraYaw = session.freeLookYaw
+        session.lastCameraPitch = session.freeLookPitch
     }
 
     @JvmStatic
@@ -387,22 +381,29 @@ object SlideClientSession {
         if (session.sessionId != payload.sessionId) return
         if (isReplayView()) return
         val level = Minecraft.getInstance().level ?: return
-        if (payload.samples.isEmpty()) return
+        if (payload.startTick < session.startTick) return
         val origin = plotOffset(level, payload.subLevelId)
+        if (payload.samples.size < 2 || payload.subLevelId != null && origin == null ||
+            payload.contraptionEntityId?.let { level.getEntity(it) !is AbstractContraptionEntity } == true) {
+            PacketDistributor.sendToServer(SlideCancelPayload(session.sessionId))
+            resetActive()
+            return
+        }
         session.trajectory = SlideTrajectory(
             payload.samples.map { it.toSample(origin) }, SlideEndReason.EXITED, true
         )
         session.subLevelId = payload.subLevelId
         session.contraptionEntityId = payload.contraptionEntityId
         session.startTick = payload.startTick
+        session.lastPacket = level.gameTime
         session.timeOffsetTicks = 0.0
         session.targetOffsetTicks = 0.0
-        session.scaledTicks = 0.0
-        session.targetScale = 1.0
+        session.scaledTicks = (level.gameTime - payload.startTick).coerceAtLeast(0L).toDouble() * session.scale
     }
 
     @JvmStatic
     fun end(payload: SlideEndPayload) {
+        latestSession = maxOf(latestSession, payload.sessionId)
         val session = active ?: return
         if (session.sessionId != payload.sessionId) return
         CreateWaterparked.LOGGER.debug(
@@ -414,65 +415,31 @@ object SlideClientSession {
             SlideSableOrientation.clearAll()
             return
         }
-        val player = Minecraft.getInstance().player
-        val landPos = Vec3(payload.x.toDouble(), payload.y.toDouble(), payload.z.toDouble())
-        if (player != null) {
-            val dist = player.position().distanceTo(landPos)
-            CreateWaterparked.LOGGER.debug(
-                "[SlideLand] session={} dist={} from={} to={}",
-                payload.sessionId, dist, player.position(), landPos
-            )
-            if (dist > 8.0) {
-                val n = kotlin.math.ceil(dist / 8.0).toInt().coerceIn(2, 30)
-                session.landFrom = player.position()
-                session.landTo = landPos
-                session.landTotal = n
-                session.landRemaining = n
-                session.landVel = Vec3(
-                    payload.vx.toDouble(), payload.vy.toDouble(), payload.vz.toDouble()
-                )
-                session.landYaw = session.lastCameraYaw
-                session.landPitch = session.lastCameraPitch
-                return
-            }
+        active = null
+        SlideSableOrientation.clearAll()
+        val player = Minecraft.getInstance().player ?: return
+        if (player.id != session.playerId || player.level().dimension() != session.dimension) return
+        if (player.isRemoved || !player.isAlive) {
+            player.setNoGravity(session.originalNoGravity)
+            return
         }
-        applyLanding(session, payload)
-    }
-
-    private fun finishLand(session: Active) {
-        active = null
-        val player = Minecraft.getInstance().player ?: return
-        val to = session.landTo ?: return
-        val vel = session.landVel ?: Vec3.ZERO
-        SlideSableOrientation.clear(player)
-        player.setPos(to)
-        player.setDeltaMovement(vel)
-        player.setYRot(session.landYaw)
-        player.setXRot(session.landPitch)
-        player.setYHeadRot(session.landYaw)
-        player.yRotO = session.landYaw
-        player.xRotO = session.landPitch
-        player.yHeadRotO = session.landYaw
-        player.setNoGravity(false)
-        player.setPose(Pose.STANDING)
-        player.refreshDimensions()
-    }
-
-    private fun applyLanding(session: Active, payload: SlideEndPayload) {
-        active = null
-        val player = Minecraft.getInstance().player ?: return
-        SlideSableOrientation.clear(player)
-        player.setPos(Vec3(payload.x.toDouble(), payload.y.toDouble(), payload.z.toDouble()))
-        player.setDeltaMovement(Vec3(payload.vx.toDouble(), payload.vy.toDouble(), payload.vz.toDouble()))
+        // End carries the committed world feet and velocity in blocks/s. Do not fly the player
+        // through intervening walls to mask a discrepancy after a cancellation or a lost seat.
+        val rawFeet = Vec3(payload.x.toDouble(), payload.y.toDouble(), payload.z.toDouble())
+        val velocity = Vec3(payload.vx.toDouble(), payload.vy.toDouble(), payload.vz.toDouble())
+        val (feet, exitPose) = resolveSafeExitPose(player.level(), player, rawFeet, session.originalPose)
+        player.setPos(feet)
+        player.deltaMovement = velocity.scale(1.0 / 20.0)
         player.setYRot(session.lastCameraYaw)
         player.setXRot(session.lastCameraPitch)
         player.setYHeadRot(session.lastCameraYaw)
         player.yRotO = session.lastCameraYaw
         player.xRotO = session.lastCameraPitch
         player.yHeadRotO = session.lastCameraYaw
-        player.setNoGravity(false)
-        player.setPose(Pose.STANDING)
+        player.setNoGravity(session.originalNoGravity)
+        player.pose = exitPose
         player.refreshDimensions()
+        player.setPos(feet)
     }
 
     @JvmStatic
@@ -480,9 +447,16 @@ object SlideClientSession {
     fun sync(sessionId: Long, elapsedTicks: Int, timeScale: Float = 1f) {
         val session = active ?: return
         if (session.sessionId != sessionId) return
-        session.targetScale = timeScale.toDouble()
+        if (!timeScale.isFinite() || elapsedTicks < 0) return
+        session.lastPacket = Minecraft.getInstance().level?.gameTime ?: session.lastPacket
+        // The server has already eased and hard-clamped this scale. Never ease it a second time.
+        session.scale = timeScale.toDouble().coerceIn(.0, 1.0)
         val drift = session.scaledTicks - elapsedTicks
-        session.targetOffsetTicks = if (kotlin.math.abs(drift) > 5) -drift.toDouble() else 0.0
+        if (session.scale == .0 || abs(drift) > 5.0) {
+            session.scaledTicks = elapsedTicks.toDouble()
+            session.timeOffsetTicks = .0
+            session.targetOffsetTicks = .0
+        } else session.targetOffsetTicks = -drift
     }
 
     // lock input before vanilla movement
@@ -490,6 +464,13 @@ object SlideClientSession {
     fun onClientTickPre(event: ClientTickEvent.Pre) {
         val player = Minecraft.getInstance().player ?: return
         val session = active ?: return
+        if (isReplayView()) return
+        if (player.id != session.playerId || !player.isAlive || !session.ready(player.level()) ||
+            player.level().gameTime - session.lastPacket > 100L) {
+            if (player.isAlive && player.id == session.playerId) PacketDistributor.sendToServer(SlideCancelPayload(session.sessionId))
+            resetActive()
+            return
+        }
         player.input.forwardImpulse = 0f
         player.input.leftImpulse = 0f
         player.input.up = false
@@ -524,28 +505,13 @@ object SlideClientSession {
             return
         }
 
-        if (session.landRemaining > 0) {
-            session.landRemaining--
-            val f = session.landFrom ?: return
-            val t = session.landTo ?: return
-            val k = if (session.landRemaining == 0) 1.0
-            else 1.0 - session.landRemaining.toDouble() / session.landTotal.toDouble()
-            val p = f.scale(1.0 - k).add(t.scale(k))
-            player.setPos(p.x, p.y, p.z)
-            if (session.landRemaining == 0) finishLand(session)
-            return
-        }
-
-        session.timeOffsetTicks += (session.targetOffsetTicks - session.timeOffsetTicks).coerceIn(-1.0, 1.0)
-        if (session.targetScale < session.scale) session.scale = session.targetScale
-        else session.scale += (session.targetScale - session.scale) * 0.25
-        if (session.targetScale <= 0.0 && session.scale < 0.25) session.scale = 0.0
+        if (session.playerId != player.id || !session.ready(level)) return
+        session.timeOffsetTicks += (session.targetOffsetTicks - session.timeOffsetTicks).coerceIn(-.25, .25)
         session.scaledTicks += session.scale
         val elapsed = (session.scaledTicks + session.timeOffsetTicks) / 20.0
         val at = session.trajectory.sampleAt(elapsed)
         val worldPos = toWorldPos(level, session, at.sample.position)
-        val sitPos = if (session.swimmingPose) worldPos
-        else worldPos.subtract(0.0, SIT_HEIGHT, 0.0)
+        val sitPos = worldPos.subtract(0.0, slideFeetOffset(session.swimmingPose), 0.0)
         val worldTan = toWorldNormal(level, session, at.sample.tangent)
 
         val entityYaw = yawOf(worldTan)
@@ -569,7 +535,17 @@ object SlideClientSession {
         player.yOld = prev.y
         player.zOld = prev.z
         player.setPos(sitPos)
-        player.setDeltaMovement(worldTan.scale(at.sample.speed / 20.0))
+        val local = at.sample.position
+        val relative = at.sample.tangent.scale(at.sample.speed * session.scale)
+        val carrier = session.contraption(level)
+        val sub = session.subLevel(level)
+        val frameVelocity = when {
+            carrier != null -> worldPos.subtract(carrier.toGlobalVector(local, 0f)).scale(20.0)
+            sub != null -> Sable.HELPER.getVelocity(level, sub, local)
+            else -> Vec3.ZERO
+        }
+        val velocity = toWorldPos(level, session, local.add(relative)).subtract(worldPos).add(frameVelocity)
+        player.deltaMovement = velocity.scale(1.0 / 20.0)
         player.setPose(if (session.swimmingPose) Pose.SWIMMING else Pose.SITTING)
         player.setNoGravity(true)
         player.fallDistance = 0f
@@ -587,7 +563,6 @@ object SlideClientSession {
             )
         }
 
-        WaterslideSplashSpawner.tickSliding(mc)
     }
 
     private fun plotOffset(level: Level?, subLevelId: UUID?): Vec3? {

@@ -16,6 +16,35 @@ import kotlin.math.sin
 
 object SlideAttachmentGeometry {
 
+    private val tables = java.util.WeakHashMap<BezierConnection, ArcTable>()
+    fun arcTable(curve: BezierConnection) = synchronized(tables) { tables.getOrPut(curve) { ArcTable(curve) } }
+    class ArcTable(curve: BezierConnection) {
+        private val n = (curve.length * 8).toInt().coerceIn(64, 4096)
+        private val points = Array(n + 1) { curve.getPosition(it.toDouble() / n) }
+        private val arc = DoubleArray(n + 1)
+        init { for (i in 1..n) arc[i] = arc[i - 1] + points[i].distanceTo(points[i - 1]) }
+        fun distance(t: Double): Double {
+            val x = t.coerceIn(0.0, 1.0) * n; val i = x.toInt().coerceAtMost(n - 1)
+            return arc[i] + (x - i) * (arc[i + 1] - arc[i])
+        }
+        fun parameter(s: Double): Double {
+            val index = arc.binarySearch(s)
+            if (index >= 0) return index.toDouble() / n
+            val i = (-index - 2).coerceIn(0, n - 1)
+            return ((i + (s - arc[i]) / (arc[i + 1] - arc[i]).coerceAtLeast(1e-9)) / n).coerceIn(0.0, 1.0)
+        }
+        fun project(p: Vec3, near: Double): Double? {
+            val s = distance(near)
+            var best = .35 * .35; var result: Double? = null
+            for (i in (parameter(s - 10) * n).toInt()..(parameter(s + 10) * n).toInt().coerceAtMost(n - 1)) {
+                val d = points[i+1].subtract(points[i]); val k = (d.dot(p.subtract(points[i])) / d.lengthSqr().coerceAtLeast(1e-12)).coerceIn(0.0, 1.0)
+                val dist = points[i].add(d.scale(k)).distanceToSqr(p)
+                if (dist < best) { best = dist; result = arc[i] + k * (arc[i+1] - arc[i]) }
+            }
+            return result
+        }
+    }
+
     class Resolved(
         val anchor: WaterslideAnchorBlockEntity,
         val curve: BezierConnection,
@@ -32,10 +61,12 @@ object SlideAttachmentGeometry {
         data: CompoundTag = CompoundTag(),
         renderTransform: SlideAttachmentRenderTransform? = null
     ): Resolved? {
+        if (t !in 0f..1f || !angle.isFinite() || !level.isLoaded(anchorPos) || !level.isLoaded(peerPos)) return null
         val anchor = level.getBlockEntity(anchorPos) as? WaterslideAnchorBlockEntity ?: return null
         val raw = anchor.anchorPeerCurvesView[peerPos.immutable()] ?: return null
         val curve = if (raw.isPrimary) raw else raw.secondary() ?: return null
-        val sectors = anchor.sectorConfigs[peerPos.immutable()]
+        if (!curve.length.isFinite() || curve.length <= 1e-5) return null
+        val sectors = SlideCurveGeometry.sectorConfig(level, curve.bePositions.getFirst(), curve.bePositions.getSecond())
         val ctx = contextAt(level, sabPos, curve, t, angle, data, renderTransform, sectors)
         return Resolved(anchor, curve, ctx)
     }
@@ -53,13 +84,21 @@ object SlideAttachmentGeometry {
         var center = curve.getPosition(t.toDouble())
         var tangent = dev.silvergold.simulatedcoasters.track.CoasterBezierRailFrames
             .unitTangentAt(curve, t)
+        var (lateral, up) = SlideCurveGeometry.stableFrame(tangent.normalize())
+        if (t == 0f || t == 1f) {
+            val frames = SlideCurveGeometry.sampleFrames(level, curve, SlideCurveGeometry.radiusAt(level, curve.bePositions.getFirst()),
+                SlideCurveGeometry.radiusAt(level, curve.bePositions.getSecond()), spacing = 2.0)
+            val frame = if (t == 0f) frames.first() else frames.last()
+            center = frame.center; tangent = frame.tangent; lateral = frame.lateral; up = frame.up
+        }
         if (renderTransform != null) {
             center = renderTransform.point(center)
             tangent = renderTransform.direction(tangent).normalize()
+            lateral = renderTransform.direction(lateral).normalize()
+            up = renderTransform.direction(up).normalize()
         } else {
             tangent = tangent.normalize()
         }
-        val (lateral, up) = SlideCurveGeometry.stableFrame(tangent)
         val a = curve.bePositions.getFirst()
         val b = curve.bePositions.getSecond()
         val radius = net.minecraft.util.Mth.lerp(

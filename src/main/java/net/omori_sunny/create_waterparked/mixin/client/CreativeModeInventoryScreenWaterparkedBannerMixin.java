@@ -1,12 +1,12 @@
 package net.omori_sunny.create_waterparked.mixin.client;
 
-import dev.silvergold.simulatedcoasters.SimulatedCoasters;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.item.CreativeModeTab;
 import net.omori_sunny.create_waterparked.content.registry.WaterparkedCreativeTabLayout;
 import org.spongepowered.asm.mixin.Mixin;
@@ -19,42 +19,48 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(CreativeModeInventoryScreen.class)
 public abstract class CreativeModeInventoryScreenWaterparkedBannerMixin {
 
-    private static final ResourceLocation WATERPARKED_BANNER =
-        ResourceLocation.fromNamespaceAndPath("create_waterparked", "banner");
-
     private static final int BANNER_X = 8;
     private static final int BANNER_TOP = 17;
     private static final int BANNER_HEIGHT = 18;
     private static final int BANNER_WIDTH = 162;
-    private static final int TAB_BOTTOM = 166;
+    private static final int VISIBLE_ROWS = 5;
 
     @Shadow
     private static CreativeModeTab selectedTab;
 
-    @Inject(method = "render", at = @At("TAIL"))
+    @Shadow
+    private float scrollOffs;
+
+    // Render beneath slots and tooltips; follow the same rounded top row as ItemPickerMenu.scrollTo.
+    @Inject(method = "renderBg", at = @At("TAIL"))
     private void waterparked$renderBanner(
-        GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci
+        GuiGraphics guiGraphics, float partialTick, int mouseX, int mouseY, CallbackInfo ci
     ) {
-        if (selectedTab != SimulatedCoasters.MAIN_CREATIVE_TAB.get()) return;
+        if (!WaterparkedCreativeTabLayout.isSimulatedCoastersTab(selectedTab)) return;
 
-        int bannerRow = WaterparkedCreativeTabLayout.bannerRow(selectedTab);
-        if (bannerRow < 0) return;
-
+        var menu = ((CreativeModeInventoryScreen) (Object) this).getMenu();
+        int maxScrollRows = Mth.positiveCeilDiv(menu.items.size(), 9) - VISIBLE_ROWS;
+        int topRow = Math.max(0, (int) ((double) (scrollOffs * maxScrollRows) + 0.5D));
         AbstractContainerScreenAccessor screen = (AbstractContainerScreenAccessor) this;
         int leftPos = screen.create_waterparked$getLeftPos();
         int topPos = screen.create_waterparked$getTopPos();
 
         int x = leftPos + BANNER_X;
-        int y = topPos + BANNER_TOP + bannerRow * BANNER_HEIGHT;
-        if (y < topPos || y + BANNER_HEIGHT > topPos + TAB_BOTTOM) return;
-
-        guiGraphics.blitSprite(WATERPARKED_BANNER, x, y, BANNER_WIDTH, BANNER_HEIGHT);
-
-        Minecraft mc = Minecraft.getInstance();
-        Font font = mc.font;
-        Component title = Component.translatable("create_waterparked.simulated_section.waterparked");
-        int textWidth = font.width(title);
-        guiGraphics.fill(x + 2, y + 2, x + 2 + textWidth + 8, y + 16, 0xBB001E3C);
-        guiGraphics.drawString(font, title, x + 5, y + 5, 0xFFFFFFFF, true);
+        Font font = Minecraft.getInstance().font;
+        banners: for (var entry : WaterparkedCreativeTabLayout.bannerRows(menu.items).entrySet()) {
+            int row = entry.getValue() - topRow;
+            if (row < 0 || row >= VISIBLE_ROWS) continue;
+            for (int col = 0; col < 9; col++) {
+                if (menu.getSlot(row * 9 + col).hasItem()) continue banners;
+            }
+            int y = topPos + BANNER_TOP + row * BANNER_HEIGHT;
+            var section = entry.getKey();
+            var sprite = ResourceLocation.fromNamespaceAndPath("create_waterparked", section.getSprite());
+            guiGraphics.blitSprite(sprite, x, y, BANNER_WIDTH, BANNER_HEIGHT);
+            var title = font.substrByWidth(Component.translatable(section.getLabel()), BANNER_WIDTH - 12);
+            guiGraphics.fill(x + 2, y + 2, x + 10 + font.width(title), y + 16, 0xBB001E3C);
+            guiGraphics.drawString(font, net.minecraft.locale.Language.getInstance().getVisualOrder(title),
+                x + 5, y + 5, 0xFFFFFFFF, true);
+        }
     }
 }

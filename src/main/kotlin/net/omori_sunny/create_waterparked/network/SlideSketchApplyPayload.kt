@@ -1,31 +1,34 @@
 package net.omori_sunny.create_waterparked.network
 
-import com.simibubi.create.content.trains.track.BezierConnection
 import net.minecraft.core.BlockPos
 import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerPlayer
-import net.minecraft.world.item.ItemStack
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent
+import net.minecraft.world.level.Level
 import net.neoforged.neoforge.network.registration.PayloadRegistrar
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.content.registry.ModItems
-import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity
-import net.omori_sunny.create_waterparked.content.waterslide.WaterslideTrackMaterials
+import net.omori_sunny.create_waterparked.game.SlideEditFailure.*
 import net.omori_sunny.create_waterparked.game.SlideProfile
 import net.omori_sunny.create_waterparked.game.SlideSketchData
+import net.omori_sunny.create_waterparked.game.WaterslideTrackPlacement as Placement
 
-class SlideSketchApplyPayload(
+class SlideSketchApplyPayload private constructor(
     val first: BlockPos,
     val second: BlockPos,
-    val clear: Boolean
+    val clear: Boolean,
+    private val expected: SlideEditStamp?
 ) : CustomPacketPayload {
+    constructor(first: BlockPos, second: BlockPos, clear: Boolean) : this(first, second, clear, null)
 
     override fun type(): CustomPacketPayload.Type<out CustomPacketPayload> = TYPE
 
     companion object {
+        fun forEdit(level: Level, first: BlockPos, second: BlockPos, clear: Boolean) =
+            SlideSketchApplyPayload(first.immutable(), second.immutable(), clear, SlideEditStamp.capture(level, first, second))
+
         val TYPE = CustomPacketPayload.Type<SlideSketchApplyPayload>(
             ResourceLocation.fromNamespaceAndPath(CreateWaterparked.ID, "slide_sketch_apply")
         )
@@ -36,45 +39,57 @@ class SlideSketchApplyPayload(
                     SlideSketchApplyPayload(
                         BlockPos.STREAM_CODEC.decode(buf),
                         BlockPos.STREAM_CODEC.decode(buf),
-                        buf.readBoolean()
+                        buf.readBoolean(), SlideEditStamp.read(buf)
                     )
 
                 override fun encode(buf: RegistryFriendlyByteBuf, value: SlideSketchApplyPayload) {
                     BlockPos.STREAM_CODEC.encode(buf, value.first)
                     BlockPos.STREAM_CODEC.encode(buf, value.second)
                     buf.writeBoolean(value.clear)
+                    SlideEditStamp.write(buf, value.expected)
                 }
             }
 
         fun register(registrar: PayloadRegistrar) {
             registrar.playToServer(TYPE, STREAM_CODEC) { buf, ctx ->
-                ctx.enqueueWork { handle(buf, ctx.player() as? ServerPlayer ?: return@enqueueWork) }
+                ctx.enqueueWork {
+                    val player = ctx.player() as? ServerPlayer ?: return@enqueueWork
+                    handle(buf, player)
+                }
             }
         }
 
         private fun handle(payload: SlideSketchApplyPayload, player: ServerPlayer) {
-            if (!player.mayBuild()) return
+            val stack = player.mainHandItem
+            if (stack.item !== ModItems.SLIDE_SKETCH) {
+                DENIED.reject(player)
+                return
+            }
             val level = player.serverLevel()
             val a = payload.first
             val b = payload.second
-            val beA = level.getBlockEntity(a) as? WaterslideAnchorBlockEntity ?: return
-            val raw = beA.anchorPeerCurvesView[b] ?: return
-            val bc = if (raw.isPrimary) raw else raw.secondary() ?: return
-            if (!WaterslideTrackMaterials.isWaterslide(bc)) return
-
-            if (payload.clear) {
-                commit(beA, a, b, null)
+            val beA = Placement.editableNeighborhood(player, a) ?: return
+            val beB = Placement.editableNeighborhood(player, b) ?: return
+            if (a == b || b !in beA.anchorPeerCurvesView) {
+                MISSING.reject(player)
                 return
             }
-            val stack: ItemStack = player.mainHandItem
-            if (stack.item !== ModItems.SLIDE_SKETCH) return
-            val data = SlideSketchData.of(stack) ?: return
-            commit(beA, a, b, data.profile)
-        }
-
-        private fun commit(beA: WaterslideAnchorBlockEntity, a: BlockPos, b: BlockPos, profile: SlideProfile?) {
-            beA.setCurveProfile(b, profile)
-            (beA.level?.getBlockEntity(b) as? WaterslideAnchorBlockEntity)?.setCurveProfile(a, profile)
+            if (!SlideEditStamp.matches(payload.expected, SlideEditStamp.capture(level, a, b))) {
+                STALE.reject(player)
+                return
+            }
+            val profile = if (payload.clear) null else {
+                SlideSketchData.of(stack)?.profile?.let { data ->
+                    SlideProfile.of(data.anchors, data.handles, data.inHandles, data.modes, data.transition)
+                        ?.takeIf { it.radii.all { r -> r.isFinite() && r > 0f } && it.bottomY.isFinite() }
+                } ?: run {
+                    INVALID.reject(player)
+                    return
+                }
+            }
+            if (beA.curveProfileFor(b) != profile || beB.curveProfileFor(a) != profile) {
+                beA.editSharedProfile(beB, profile)?.reject(player)
+            }
         }
     }
 }

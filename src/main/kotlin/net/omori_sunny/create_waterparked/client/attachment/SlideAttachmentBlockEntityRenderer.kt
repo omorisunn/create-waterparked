@@ -19,6 +19,10 @@ class SlideAttachmentBlockEntityRenderer(ctx: BlockEntityRendererProvider.Contex
         packedOverlay: Int
     ) {
         val level = be.level ?: return
+        if (be.type()?.let(net.omori_sunny.create_waterparked.content.attachment.logistics.SlideLogistics::isPort) == true) {
+            com.simibubi.create.foundation.blockEntity.behaviour.filtering.FilteringRenderer.renderOnBlockEntity(
+                be, partialTick, poseStack, buffers, packedLight, packedOverlay)
+        }
         if (dev.engine_room.flywheel.api.visualization.VisualizationManager.supportsVisualization(level)) {
             return
         }

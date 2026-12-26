@@ -1,5 +1,8 @@
 package net.omori_sunny.create_waterparked.client.editor
 
+import net.omori_sunny.create_waterparked.content.attachment.logistics.AttachmentAccess
+import net.omori_sunny.create_waterparked.content.registry.ModDataComponents
+import net.omori_sunny.create_waterparked.game.flow.api.ClientToolArbiter
 import net.createmod.catnip.outliner.Outliner
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
@@ -9,10 +12,7 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.phys.AABB
 import net.neoforged.api.distmarker.Dist
 import net.neoforged.api.distmarker.OnlyIn
-import net.neoforged.bus.api.EventPriority
 import net.neoforged.neoforge.client.event.ClientTickEvent
-import net.neoforged.neoforge.client.event.InputEvent
-import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent
 import net.neoforged.neoforge.network.PacketDistributor
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentBlockItem
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentGeometry
@@ -42,85 +42,54 @@ object SlideAttachmentPlacement {
         return stack to item.type()
     }
 
-    /** wall pick gated by the type's site rules; invalid sites get feedback */
-    private fun pick(mc: Minecraft, type: net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentType
-    ): WaterslideSectorEdit.WallHit? {
+    private var sequence = 0L
+    private class Pick(val packet: SlideAttachmentSelectPayload, val depth: Double, val valid: Boolean)
+
+    private fun pick(mc: Minecraft, hand: InteractionHand, limit: Double?): Pick? {
         val player = mc.player ?: return null
         val level = mc.level ?: return null
+        if (!mc.isWindowActive || mc.screen != null || player.isSpectator || player.isUsingItem) return null
+        val stack = player.getItemInHand(hand)
+        val type = (stack.item as? SlideAttachmentBlockItem)?.type() ?: return null
+        val stored = stack.get(ModDataComponents.SLIDE_ATTACHMENT_POS)
+        if (stored != null) {
+            if (!player.isShiftKeyDown) return null // let vanilla place the selected host
+            return Pick(SlideAttachmentSelectPayload(type.id.toString(), stored.curveA, stored.curveB, type.site,
+                0f, 0f, hand, level.dimension().location(), sequence+1, 0L, true), 0.0, true)
+        }
         if (player.isShiftKeyDown) return null
-        val wall = WaterslideSectorEdit.marchWallHit(level, player.eyePosition, player.getViewVector(1f))
-            ?: return null
-        if (!siteValid(type, wall)) {
-            // red flash + hint, frogport style rejection
-            player.displayClientMessage(
-                net.minecraft.network.chat.Component.translatable("create_waterparked.attachment.wrong_site"), true
-            )
-            level.addParticle(
-                net.minecraft.core.particles.ParticleTypes.CRIT,
-                wall.surfacePlot?.x ?: player.x,
-                (wall.surfacePlot?.y ?: player.eyeY),
-                wall.surfacePlot?.z ?: player.z,
-                0.0, 0.1, 0.0
-            )
-            return null
-        }
-        return wall
+        val wall = WaterslideSectorEdit.pickWallAtCursor(mc) ?: return null
+        val a = wall.curve.bePositions.getFirst(); val b = wall.curve.bePositions.getSecond()
+        val depth = wall.depth
+        if (depth > player.blockInteractionRange() + .35 || limit != null && depth > limit + .15) return null
+        val t = if (type.site == SlideAttachmentSite.ENDPOINT) (if (wall.t < .5f) 0f else 1f) else wall.t
+        val target = net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentPos(a,b,type.site,t,wall.angle)
+        return Pick(SlideAttachmentSelectPayload(type.id.toString(),a,b,type.site,wall.t,wall.angle,hand,
+            level.dimension().location(),sequence+1,AttachmentAccess.stamp(wall.curve),false),depth,
+            siteValid(type,wall) && AttachmentAccess.resolve(level,type,target) != null)
     }
 
-    private fun sendSelection(
-        type: net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentType,
-        wall: WaterslideSectorEdit.WallHit
-    ) {
-        val curveA = wall.curve.bePositions.getFirst()
-        val curveB = wall.curve.bePositions.getSecond()
-        val t = when (type.site) {
-            SlideAttachmentSite.ENDPOINT -> if (wall.t < 0.5f) 0f else 1f
-            SlideAttachmentSite.INTERIOR ->
-                wall.t.coerceIn(SlideHandleDistance.MIN_T, SlideHandleDistance.MAX_T)
-        }
-        PacketDistributor.sendToServer(
-            SlideAttachmentSelectPayload(
-                type.id.toString(), curveA, curveB, type.site, t, wall.angle
-            )
-        )
+    fun candidate(g: ClientToolArbiter.Gesture): ClientToolArbiter.Candidate? {
+        if (g.button != ClientToolArbiter.Button.USE) return null
+        val pick = pick(Minecraft.getInstance(),g.eventHand,g.vanillaDepth) ?: return null
+        return ClientToolArbiter.Candidate("attachment_place", ClientToolArbiter.Priority.DEDICATED_TOOL, pick.depth,
+            if (pick.valid) ClientToolArbiter.Decision.Claim(if (pick.packet.cancel) "cancel" else "select")
+            else ClientToolArbiter.Decision.Reject("create_waterparked.attachment.wrong_site"))
     }
 
-    // ---- event entries (same pattern as the ghost placement) ----
-
-    @JvmStatic
-    fun onUseItemKey(event: InputEvent.InteractionKeyMappingTriggered) {
-        if (!event.isUseItem) return
+    fun commit(g: ClientToolArbiter.Gesture): Boolean = g.button == ClientToolArbiter.Button.USE && commit(g.eventHand,g.vanillaDepth)
+    private fun commit(hand: InteractionHand, limit: Double?): Boolean {
         val mc = Minecraft.getInstance()
-        val held = heldSab(mc) ?: return
-        val wall = pick(mc, held.second) ?: return
-        if (event.isCanceled) return
-        event.setCanceled(true)
-        event.setSwingHand(true)
-        sendSelection(held.second, wall)
+        val pick = pick(mc,hand,limit) ?: return false
+        if (!pick.valid) mc.player?.displayClientMessage(net.minecraft.network.chat.Component.translatable("create_waterparked.attachment.wrong_site"),true)
+        else { sequence++; PacketDistributor.sendToServer(pick.packet) }
+        return true
     }
 
-    @JvmStatic
-    fun onRightClickBlock(event: PlayerInteractEvent.RightClickBlock) {
-        val mc = Minecraft.getInstance()
-        val held = heldSab(mc) ?: return
-        val wall = pick(mc, held.second) ?: return
-        if (event.isCanceled) return
-        event.isCanceled = true
-        event.cancellationResult = net.minecraft.world.InteractionResult.SUCCESS
-        mc.player?.swing(InteractionHand.MAIN_HAND)
-        sendSelection(held.second, wall)
-    }
-
-    @JvmStatic
-    fun onRightClickItem(event: PlayerInteractEvent.RightClickItem) {
-        val mc = Minecraft.getInstance()
-        val held = heldSab(mc) ?: return
-        val wall = pick(mc, held.second) ?: return
-        if (event.isCanceled) return
-        event.isCanceled = true
-        event.cancellationResult = net.minecraft.world.InteractionResult.SUCCESS
-        mc.player?.swing(InteractionHand.MAIN_HAND)
-        sendSelection(held.second, wall)
+    fun clear() {
+        if (lastOutlineShown) Outliner.getInstance().remove(OUTLINE_KEY)
+        lastOutlineShown = false
+        SlideAttachmentPlacementLine.clear()
     }
 
     // ---- per-tick hover preview ----
@@ -140,10 +109,12 @@ object SlideAttachmentPlacement {
         val mc = Minecraft.getInstance()
         val held = heldSab(mc)
         val player = mc.player
-        val level = mc.level ?: return
+        val level = mc.level ?: return clear()
+        val limit = mc.hitResult?.takeIf { it.type != net.minecraft.world.phys.HitResult.Type.MISS }?.location?.let { player?.eyePosition?.distanceTo(it) }
+        val resolved = pick(mc,InteractionHand.MAIN_HAND,limit)
         var hover: Pair<net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentType, WaterslideSectorEdit.WallHit>? = null
-        if (held != null && player != null && level != null && !player.isShiftKeyDown) {
-            WaterslideSectorEdit.marchWallHit(level, player.eyePosition, player.getViewVector(1f))
+        if (held != null && player != null && resolved != null && !resolved.packet.cancel) {
+            WaterslideSectorEdit.pickWallAtCursor(mc)
                 ?.let { hover = held.second to it }
         }
         if (hover == null) {
@@ -154,7 +125,7 @@ object SlideAttachmentPlacement {
             return
         }
         val (type, wall) = hover!!
-        val valid = siteValid(type, wall)
+        val valid = resolved?.valid == true
         val ctx = SlideAttachmentGeometry.contextAt(
             level, BlockPos.ZERO, wall.curve,
             if (type.site == SlideAttachmentSite.ENDPOINT) (if (wall.t < 0.5f) 0f else 1f) else wall.t,

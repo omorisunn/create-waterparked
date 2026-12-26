@@ -5,6 +5,8 @@ import net.minecraft.network.chat.Component
 import net.omori_sunny.create_waterparked.config.ModConfig
 import net.omori_sunny.create_waterparked.content.attachment.accelerator.AcceleratorAttachment
 import net.omori_sunny.create_waterparked.content.attachment.accelerator.AcceleratorProvider
+import net.omori_sunny.create_waterparked.content.attachment.cross_blade.CrossBladeAttachment
+import net.omori_sunny.create_waterparked.content.attachment.cross_blade.CrossBladeModelProvider
 import net.omori_sunny.create_waterparked.content.attachment.detector.DetectorAttachment
 import net.omori_sunny.create_waterparked.content.attachment.detector.DetectorProvider
 import net.omori_sunny.create_waterparked.content.attachment.door.DoorModeSlot
@@ -13,6 +15,7 @@ import net.omori_sunny.create_waterparked.content.attachment.door.MechanicalDoor
 import net.omori_sunny.create_waterparked.content.attachment.door.MechanicalDoorProvider
 import net.omori_sunny.create_waterparked.content.attachment.grab_bar.GrabBarAttachment
 import net.omori_sunny.create_waterparked.content.attachment.grab_bar.GrabBarProvider
+import net.omori_sunny.create_waterparked.content.attachment.logistics.*
 
 object ModSlideAttachments {
 
@@ -49,7 +52,6 @@ object ModSlideAttachments {
                     distanceBlocks = SlideHandleDistance.MAX_DIST.toDouble()
                 )
             )
-            goggleInfo(false)
         }
     }
 
@@ -72,8 +74,28 @@ object ModSlideAttachments {
             provider(::GrabBarProvider)
             trigger(SlideAttachmentTriggerSpec.Custom)
             maxHostDistance(8.0)
-            goggleInfo(false)
         }
+    }
+
+    val SLIDE_INJECTOR by lazy { port("slide_injector", true) }
+    val SLIDE_EXTRACTOR by lazy { port("slide_extractor", false) }
+
+    private fun port(name: String, input: Boolean) = SlideAttachmentRegistry.register(name, SlideAttachmentSite.INTERIOR) {
+        attachment(::PortAttachment)
+        provider { PortProvider(name) }
+        trigger(SlideAttachmentTriggerSpec.Custom)
+        maxHostDistance(8.0)
+        extraBehaviours { SlideLogistics.behaviours(it, input) }
+    }
+
+    val CROSS_BLADE by lazy {
+        SlideAttachmentRegistry.register("cross_blade", SlideAttachmentSite.INTERIOR, "cross_blade_attachment") {
+            attachment(::CrossBladeAttachment)
+            provider(::CrossBladeModelProvider)
+            trigger(SlideAttachmentTriggerSpec.Custom)
+            maxHostDistance(8.0)
+            stressImpact(2.0)
+        }.also { check(it.id == it.block.id && it.id == it.item.id && it.id == it.blockEntityType.id) }
     }
 
     fun init() {
@@ -81,5 +103,8 @@ object ModSlideAttachments {
         SLIDE_DETECTOR.toString()
         SLIDE_ACCELERATOR.toString()
         GRAB_BAR.toString()
+        SLIDE_INJECTOR.toString()
+        SLIDE_EXTRACTOR.toString()
+        CROSS_BLADE.toString()
     }
 }

@@ -9,21 +9,6 @@ import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentMode
 class MechanicalDoorProvider : SlideAttachmentModelProvider() {
 
     companion object {
-        private val shownOpen = HashMap<net.minecraft.core.BlockPos, Float>()
-
-        @JvmStatic
-        fun smoothedOpen(pos: net.minecraft.core.BlockPos, target: Float): Float {
-            var shown = shownOpen.getOrDefault(pos, target)
-            shown += (target - shown) * 0.25f
-            shownOpen[pos] = shown
-            return (kotlin.math.floor(shown * 200f) / 200f).coerceIn(0f, 1f)
-        }
-
-        @JvmStatic
-        fun clearAnim(pos: net.minecraft.core.BlockPos) {
-            shownOpen.remove(pos)
-        }
-
         private const val FRAME = 0.11
         private const val PANEL_THICK = 0.14
         private const val DOOR_Z = 0.08
@@ -33,7 +18,7 @@ class MechanicalDoorProvider : SlideAttachmentModelProvider() {
     }
 
     private fun openFraction(ctx: SlideAttachmentModelContext): Double =
-        smoothedOpen(ctx.sabPos, ctx.data.getFloat(MechanicalDoorAttachment.TAG_OPEN)).toDouble()
+        ctx.data.getFloat(MechanicalDoorAttachment.TAG_OPEN).coerceIn(0f,1f).toDouble()
 
     override fun boundingBox(ctx: SlideAttachmentModelContext): AABB {
         val outer = ctx.radius + ctx.wallThickness - 0.1

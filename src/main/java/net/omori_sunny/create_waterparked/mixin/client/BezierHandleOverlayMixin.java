@@ -2,13 +2,17 @@ package net.omori_sunny.create_waterparked.mixin.client;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.silvergold.simulatedcoasters.client.track.BezierHandleOverlayRenderTypes;
 import dev.silvergold.simulatedcoasters.client.track.BezierHandleOverlay;
+import dev.silvergold.simulatedcoasters.track.anchor.CoasterAnchorpointBlockEntity;
+import net.omori_sunny.create_waterparked.client.editor.SlideHandles;
 import net.omori_sunny.create_waterparked.client.editor.WaterslideSectorEdit;
 import net.omori_sunny.create_waterparked.client.editor.WaterslideRadiusEdit;
 import net.omori_sunny.create_waterparked.client.editor.WaterslideEditorRenderTypes;
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideTrackMaterials;
+import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.resources.ResourceLocation;
@@ -22,6 +26,22 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 // slide handles plus sector control point overlays
 @Mixin(BezierHandleOverlay.class)
 public abstract class BezierHandleOverlayMixin {
+
+    // Both branches (idle and live preview) use the anchor's lift axis, never the banked wall normal.
+    @WrapOperation(method = "renderAnchorLiftHandle", at = @At(value = "INVOKE",
+        target = "Ldev/silvergold/simulatedcoasters/client/track/CoasterAnchorClientSpace;toRenderDirection("
+            + "Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;"))
+    private static Vec3 waterslide$liftAxis(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos pos,
+            Vec3 direction, Operation<Vec3> original, @Local(argsOnly = true) CoasterAnchorpointBlockEntity be) {
+        return original.call(level, pos, be instanceof WaterslideAnchorBlockEntity slide ? slide.slideLiftNormal() : direction);
+    }
+
+    @WrapOperation(method = "renderAnchorLiftHandle", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/world/phys/Vec3;add(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;"))
+    private static Vec3 waterslide$liftTip(Vec3 center, Vec3 offset, Operation<Vec3> original,
+            @Local(argsOnly = true) CoasterAnchorpointBlockEntity be) {
+        return be instanceof WaterslideAnchorBlockEntity slide ? SlideHandles.liftTip(slide) : original.call(center, offset);
+    }
 
     @WrapOperation(
         method = "renderWrenchRangeCurves(Lnet/minecraft/client/Minecraft;"

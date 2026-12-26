@@ -3,19 +3,25 @@ package net.omori_sunny.create_waterparked.content.waterslide
 // world frame (position + wall-hugging orientation) is recomputed from the
 // LIVE curve every time, so edits to the slide move the rivet along
 
+import com.simibubi.create.api.equipment.goggles.IHaveGoggleInformation
 import com.simibubi.create.content.trains.track.BezierConnection
 import dev.silvergold.simulatedcoasters.rivet.RivetBlockEntity
 import dev.silvergold.simulatedcoasters.track.CoasterBezierRailFrames
+import net.createmod.catnip.lang.LangBuilder
+import net.minecraft.ChatFormatting
 import net.minecraft.core.BlockPos
 import net.minecraft.core.HolderLookup
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.network.chat.Component
 import net.minecraft.util.Mth
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.Vec3
+import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
+import java.util.Locale
 
 class WaterslideRivetBlockEntity(pos: BlockPos, state: BlockState) :
-    RivetBlockEntity(pos, state) {
+    RivetBlockEntity(pos, state), IHaveGoggleInformation {
 
     // parent constructor hardcodes the CCS rivet type; ours must match the
     // extended block or the BE validity check kills it on placement
@@ -40,6 +46,21 @@ class WaterslideRivetBlockEntity(pos: BlockPos, state: BlockState) :
         curveT = t
         wallAngle = angle
         setChanged()
+        level?.takeUnless { it.isClientSide }?.sendBlockUpdated(blockPos, blockState, blockState, 2)
+    }
+
+    override fun addToGoggleTooltip(tooltip: MutableList<Component>, isPlayerSneaking: Boolean): Boolean {
+        LangBuilder(CreateWaterparked.ID).add(blockState.block.name).forGoggles(tooltip)
+        val host = hostPos()
+        if (host == curvePeer || curveT !in 0f..1f || !wallAngle.isFinite()) {
+            LangBuilder(CreateWaterparked.ID).translate("gui.goggles.unbound").style(ChatFormatting.GRAY).forGoggles(tooltip, 1)
+        } else {
+            LangBuilder(CreateWaterparked.ID).translate("gui.goggles.rivet_anchor").style(ChatFormatting.GRAY)
+                .space().text(ChatFormatting.GOLD, host.toShortString()).forGoggles(tooltip, 1)
+            LangBuilder(CreateWaterparked.ID).translate("gui.goggles.rivet_angle").style(ChatFormatting.GRAY)
+                .space().text(ChatFormatting.GOLD, "%.1f°".format(Locale.ROOT, wallAngle)).forGoggles(tooltip, 1)
+        }
+        return true
     }
 
     // world frame hugging the tube OUTER wall at (T, angle)

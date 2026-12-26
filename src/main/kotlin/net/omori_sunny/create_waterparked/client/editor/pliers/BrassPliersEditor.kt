@@ -7,27 +7,35 @@ import dev.silvergold.simulatedcoasters.client.track.CoasterAnchorClientSpace
 import dev.silvergold.simulatedcoasters.track.CoasterBezierHandleEdit
 import dev.silvergold.simulatedcoasters.track.anchor.CoasterAnchorpointBlockEntity
 import net.minecraft.client.Minecraft
+import net.omori_sunny.create_waterparked.client.editor.SlideHandle
+import net.omori_sunny.create_waterparked.client.editor.SlideHandles
+import net.omori_sunny.create_waterparked.client.editor.ToolDepthRules
+import net.omori_sunny.create_waterparked.client.editor.WaterparkedToolArbiter
+import net.omori_sunny.create_waterparked.client.editor.WaterparkedToolRay
 import net.minecraft.core.BlockPos
-import net.minecraft.network.chat.Component
 import net.minecraft.world.phys.Vec3
-import net.neoforged.neoforge.client.event.ClientTickEvent
 import net.neoforged.neoforge.client.event.InputEvent
 import net.neoforged.neoforge.network.PacketDistributor
 import net.omori_sunny.create_waterparked.client.editor.WaterslideEditSounds
 import net.omori_sunny.create_waterparked.client.editor.WaterslideRadiusEdit
 import net.omori_sunny.create_waterparked.content.registry.ModItems
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity
+import net.omori_sunny.create_waterparked.game.SlideEditFailure
 import net.omori_sunny.create_waterparked.network.WaterslideRadiusEditPayload
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 // precision drag layer over the coaster lib's control points
 object BrassPliersEditor {
 
     enum class Kind { NONE, TANGENT, TILT, LIFT, RADIUS }
+
+    /** The drag-manager mixin owns the preview fields. Only publish while this drag is captured. */
+    fun interface PreviewSink {
+        fun show(kind: Kind, endpoint: BlockPos?, edge: String?, result: CoasterBezierHandleEdit.PreviewResult?)
+    }
 
     private class Drag(
         val kind: Kind,
@@ -46,11 +54,14 @@ object BrassPliersEditor {
         var snapPoints: List<Vec3> = emptyList()
         var activeSnap: Vec3? = null
         var previewResult: CoasterBezierHandleEdit.PreviewResult? = null
+        var edge: String? = null
+        var sink: PreviewSink? = null
+        fun publish() { sink?.show(kind, endpointPos, edge, previewResult) }
+        var radiusRequest: WaterslideRadiusEditPayload? = null
+        var radiusPreview = Float.NaN
     }
 
     private var drag: Drag? = null
-    private var useWasDown = false
-    private var hovered = false
     private var lastTickMs = 0L
     private var lastSnapKey: String = "free"
     private var lastHudTick = 0L
@@ -74,13 +85,15 @@ object BrassPliersEditor {
     @JvmStatic
     fun holdsPlier(mc: Minecraft): Boolean {
         val player = mc.player ?: return false
-        return player.mainHandItem.item === ModItems.BRASS_PLIER ||
-            player.offhandItem.item === ModItems.BRASS_PLIER
+        return player.mainHandItem.item === ModItems.BRASS_PLIER
     }
 
     @JvmStatic
-    fun isPlierStack(stack: net.minecraft.world.item.ItemStack): Boolean =
-        stack.item === ModItems.BRASS_PLIER
+    fun isPlierStack(stack: net.minecraft.world.item.ItemStack): Boolean {
+        if (stack.item !== ModItems.BRASS_PLIER) return false
+        val mc = Minecraft.getInstance()
+        return stack === mc.player?.mainHandItem && sessionActive(mc)
+    }
 
     @JvmStatic
     fun isDragging(): Boolean = drag != null
@@ -89,18 +102,12 @@ object BrassPliersEditor {
     fun isSession(mc: Minecraft): Boolean = sessionActive(mc)
 
     @JvmStatic
-    fun isLibPreviewHeld(): Boolean = libPreviewHoldTicks > 0
-
-    @JvmStatic
     fun lastEdited(): BezierConnection? =
         drag?.takeIf { it.kind == Kind.TANGENT }?.previewResult?.edited()
 
-    @JvmStatic
-    fun isHoveringOrDragging(mc: Minecraft): Boolean = drag != null || (sessionActive(mc) && hovered)
-
     private fun sessionActive(mc: Minecraft): Boolean =
-        mc.player != null && mc.level != null &&
-BezierHandleEditMode.isActive() && holdsPlier(mc)
+        WaterparkedToolArbiter.available(mc) && holdsPlier(mc) && BezierHandleEditMode.isActive() &&
+            BezierHandleEditMode.getActiveAnchor()?.let { mc.level?.getBlockEntity(it) is WaterslideAnchorBlockEntity } == true
 
     @JvmStatic
     fun onUseItemKey(event: InputEvent.InteractionKeyMappingTriggered) {
@@ -111,9 +118,10 @@ BezierHandleEditMode.isActive() && holdsPlier(mc)
         val level = mc.level ?: return
         if (drag != null) return
 
-        val hit = mc.hitResult as? net.minecraft.world.phys.BlockHitResult
+        val ray = WaterparkedToolRay.current(mc) ?: return
+        val hit = ray.block?.takeIf { ray.visible(ray.vanilla ?: ray.length) }
         val anchorPos = when {
-            hit != null && level.getBlockEntity(hit.blockPos) is CoasterAnchorpointBlockEntity ->
+            hit != null && level.getBlockEntity(hit.blockPos) is WaterslideAnchorBlockEntity ->
                 hit.blockPos.immutable()
             else -> {
                 val wall = net.omori_sunny.create_waterparked.client.editor.WaterslideSectorEdit
@@ -139,47 +147,41 @@ BezierHandleEditMode.isActive() && holdsPlier(mc)
     @JvmStatic
     fun frameUpdate(mc: Minecraft) {
         val d = drag ?: return
-        if (mc.player == null || mc.level == null || mc.screen != null) return
+        if (!sessionActive(mc) || d.anchor != BezierHandleEditMode.getActiveAnchor()) return
         if (mc.options.keyUse.isDown) update(mc, d)
     }
 
     @JvmStatic
-    fun onClientTick(event: ClientTickEvent.Post) {
-        onClientTickRaw(Minecraft.getInstance())
+    fun onClientTickRaw(mc: Minecraft, sink: PreviewSink) {
+        if (!sessionActive(mc) || drag?.let { it.anchor != BezierHandleEditMode.getActiveAnchor() } == true) return reset()
+        val useDown = mc.options.keyUse.isDown
+        val d = drag
+        if (d != null && d.kind != Kind.RADIUS && d.sink == null) {
+            d.sink = sink
+            d.publish()
+        }
+        if (!useDown && d != null) {
+            update(mc, d)
+            commit(mc, d)
+        }
+        if (!useDown) computeHover(mc)
     }
 
-    @JvmStatic
-    fun onClientTickRaw(mc: Minecraft) {
-        val player = mc.player
-        val level = mc.level
-        if (player == null || level == null || mc.screen != null) {
-            abandonDrag()
-            hovered = false
-            hoverList = emptyList()
-            return
-        }
-        if (!sessionActive(mc)) {
-            abandonDrag()
-            hovered = false
-            hoverList = emptyList()
-            useWasDown = false
-            return
-        }
-        if (drag == null && libPreviewHoldTicks > 0) {
-            libPreviewHoldTicks--
-            if (libPreviewHoldTicks == 0) clearLibPreview()
-        }
-        val useDown = mc.options.keyUse.isDown
-        if (useDown && !useWasDown) tryBegin(mc)
-        val d = drag
-        if (!useDown && d != null) commit(mc, d)
-        if (!useDown) hovered = computeHover(mc)
-        useWasDown = useDown
+    internal fun reset() {
+        abandonDrag()
+        hoverList = emptyList()
+    }
+
+    internal fun press(mc: Minecraft, handle: SlideHandle): Boolean {
+        if (!sessionActive(mc) || drag != null) return false
+        tryBegin(mc, handle)
+        if (drag != null) beginPixelTransport(mc)
+        return drag != null
     }
 
     private fun abandonDrag() {
         val d = drag ?: return
-        clearLibPreview()
+        d.sink?.show(Kind.NONE, null, null, null)
         WaterslideRadiusEdit.pliersPreviewRadius(d.anchor, null)
         drag = null
         dragRawRender = null
@@ -194,22 +196,12 @@ BezierHandleEditMode.isActive() && holdsPlier(mc)
     private fun toWorld(level: net.minecraft.world.level.Level, anchor: BlockPos, local: Vec3): Vec3 =
         CoasterAnchorClientSpace.toRenderWorld(level, anchor, local)
 
-    private fun raySphere(eye: Vec3, view: Vec3, center: Vec3, radius: Double): Boolean {
-        val oc = eye.subtract(center)
-        val b = oc.dot(view)
-        val c = oc.dot(oc) - radius * radius
-        val disc = b * b - c
-        if (disc < 0.0) return false
-        val t = -b - sqrt(disc)
-        return t > 0.0
-    }
-
-    private fun tryBegin(mc: Minecraft) {
+    private fun tryBegin(mc: Minecraft, handle: SlideHandle) {
         val level = mc.level ?: return
         val anchor = BezierHandleEditMode.getActiveAnchor() ?: return
 
-        val tangent = BezierHandleDragManager.rayPickClosestHandle(mc)
-        if (tangent != null) {
+        if (handle is SlideHandle.Tangent) {
+            val tangent = handle.pick
             val worldTip = tangent.handleTipWorld()
             val bc = activeCurveOf(mc, tangent.primaryHost(), tangent.remoteEnd()) ?: return
             val ep = if (tangent.endpointIndex() == 1) bc.bePositions.second else bc.bePositions.first
@@ -220,28 +212,22 @@ BezierHandleEditMode.isActive() && holdsPlier(mc)
                 tangent.primaryHost(), tangent.remoteEnd(), tangent.endpointIndex(), ep,
                 (worldTip.subtract(eye(mc))).dot(look(mc)).coerceIn(0.3, 24.0),
                 localTip, center, localTip.subtract(center)
-            )
+            ).also { it.edge = BezierHandleDragManager.edgeKey(bc) }
             return
         }
-        val tilt = BezierHandleDragManager.rayPickClosestTiltHandle(mc)
-        if (tilt != null) beginSimple(mc, Kind.TILT, anchor, tilt.anchorPos(), tilt.tipWorld())
-        val lift = BezierHandleDragManager.rayPickClosestLiftHandle(mc)
-        if (lift != null && drag == null) beginSimple(mc, Kind.LIFT, anchor, lift.anchorPos(), lift.tipWorld())
-
-        if (drag == null && level.getBlockEntity(anchor) is WaterslideAnchorBlockEntity) {
-            val tipPlot = WaterslideRadiusEdit.pliersHandleTip(level, anchor)
-            val tipRender = CoasterAnchorClientSpace.toRenderWorld(level, anchor, tipPlot)
-            val center = WaterslideRadiusEdit.pliersAnchorCenter(level, anchor)
-            if (raySphere(eye(mc), look(mc), tipRender, 0.35)) {
+        when (handle) {
+            is SlideHandle.Tilt -> beginSimple(mc, Kind.TILT, anchor, handle.pick.anchorPos(), handle.tip)
+            is SlideHandle.Lift -> beginSimple(mc, Kind.LIFT, anchor, handle.pick.anchorPos(), handle.tip)
+            is SlideHandle.Radius -> {
+                val be = level.getBlockEntity(anchor) as? WaterslideAnchorBlockEntity ?: return
                 drag = Drag(
                     Kind.RADIUS, anchor,
-                    depth = (tipRender.subtract(eye(mc))).dot(look(mc)).coerceIn(0.3, 24.0),
-                    grab = tipPlot, center = center
-                )
+                    depth = (handle.tip.subtract(eye(mc))).dot(look(mc)).coerceIn(0.3, 24.0),
+                    grab = toLocal(level, anchor, handle.tip), center = WaterslideRadiusEdit.pliersAnchorCenter(level, anchor)
+                ).also { it.radiusRequest = WaterslideRadiusEditPayload.forEdit(level, anchor, be.radius) }
             }
+            else -> return
         }
-
-        if (drag != null) beginPixelTransport(mc)
     }
 
     private fun beginSimple(mc: Minecraft, kind: Kind, anchor: BlockPos, pos: BlockPos, worldTip: Vec3) {
@@ -385,11 +371,14 @@ BezierHandleEditMode.isActive() && holdsPlier(mc)
             }
             var c = origin.add(p)
             if (d.kind == Kind.RADIUS) {
-                val clamped = net.omori_sunny.create_waterparked.config.ModConfig.clampSlideRadius(
-                    c.subtract(centerNow).length().toFloat()
-                )
-                val cur = c.subtract(centerNow).length().coerceAtLeast(1.0E-4)
-                c = centerNow.add(c.subtract(centerNow).scale(clamped.toDouble() / cur))
+                val distance = c.subtract(centerNow).length().toFloat()
+                if (!distance.isFinite()) {
+                    d.radiusPreview = Float.NaN
+                    WaterslideRadiusEdit.pliersPreviewRadius(d.anchor, null)
+                    return
+                }
+                val clamped = net.omori_sunny.create_waterparked.config.ModConfig.clampSlideRadius(distance)
+                d.radiusPreview = clamped
                 WaterslideRadiusEdit.pliersPreviewRadius(d.anchor, clamped)
                 c = centerNow.add(
                     WaterslideRadiusEdit.pliersHandleLateral(mc.level!!, d.anchor)
@@ -403,7 +392,11 @@ BezierHandleEditMode.isActive() && holdsPlier(mc)
         d.constrained = constrained ?: d.grab
         d.target = d.constrained
         d.activeSnap = snapPoint
-
+        if (!d.target.lengthSqr().isFinite()) {
+            d.previewResult = null
+            d.publish()
+            return
+        }
         updatePreview(mc, d)
         if (d.kind == Kind.TANGENT) {
             val offset = d.target.subtract(d.center)
@@ -512,98 +505,30 @@ BezierHandleEditMode.isActive() && holdsPlier(mc)
             Kind.RADIUS -> d.previewResult = null
             Kind.NONE -> d.previewResult = null
         }
-        pushPreviewToLib(d)
+        d.publish()
     }
-
-    private var libPreviewField: java.lang.reflect.Field? = null
-    private var libTiltField: java.lang.reflect.Field? = null
-    private var libLiftField: java.lang.reflect.Field? = null
-    private var libDraggingField: java.lang.reflect.Field? = null
-    private var libDraggingTiltField: java.lang.reflect.Field? = null
-    private var libDraggingLiftField: java.lang.reflect.Field? = null
-
-    private fun libField(name: String): java.lang.reflect.Field? =
-        runCatching {
-            BezierHandleDragManager::class.java.getDeclaredField(name)
-                .apply { isAccessible = true }
-        }.getOrNull()
-
-    private fun pushPreviewToLib(d: Drag) {
-        if (libPreviewField == null) libPreviewField = libField("preview")
-        if (libTiltField == null) libTiltField = libField("tiltPreview")
-        if (libLiftField == null) libLiftField = libField("liftPreview")
-        if (libDraggingField == null) libDraggingField = libField("dragging")
-        if (libDraggingTiltField == null) libDraggingTiltField = libField("draggingTilt")
-        if (libDraggingLiftField == null) libDraggingLiftField = libField("draggingLift")
-        runCatching {
-            libPreviewField?.set(null, if (d.kind == Kind.TANGENT) d.previewResult else null)
-            libTiltField?.set(null, if (d.kind == Kind.TILT) d.previewResult else null)
-            libLiftField?.set(null, if (d.kind == Kind.LIFT) d.previewResult else null)
-            libDraggingField?.setBoolean(null, d.kind == Kind.TANGENT)
-            libDraggingTiltField?.setBoolean(null, d.kind == Kind.TILT)
-            libDraggingLiftField?.setBoolean(null, d.kind == Kind.LIFT)
-        }
-    }
-
-    private fun clearLibPreview() {
-        runCatching {
-            libPreviewField?.set(null, null)
-            libTiltField?.set(null, null)
-            libLiftField?.set(null, null)
-            libDraggingField?.setBoolean(null, false)
-            libDraggingTiltField?.setBoolean(null, false)
-            libDraggingLiftField?.setBoolean(null, false)
-        }
-    }
-
-    private var libPreviewHoldTicks = 0
 
     private fun commit(mc: Minecraft, d: Drag) {
-        val level = mc.level
-        drag = null
-        dragRawRender = null
-        libPreviewHoldTicks = 15
-        if (level == null) return
-        when (d.kind) {
+        if (mc.level == null) return reset()
+        val valid = if (d.kind == Kind.RADIUS) d.radiusRequest != null && d.radiusPreview.isFinite()
+            else SlideHandles.validPreview(d.previewResult)
+        // Do not leave a simulated Coasters drag behind after release, even on rejection.
+        abandonDrag()
+        if (!ToolDepthRules.validPreview(valid, d.target)) return WaterparkedToolArbiter.invalid(mc)
+        val packet = when (d.kind) {
             Kind.TANGENT -> {
                 val offset = d.target.subtract(d.center)
-                val world = activeCurveOf(mc, d)
-                if (world != null) {
-                    val draggedLen = computedDraggedLen(level, world, offset)
-                    val (lo, hi) = computedLengths(world, d.endpointIndex, draggedLen)
-                    d.previewResult?.edited()?.let {
-                        dev.silvergold.simulatedcoasters.track.CoasterPeerCurveHandleLengths
-                            .putCanonical(it, lo, hi)
-                    }
-                }
-                PacketDistributor.sendToServer(
-                    dev.silvergold.simulatedcoasters.track.BezierHandleEditPayload(
-                        d.primaryHost, d.remoteEnd, d.endpointIndex, offset
-                    )
-                )
+                if (activeCurveOf(mc, d) == null) return WaterparkedToolArbiter.invalid(mc, SlideEditFailure.MISSING)
+                dev.silvergold.simulatedcoasters.track.BezierHandleEditPayload(d.primaryHost, d.remoteEnd, d.endpointIndex, offset)
             }
-            Kind.LIFT -> PacketDistributor.sendToServer(
-                dev.silvergold.simulatedcoasters.track.BezierLiftEditPayload(
-                    d.anchor, d.target
-                )
-            )
-            Kind.TILT -> PacketDistributor.sendToServer(
-                dev.silvergold.simulatedcoasters.track.BezierTiltEditPayload(
-                    d.anchor, d.target
-                )
-            )
-            Kind.RADIUS -> {
-                val radius = net.omori_sunny.create_waterparked.config.ModConfig
-                    .clampSlideRadius(
-                        d.constrained
-                            .subtract(WaterslideRadiusEdit.pliersAnchorCenter(level, d.anchor))
-                            .length().toFloat()
-                    )
-                PacketDistributor.sendToServer(WaterslideRadiusEditPayload(d.anchor, radius))
-                WaterslideRadiusEdit.pliersPreviewRadius(d.anchor, null)
-            }
-            Kind.NONE -> {}
+            Kind.LIFT -> dev.silvergold.simulatedcoasters.track.BezierLiftEditPayload(d.anchor, d.target)
+            Kind.TILT -> dev.silvergold.simulatedcoasters.track.BezierTiltEditPayload(d.anchor, d.target)
+            Kind.RADIUS -> d.radiusRequest!!.withRadius(d.radiusPreview)
+            Kind.NONE -> return
         }
+        val request = if (d.kind == Kind.RADIUS) packet else WaterparkedToolArbiter.releasePacket(mc, packet, library = false)
+            ?: return WaterparkedToolArbiter.invalid(mc, SlideEditFailure.STALE)
+        PacketDistributor.sendToServer(request)
         WaterslideEditSounds.playCommitSuccess()
     }
 
@@ -625,10 +550,7 @@ BezierHandleEditMode.isActive() && holdsPlier(mc)
         if (now - lastHudTick < 5) return
         lastHudTick = now
         val readout = when (d.kind) {
-            Kind.RADIUS -> String.format(
-                "%.2f", net.omori_sunny.create_waterparked.config.ModConfig
-                    .clampSlideRadius(d.constrained.subtract(d.center).length().toFloat())
-            )
+            Kind.RADIUS -> String.format("%.2f", d.radiusPreview)
             else -> String.format(
                 "%.2f", d.constrained.subtract(d.center).length()
             )
@@ -647,54 +569,15 @@ BezierHandleEditMode.isActive() && holdsPlier(mc)
         return start.add(axis.scale(len / alen))
     }
 
-    private fun proximityHovers(mc: Minecraft, level: net.minecraft.world.level.Level) {
-        val anchor = BezierHandleEditMode.getActiveAnchor() ?: return
-        val be = level.getBlockEntity(anchor) as? CoasterAnchorpointBlockEntity ?: return
-        val out = ArrayList<HoverInfo>()
-        for ((peer, raw) in be.anchorPeerCurvesView) {
-            val bc = if (raw.isPrimary) raw else raw.secondary() ?: continue
-            for (endpoint in listOf(anchor, peer)) {
-                val tip = controlTipOf(bc, endpoint) ?: continue
-                val idx = if (bc.bePositions.first == endpoint) 0 else 1
-                out += HoverInfo(
-                    anchor,
-                    CoasterAnchorClientSpace.toRenderWorld(level, anchor, tip),
-                    frameOfCurve(level, bc, idx)
-                )
-            }
-        }
-        hoverList = out
-    }
-
-    private fun computeHover(mc: Minecraft): Boolean {
+    private fun computeHover(mc: Minecraft) {
         hoverList = emptyList()
-        if (drag != null) return true
-        val level = mc.level ?: return false
-
-        proximityHovers(mc, level)
-
-        val handle = BezierHandleDragManager.rayPickClosestHandle(mc)
-        if (handle != null) {
-            val bc = activeCurveOf(mc, handle.primaryHost(), handle.remoteEnd())
-            val frame = frameOfCurve(level, bc, handle.endpointIndex())
-            hoverList = listOf(HoverInfo(handle.primaryHost(), handle.handleTipWorld(), frame))
-            return true
-        }
-        val tilt = BezierHandleDragManager.rayPickClosestTiltHandle(mc)
-        if (tilt != null) return true
-        val lift = BezierHandleDragManager.rayPickClosestLiftHandle(mc)
-        if (lift != null) return true
-        val anchor = BezierHandleEditMode.getActiveAnchor() ?: return hoverList.isNotEmpty()
-        if (level.getBlockEntity(anchor) !is WaterslideAnchorBlockEntity) return hoverList.isNotEmpty()
-        val tip = WaterslideRadiusEdit.pliersHandleTip(level, anchor)
-        if (raySphere(eye(mc), look(mc), tip, 0.35)) {
-            val frame = activeFrameOf(mc, anchor)
-            hoverList = listOf(
-                HoverInfo(anchor, CoasterAnchorClientSpace.toRenderWorld(level, anchor, tip), frame)
-            )
-            return true
-        }
-        return false
+        val level = mc.level ?: return
+        val anchor = BezierHandleEditMode.getActiveAnchor() ?: return
+        val handle = WaterparkedToolArbiter.hover(mc) ?: return
+        val frame = if (handle is SlideHandle.Tangent) handle.pick.run {
+            frameOfCurve(level, activeCurveOf(mc, primaryHost(), remoteEnd()), endpointIndex())
+        } else activeFrameOf(mc, anchor)
+        hoverList = listOf(HoverInfo(anchor, handle.tip, frame))
     }
 
     private fun frameOfCurve(

@@ -2,12 +2,12 @@ package net.omori_sunny.create_waterparked.content.attachment.door
 
 import com.simibubi.create.content.redstone.displayLink.DisplayLinkBlock
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollOptionBehaviour
+import com.simibubi.create.foundation.item.TooltipHelper
 import net.createmod.catnip.lang.LangBuilder
 import net.minecraft.ChatFormatting
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
-import net.minecraft.util.Mth
 import net.minecraft.world.entity.Entity
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachment
@@ -35,10 +35,6 @@ class MechanicalDoorAttachment(
 
         const val TAG_STOP_R = "DoorStopR"
 
-        private const val PASS_THRESHOLD = 0.7f
-
-        private const val BAR_LENGTH = 18
-
         private const val OPEN_PER_TICK_AT_REF = 1.0f / 37.5f
         private const val REF_SPEED = 16f
 
@@ -49,11 +45,11 @@ class MechanicalDoorAttachment(
 
     private var open = 0f
         set(value) {
-            field = value.coerceIn(0f, 1f)
+            field = if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
             data.putFloat(TAG_OPEN, field)
         }
 
-    private var lastRiderSeen = 0L
+    private var lastRiderSeen = Long.MIN_VALUE
 
     private var lastNotifiedPercent = -1
 
@@ -73,7 +69,7 @@ class MechanicalDoorAttachment(
             sync(sab)
         }
         val speed = SlideAttachmentKinetics.drivenSpeed(level, sab)
-        if (speed == 0f) return
+        if (speed == 0f || (speed < 0 && lastRiderSeen >= level.gameTime - 2)) return
         val before = open
         val delta = (speed / REF_SPEED) * OPEN_PER_TICK_AT_REF
         open = (open + delta).coerceIn(0f, 1f)
@@ -96,12 +92,15 @@ class MechanicalDoorAttachment(
         lastRiderSeen = level.gameTime
     }
 
-    override fun speedScaleAt(distance: Double): Double? {
-        if (open >= PASS_THRESHOLD) return null
-        val stop = currentStopDistance().toDouble()
-        if (distance <= stop) return 0.0
-        val x = ((distance - stop) / (5.0 - stop)).coerceIn(0.0, 1.0)
-        return x * x * x
+    fun clears(halfX: Double, halfY: Double, ctx: net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentModelContext): Boolean {
+        fun extent(angle: Float) = ctx.baseRadius * minOf(ctx.sectionMultAt(angle), ctx.sectionMultAt(angle + 180f)) - .21
+        val x = extent(0f); val y = extent(90f)
+        if (halfX > x || halfY > y) return false
+        return when (MechanicalDoorMode.entries.getOrNull(data.getInt(TAG_MODE))) {
+            MechanicalDoorMode.LIFT -> halfY <= y * open
+            MechanicalDoorMode.APERTURE -> kotlin.math.hypot(halfX, halfY) <= minOf(x, y) * open
+            else -> halfX <= x * open
+        }
     }
 
     override fun addToGoggleTooltip(
@@ -109,23 +108,12 @@ class MechanicalDoorAttachment(
         tooltip: MutableList<Component>,
         isPlayerSneaking: Boolean
     ) {
-        val filled = Mth.clamp(Math.round(open * BAR_LENGTH), 0, BAR_LENGTH)
-        val bar = Component.literal("|".repeat(filled))
-            .withStyle(if (open >= PASS_THRESHOLD) ChatFormatting.GREEN else ChatFormatting.GOLD)
-            .append(
-                Component.literal("|".repeat(BAR_LENGTH - filled))
-                    .withStyle(ChatFormatting.DARK_GRAY)
-            )
-        LangBuilder(CreateWaterparked.ID)
-            .translate("gui.goggles.door_open_ratio")
-            .style(ChatFormatting.GRAY)
-            .space()
-            .add(bar)
-            .forGoggles(tooltip)
+        speedGoggles(sab, tooltip)
+        val progress = (open * 100f).toInt()
+        val color = if (progress == 100) ChatFormatting.GREEN else ChatFormatting.GOLD
+        LangBuilder(CreateWaterparked.ID).translate("gui.goggles.door_open_ratio").style(ChatFormatting.GRAY).space()
+            .text(color, TooltipHelper.makeProgressBar(10, progress / 10)).text(color, "$progress%")
+            .forGoggles(tooltip, 1)
     }
 
-    var riderSide: Int = 0
-
-    private fun currentStopDistance(): Float =
-        if (riderSide < 0) stopL(data) else stopR(data)
 }

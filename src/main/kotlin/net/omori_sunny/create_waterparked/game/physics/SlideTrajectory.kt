@@ -1,6 +1,7 @@
 package net.omori_sunny.create_waterparked.game.physics
 
 import net.minecraft.world.phys.Vec3
+import net.omori_sunny.create_waterparked.game.flow.api.SlideEdgeKey
 import kotlin.math.acos
 import kotlin.math.sin
 
@@ -26,7 +27,11 @@ data class SlideSample(
     val radius: Float,
     val speed: Double,
     val inTube: Boolean = true,
-    val watered: Boolean = false
+    val watered: Boolean = false,
+    val flowEdge: SlideEdgeKey? = null,
+    val arc: Double = 0.0,
+    val flowGeneration: Long = 0,
+    val flowRun: Long? = null
 ) {
     val position: Vec3
         get() = center
@@ -76,15 +81,15 @@ class SlideTrajectory(
         val span = b.time - a.time
         val f = if (span <= SPAN_SLOP) 0.0 else (time - a.time) / span
         val center = a.center.lerp(b.center, f)
-        val unit = slerpUnit(a.tangent, b.tangent, f)
+        val velocity = a.tangent.scale(a.speed).lerp(b.tangent.scale(b.speed),f)
+        val unit = if (velocity.lengthSqr() > POINT_SLOP) velocity.normalize() else a.tangent
         val upB = if (a.up.dot(b.up) < 0.0) b.up.scale(-1.0) else b.up
         val up = slerpUnit(a.up, upB, f)
         val tubeCenter = a.tubeCenter.lerp(b.tubeCenter, f)
         val radius = a.radius + (b.radius - a.radius) * f.toFloat()
-        val speed = a.speed + (b.speed - a.speed) * f
-        val inTube = a.inTube && b.inTube
-        val watered = a.watered && b.watered
-        return AtTime(SlideSample(time, center, tubeCenter, unit, up, radius, speed, inTube, watered), lo)
+        val arc = if (a.flowEdge == b.flowEdge) a.arc+(b.arc-a.arc)*f else a.arc
+        return AtTime(SlideSample(time, center, tubeCenter, unit, up, radius, velocity.length(), a.inTube, a.watered,
+            a.flowEdge,arc,a.flowGeneration,a.flowRun), lo)
     }
 
     private fun slerpUnit(a: Vec3, b: Vec3, f: Double): Vec3 {

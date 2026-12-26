@@ -2,11 +2,25 @@ package net.omori_sunny.create_waterparked
 
 import com.simibubi.create.api.stress.BlockStressValues
 import net.omori_sunny.create_waterparked.client.CreateWaterparkedClient
-import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeMesh
-import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeVisual
+import net.minecraft.server.level.ServerPlayer
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent
+import net.neoforged.neoforge.event.entity.player.PlayerEvent
+import net.neoforged.neoforge.event.server.ServerStartingEvent
+import net.neoforged.neoforge.event.server.ServerStoppedEvent
+import net.neoforged.neoforge.event.server.ServerStoppingEvent
+import net.neoforged.neoforge.server.ServerLifecycleHooks
+import net.omori_sunny.create_waterparked.compat.ragdoll.RagdollSlideCompat
+import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentManager
+import net.omori_sunny.create_waterparked.content.attachment.logistics.SlideLogistics
+import net.omori_sunny.create_waterparked.game.cargo.SlideCargoServer
+import net.omori_sunny.create_waterparked.game.water.ServerWaterSimulation
+import net.omori_sunny.create_waterparked.network.flow.FlowNetwork
 import net.omori_sunny.create_waterparked.config.ModClientConfig
 import net.omori_sunny.create_waterparked.config.ModConfig
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentTypes
+import net.omori_sunny.create_waterparked.content.micro.MicroRegistry
+import net.omori_sunny.create_waterparked.content.park.ParkSplash
+import net.omori_sunny.create_waterparked.game.water.micro.MicroWaterWorld
 import net.omori_sunny.create_waterparked.content.registry.ModBlockEntities
 import net.omori_sunny.create_waterparked.content.registry.ModBlocks
 import net.omori_sunny.create_waterparked.content.registry.ModDataComponents
@@ -46,13 +60,19 @@ object CreateWaterparked {
     const val ID = "create_waterparked"
 
     val LOGGER: Logger = LogManager.getLogger(ID)
+    private var flowFxHandle: AutoCloseable? = null
 
     init {
         ModBlocks.REGISTRY.register(MOD_BUS)
         ModBlockEntities.REGISTRY.register(MOD_BUS)
         ModItems.REGISTRY.register(MOD_BUS)
+        MicroRegistry.register(MOD_BUS)
+        net.omori_sunny.create_waterparked.content.pump.CreativePumpRegistry.register(MOD_BUS)
+        net.omori_sunny.create_waterparked.content.parkwork.ParkworkRegistry.register(MOD_BUS, NeoForge.EVENT_BUS)
+        ParkSplash.microWaterOfferHook = MicroWaterWorld::offerExternalSplash
         ModDisplaySources.REGISTRY.register(MOD_BUS)
         net.omori_sunny.create_waterparked.content.attachment.ModSlideAttachments.init()
+        SlideLogistics.register(MOD_BUS)
         ModEntityTypes.REGISTRY.register(MOD_BUS)
         ModRecipeSerializers.REGISTRY.register(MOD_BUS)
         ModDataComponents.REGISTRY.register(MOD_BUS)
@@ -62,29 +82,45 @@ object CreateWaterparked {
         MOD_BUS.addListener(CoasterCreativeTabIntegration::onBuildCreativeModeTabContents)
         MOD_BUS.addListener<net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent> { event ->
             event.put(ModEntityTypes.INFLATABLE_BOAT_1X2, InflatableBoat1x2Entity.createAttributes().build())
+            event.put(ModEntityTypes.INFLATABLE_BOAT_2X2, InflatableBoat1x2Entity.createAttributes().build())
         }
 
         MOD_BUS.addListener(ModPayloads::register)
         MOD_BUS.addListener(CreateWaterparkedDataGen::gatherData)
 
         NeoForge.EVENT_BUS.addListener(PlayerSlideController::onServerTick)
+        NeoForge.EVENT_BUS.addListener<net.neoforged.neoforge.event.tick.LevelTickEvent.Post> { event ->
+            (event.level as? net.minecraft.server.level.ServerLevel)?.let(
+                net.omori_sunny.create_waterparked.content.parkwork.SpillwayRows::tick
+            )
+        }
+        NeoForge.EVENT_BUS.addListener(net.omori_sunny.create_waterparked.content.park.ParkGearEvents::tick)
+        NeoForge.EVENT_BUS.addListener(net.omori_sunny.create_waterparked.content.park.ParkGearEvents::attack)
         NeoForge.EVENT_BUS.addListener(
             net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentManager::onServerTick
         )
-        NeoForge.EVENT_BUS.addListener { event: net.neoforged.neoforge.event.server.ServerStoppedEvent ->
-            net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentManager.clear()
+        NeoForge.EVENT_BUS.addListener<ServerStartingEvent> { event ->
+            flowFxHandle = FlowNetwork.installFx()
+            SlideCargoServer.start(event.server, ServerWaterSimulation::epochFor, ServerWaterSimulation::arcAt)
+            RagdollSlideCompat.start(event.server)
+        }
+        NeoForge.EVENT_BUS.addListener<ServerStoppingEvent> { event ->
+            RagdollSlideCompat.stop(event.server)
+        }
+        NeoForge.EVENT_BUS.addListener<ServerStoppedEvent> { event ->
+            RagdollSlideCompat.stop(event.server)
+            SlideCargoServer.stop()
+            SlideAttachmentManager.clear()
+            try {
+                flowFxHandle?.close()
+            } finally {
+                flowFxHandle = null
+                ServerWaterSimulation.clear()
+            }
         }
         NeoForge.EVENT_BUS.addListener(net.omori_sunny.create_waterparked.content.roller.RollerDeckGuard::onBreak)
         net.omori_sunny.create_waterparked.content.roller.RollerLegacyAdoption.register()
         NeoForge.EVENT_BUS.addListener(WaterslideSupportInteraction::onPlayerLoggedOut)
-        NeoForge.EVENT_BUS.addListener(
-            EventPriority.HIGHEST,
-            WaterslideSupportInteraction::onRightClickBlock
-        )
-        NeoForge.EVENT_BUS.addListener(
-            EventPriority.HIGHEST,
-            WaterslideSupportInteraction::onRightClickItem
-        )
         NeoForge.EVENT_BUS.addListener(
             EventPriority.HIGHEST,
             WaterslideAnchorInteraction::onRightClickBlock
@@ -93,8 +129,19 @@ object CreateWaterparked {
         MOD_BUS.addListener(
             net.omori_sunny.create_waterparked.content.roller.RollerConveyorBlockEntity::registerItemCapability
         )
-        NeoForge.EVENT_BUS.addListener(PlayerSlideController::onPlayerLoggedOut)
+        NeoForge.EVENT_BUS.addListener<PlayerEvent.PlayerLoggedOutEvent> { event ->
+            (event.entity as? ServerPlayer)?.let(RagdollSlideCompat::forget)
+            PlayerSlideController.onPlayerLoggedOut(event)
+        }
         NeoForge.EVENT_BUS.addListener(PlayerSlideController::onPlayerLoggedIn)
+        NeoForge.EVENT_BUS.addListener<PlayerEvent.PlayerChangedDimensionEvent> { event ->
+            (event.entity as? ServerPlayer)?.let(RagdollSlideCompat::forget)
+            resendWater(event)
+        }
+        NeoForge.EVENT_BUS.addListener<LivingDeathEvent>(EventPriority.LOWEST) { event ->
+            (event.entity as? ServerPlayer)?.let(RagdollSlideCompat::forget)
+        }
+        NeoForge.EVENT_BUS.addListener<PlayerEvent.PlayerRespawnEvent> { resendWater(it) }
 
         ModConfig.register()
 
@@ -109,6 +156,11 @@ object CreateWaterparked {
                 "server"
             }
         )
+    }
+
+    private fun resendWater(event: PlayerEvent) {
+        val player = event.entity as? ServerPlayer ?: return
+        ServerWaterSimulation.resendTo(player.serverLevel(), player)
     }
 
     private fun onServerSetup(event: FMLDedicatedServerSetupEvent) {
@@ -143,14 +195,6 @@ object CreateWaterparked {
     }
 
     @SubscribeEvent
-    fun onConfigReloaded(event: ModConfigEvent.Reloading) {
-        if (event.config.spec === ModClientConfig.SPEC) {
-            WaterslideTubeMesh.clearModels()
-            WaterslideTubeVisual.refreshAll()
-        }
-    }
-
-    @SubscribeEvent
     fun onConfigLoaded(event: ModConfigEvent.Loading) {
         if (event.config.spec !== ModConfig.SERVER_SPEC) return
         val dedicated = net.neoforged.fml.loading.FMLEnvironment.dist ==
@@ -166,6 +210,17 @@ object CreateWaterparked {
             }
         } else {
             LOGGER.info("[Waterparked] Sub-level slide riding is enabled.")
+        }
+        ServerLifecycleHooks.getCurrentServer()?.let { server ->
+            server.execute { RagdollSlideCompat.reload(server) }
+        }
+    }
+
+    @SubscribeEvent
+    fun onConfigReloading(event: ModConfigEvent.Reloading) {
+        if (event.config.spec !== ModConfig.SERVER_SPEC) return
+        ServerLifecycleHooks.getCurrentServer()?.let { server ->
+            server.execute { RagdollSlideCompat.reload(server) }
         }
     }
 }

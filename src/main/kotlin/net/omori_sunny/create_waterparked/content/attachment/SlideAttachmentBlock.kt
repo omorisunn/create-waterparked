@@ -57,12 +57,34 @@ class SlideAttachmentBlock(
     ): ItemInteractionResult {
         val be = level.getBlockEntity(pos) as? SlideAttachmentBlockEntity
             ?: return super.useItemOn(stack, state, level, pos, player, hand, hitResult)
+        if (player.isSpectator || !player.mayBuild() || !level.mayInteract(player, pos)) return ItemInteractionResult.FAIL
+        val port = be.getBehaviour(net.omori_sunny.create_waterparked.content.attachment.logistics.PortInventory.TYPE)
+        if (port != null && !player.isShiftKeyDown) {
+            val panel = net.omori_sunny.create_waterparked.content.attachment.logistics.SlideLogistics.panel(state)
+            if (hitResult.direction == panel) return ItemInteractionResult.SKIP_DEFAULT_BLOCK_INTERACTION
+            if (com.simibubi.create.AllItems.WRENCH.isIn(stack) && !port.input && hitResult.direction == panel.opposite) {
+                if (!level.isClientSide) port.cycle()
+                return ItemInteractionResult.SUCCESS
+            }
+            if (stack.isEmpty || (port.input && (hitResult.direction == Direction.UP || hitResult.direction == panel.opposite) &&
+                    !com.simibubi.create.AllItems.WRENCH.isIn(stack))) {
+                if (!level.isClientSide) {
+                    if (stack.isEmpty) port.take(player) else {
+                        val rest = port.receive(stack, false) ?: return ItemInteractionResult.FAIL
+                        if (!player.isCreative) stack.shrink(stack.count - rest.count)
+                    }
+                }
+                return ItemInteractionResult.SUCCESS
+            }
+        }
         if (!player.isShiftKeyDown && !isPlaceableInsteadOfSkin(stack)) {
             if (level.isClientSide) return ItemInteractionResult.SUCCESS
             val blockItem = stack.item as BlockItem
             val material = blockItem.block.defaultBlockState()
-            be.setAttachmentMaterial(material, stack.copyWithCount(1))
+            if (material == be.attachmentMaterial) return ItemInteractionResult.SUCCESS
+            val old = be.setAttachmentMaterial(material, if (player.isCreative) ItemStack.EMPTY else stack.copyWithCount(1))
             if (!player.isCreative) stack.shrink(1)
+            if (!old.isEmpty) player.inventory.placeItemBackInInventory(old)
             level.playSound(
                 null, pos,
                 material.soundType.placeSound, net.minecraft.sounds.SoundSource.BLOCKS,
@@ -75,6 +97,7 @@ class SlideAttachmentBlock(
 
     private fun isPlaceableInsteadOfSkin(stack: ItemStack): Boolean {
         val blockItem = stack.item as? BlockItem ?: return true
+        if (blockItem is SlideAttachmentBlockItem || blockItem.block.defaultBlockState().hasBlockEntity()) return true
         if (isKineticItem(stack)) return true
         if (com.simibubi.create.AllBlocks.DISPLAY_LINK.isIn(stack)) return true
         val shape = blockItem.block.defaultBlockState()
@@ -96,11 +119,11 @@ class SlideAttachmentBlock(
         hitResult: BlockHitResult
     ): InteractionResult {
         val be = level.getBlockEntity(pos) as? SlideAttachmentBlockEntity ?: return InteractionResult.PASS
-        if (!com.simibubi.create.AllItems.WRENCH.isIn(player.mainHandItem)) return InteractionResult.PASS
+        if (player.isShiftKeyDown || !be.hasCustomMaterial() || !com.simibubi.create.AllItems.WRENCH.isIn(player.mainHandItem)) return InteractionResult.PASS
         if (level.isClientSide) return InteractionResult.SUCCESS
         val returned = be.resetAttachmentMaterial()
         if (!returned.isEmpty) {
-            if (!player.inventory.add(returned)) player.drop(returned, false)
+            player.inventory.placeItemBackInInventory(returned)
         }
         return InteractionResult.SUCCESS
     }

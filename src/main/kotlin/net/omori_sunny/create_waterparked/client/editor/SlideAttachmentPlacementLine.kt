@@ -35,8 +35,9 @@ object SlideAttachmentPlacementLine {
     @JvmStatic
     fun onClientTick(event: ClientTickEvent.Post) {
         val mc = Minecraft.getInstance()
-        val player = mc.player ?: return
-        val level = mc.level ?: return
+        val player = mc.player ?: return clear()
+        val level = mc.level ?: return clear()
+        if (mc.screen != null || !mc.isWindowActive || player.isSpectator) return clear()
         val stack = player.mainHandItem
         val item = stack.item as? SlideAttachmentBlockItem
         val pos = if (item == null) null else stack.get(ModDataComponents.SLIDE_ATTACHMENT_POS)
@@ -45,7 +46,11 @@ object SlideAttachmentPlacementLine {
             return
         }
         val type = item.type()
-        val color = if (item.validatePlacement(level, BlockPos.ZERO, type, pos) == null) VALID else INVALID
+        val hit = mc.hitResult as? BlockHitResult ?: return clear()
+        if (hit.type == HitResult.Type.MISS) return clear()
+        val context = net.minecraft.world.item.context.BlockPlaceContext(player,net.minecraft.world.InteractionHand.MAIN_HAND,stack,hit)
+        val landing = context.clickedPos
+        val color = if (context.canPlace() && item.validatePlacement(level,landing,type,pos) == null) VALID else INVALID
         val curve = SlideAttachmentEdit.resolveCurve(level, pos.curveA, pos.curveB)
         val target = if (curve == null) {
             Vec3.atBottomCenterOf(pos.curveA)
@@ -54,7 +59,7 @@ object SlideAttachmentPlacementLine {
                 level, BlockPos.ZERO, curve, pos.t, pos.angle, CompoundTag(),
                 SlideAttachmentRenderer.renderTransform(level, pos.curveA)
             )
-            SlideAttachmentGeometry.worldBounds(ctx, type.providerFactory().boundingBox(ctx)).center
+            ctx.position
         }
         Outliner.getInstance()
             .chaseAABB(KEY, AABB(target, target))
@@ -62,16 +67,12 @@ object SlideAttachmentPlacementLine {
             .lineWidth(1 / 16f)
             .disableLineNormals()
         shown = true
-        val hit = mc.hitResult
-        if (hit !is BlockHitResult || hit.type == HitResult.Type.MISS) return
         Outliner.getInstance()
             .chaseAABB(FACE_KEY, faceOutline(hit))
             .colored(color)
             .lineWidth(1 / 16f)
             .disableLineNormals()
         faceShown = true
-        val landing = if (level.getBlockState(hit.blockPos).canBeReplaced()) hit.blockPos
-        else hit.blockPos.relative(hit.direction)
         PackagePortTargetSelectionHandler.animateConnection(mc, Vec3.atBottomCenterOf(landing), target, color)
     }
 
@@ -87,7 +88,7 @@ object SlideAttachmentPlacementLine {
         }
     }
 
-    private fun clear() {
+    fun clear() {
         if (!shown && !faceShown) return
         Outliner.getInstance().remove(KEY)
         Outliner.getInstance().remove(FACE_KEY)

@@ -1,73 +1,44 @@
 package net.omori_sunny.create_waterparked.ponder
 
-import com.simibubi.create.content.trains.track.BezierConnection
 import net.createmod.ponder.foundation.PonderScene
 import net.createmod.ponder.foundation.instruction.TickingInstruction
-import net.minecraft.world.entity.Entity
+import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.Vec3
+import net.omori_sunny.create_waterparked.client.ponder.scenes.Actor
+import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity
+import kotlin.math.atan2
+import kotlin.math.hypot
 
-/**
- * Capture-and-ride inside a Ponder scene: an entity spawned by the storyboard
- * (createEntity / slot in the schematic) follows the slide curve at a constant
- * block speed, with its position and rotation driven from the bezier tangent.
- * Progress is percentage based (0..1 of the curve length).
- */
-class PonderSlideRideInstruction(
-    private val entity: Entity,
-    private val bc: BezierConnection,
-    private val startProgress: Float,
-    private val speedBlocksPerSecond: Float
-) : TickingInstruction(false, 1) {
-
-    private var progress = startProgress.coerceIn(0f, 1f)
-    private var done = false
-
-    override fun firstTick(scene: PonderScene) {
-        placeAt(scene, progress)
-    }
-
+/** Rebuild the arc table once per playback. Resolve the entity link in the active scene only. */
+internal class PonderSlideRideInstruction(
+    private val actor: Actor, private val a: BlockPos, private val b: BlockPos,
+    private val start: Double, private val end: Double, private val ticks: Int,
+    delay: Int, private val depth: Double
+) : TickingInstruction(false,ticks+delay) {
+    private var points = emptyList<Vec3>()
+    private val arc = DoubleArray(97)
     override fun tick(scene: PonderScene) {
-        // run every render tick - the instruction stays alive until the end
-        if (done) return
-        val dt = 1.0 / 20.0
-        val arcLen = bezierLength()
-        if (arcLen < 1.0E-4) {
-            done = true
-            return
+        super.tick(scene)
+        val frame = ticks-remainingTicks
+        if (frame <= 0) return
+        if (frame == 1) {
+            points = emptyList()
+            val be = scene.world.getBlockEntity(a) as? WaterslideAnchorBlockEntity ?: return
+            val raw = be.anchorPeerCurvesView[b] ?: return
+            val curve = if (raw.isPrimary) raw else raw.secondary()
+            points = arc.indices.map { curve.getPosition(it.toDouble()/arc.lastIndex) }
+            for (i in 1..arc.lastIndex) arc[i] = arc[i-1] + points[i-1].distanceTo(points[i])
         }
-        progress = progress + (speedBlocksPerSecond * dt.toFloat() / arcLen.toFloat()).coerceAtMost(0.02f)
-        if (progress >= 1f) {
-            progress = 1f
-            done = true
-        }
-        placeAt(scene, progress)
-    }
-
-    override fun isComplete(): Boolean = done
-
-    private fun placeAt(scene: PonderScene, p: Float) {
-        val t = p.toDouble().coerceIn(0.0, 1.0)
-        val pos = bc.getPosition(t)
-        val tan = dev.silvergold.simulatedcoasters.track.CoasterBezierRailFrames
-            .unitTangentAt(bc, p).normalize()
-        entity.moveTo(pos.x, pos.y, pos.z)
-        if (tan.lengthSqr() > 1.0E-8) {
-            val yaw = Math.toDegrees(Math.atan2(tan.x, tan.z)).toFloat()
-            val pitch = -Math.toDegrees(Math.asin((tan.y / Math.max(tan.length(), 1.0E-6)).coerceIn(-1.0, 1.0))).toFloat()
-            entity.setYRot(yaw)
-            entity.setXRot(pitch)
+        if (points.isEmpty() || !arc.last().isFinite() || arc.last() < 1e-6) return
+        val distance = arc.last()*(start+(end-start)*frame/ticks).coerceIn(0.0,1.0)
+        val i = arc.binarySearch(distance).let { if (it < 0) -it-1 else it }.coerceIn(1,arc.lastIndex)
+        val p = points[i-1].lerp(points[i],(distance-arc[i-1])/(arc[i]-arc[i-1]).coerceAtLeast(1e-8))
+        val d = if (end >= start) points[i]-points[i-1] else points[i-1]-points[i]
+        scene.resolve(actor)?.ifPresent { entity ->
+            entity.setPos(p.add(0.0,-depth,0.0)); entity.deltaMovement = Vec3.ZERO
+            entity.yRot = Math.toDegrees(atan2(-d.x,d.z)).toFloat()
+            entity.xRot = -Math.toDegrees(atan2(d.y,hypot(d.x,d.z))).toFloat()
         }
     }
-
-    private fun bezierLength(): Double {
-        var sum = 0.0
-        val steps = 32
-        var prev = bc.getPosition(0.0)
-        for (i in 1..steps) {
-            val cur = bc.getPosition(i.toDouble() / steps)
-            sum += cur.distanceTo(prev)
-            prev = cur
-        }
-        return sum
-    }
+    private operator fun Vec3.minus(p: Vec3) = subtract(p)
 }

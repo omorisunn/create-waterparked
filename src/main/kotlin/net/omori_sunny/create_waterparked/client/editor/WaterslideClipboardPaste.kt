@@ -95,6 +95,10 @@ object WaterslideClipboardPaste {
                 true
             )
         }
+        reset()
+    }
+
+    fun reset() {
         active = false
         line = null
         clearOutlines()
@@ -103,24 +107,24 @@ object WaterslideClipboardPaste {
     @JvmStatic
     fun onClientTick(event: ClientTickEvent.Post) {
         val mc = Minecraft.getInstance()
-        val player = mc.player ?: return exit(silent = true)
+        val player = mc.player ?: return reset()
         val stack = player.mainHandItem
         // any item switch or a missing component clears the state client side
-        if (stack.item !is ClipboardBlockItem) return exit(silent = true)
+        if (stack.item !is ClipboardBlockItem) return reset()
         val comp = stack.get(ModDataComponents.SLIDE_PASTE_LINE)
         if (comp == null) {
-            if (active) exit(silent = true)
+            if (active) reset()
             return
         }
         // self heal: after a relog the component syncs back but the static
         // state was reset - re-derive the paste mode from the component
-        if (!active) {
+        if (!active || comp != line) {
             active = true
             line = comp
             prevSegments = 0
             lastHintTick = -1L
         }
-        val level = mc.level ?: return exit(silent = true)
+        val level = mc.level ?: return reset()
         val hit = WaterslideSectorEdit.pickWallAtCursor(mc)
         if (hit == null) {
             clearOutlines()
@@ -135,19 +139,18 @@ object WaterslideClipboardPaste {
     @JvmStatic
     fun onUseItemKey(event: InputEvent.InteractionKeyMappingTriggered) {
         if (!event.isUseItem) return
-        if (!active) return
         val mc = Minecraft.getInstance()
         val player = mc.player ?: return
         val stack = player.mainHandItem
         if (stack.item !is ClipboardBlockItem) return
-        // the paste mode owns every use key until it is explicitly exited
+        if (!stack.has(ModDataComponents.SLIDE_PASTE_LINE)) return
         event.setCanceled(true)
         if (player.isShiftKeyDown) {
             event.setSwingHand(false)
             exit(silent = false)
             return
         }
-        val pasteLine = line ?: return exit(silent = true)
+        val pasteLine = stack.get(ModDataComponents.SLIDE_PASTE_LINE) ?: return reset()
         val hit = WaterslideSectorEdit.pickWallAtCursor(mc)
         if (hit == null) {
             event.setSwingHand(false)
@@ -165,11 +168,6 @@ object WaterslideClipboardPaste {
                 hit.curve.bePositions.getSecond(),
                 pasteLine
             )
-        )
-        player.displayClientMessage(
-            Component.translatable("create_waterparked.clipboard.paste_ok")
-                .withStyle(ChatFormatting.GREEN),
-            true
         )
     }
 

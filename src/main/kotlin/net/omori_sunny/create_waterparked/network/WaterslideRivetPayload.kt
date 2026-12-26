@@ -1,15 +1,12 @@
 package net.omori_sunny.create_waterparked.network
-// Rivet placement/removal payload; the client sends only the wall hit point,
-// the SERVER derives the curve-relative (t, angle) and places a REAL CCS
-// RivetBlock bound to the slide anchor, so rendering, drops and wrenching all
-// stay native.
+// Legacy wall-rivet protocol. Ordinary Coasters rivet gestures stay with Coasters.
 
 import com.simibubi.create.content.trains.track.BezierConnection
+import dev.silvergold.simulatedcoasters.SimulatedCoasters
 import dev.silvergold.simulatedcoasters.rivet.RivetBlock
 import dev.silvergold.simulatedcoasters.rivet.RivetHostKey
 import dev.silvergold.simulatedcoasters.rivet.RivetPlacement
 import dev.silvergold.simulatedcoasters.track.CoasterBezierRailFrames
-import dev.silvergold.simulatedcoasters.track.CoasterTrackGauge
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.network.RegistryFriendlyByteBuf
@@ -21,13 +18,20 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.util.Mth
 import net.minecraft.world.level.Level
+import net.minecraft.world.level.ClipContext
+import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import net.neoforged.neoforge.network.handling.IPayloadContext
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.config.ModConfig
+import net.omori_sunny.create_waterparked.content.registry.ModBlocks
+import net.omori_sunny.create_waterparked.content.waterslide.WaterslideRivetBlockEntity
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideTrackMaterials
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
+import net.omori_sunny.create_waterparked.game.SlideProfile
+import net.omori_sunny.create_waterparked.game.flow.api.SlideAnchorLiftContract
 
 class WaterslideRivetPayload(
     val curveA: BlockPos,
@@ -42,43 +46,58 @@ class WaterslideRivetPayload(
 
     fun handleOnServer(ctx: IPayloadContext) {
         ctx.enqueueWork {
-            val player = ctx.player() ?: return@enqueueWork
-            if (player !is ServerPlayer) return@enqueueWork
+            val player = ctx.player() as? ServerPlayer ?: return@enqueueWork
+            if (!player.isAlive || player.isSpectator || !player.mayBuild() || player.isPassenger || player.isUsingItem ||
+                !hitX.isFinite() || !hitY.isFinite() || !hitZ.isFinite() || player.isShiftKeyDown != remove) return@enqueueWork
+            val held = player.mainHandItem
+            if (held.isEmpty || !held.`is`(SimulatedCoasters.RIVET.get())) return@enqueueWork
             val level = player.serverLevel()
-            val globalA = resolveSubLevelPos(level, curveA)
-            if (!player.canInteractWithBlock(globalA, CoasterTrackGauge.maxCoasterCurvePacketInteractionRangeBlocks().toDouble())) {
-                return@enqueueWork
-            }
-
-            val curve = findCurve(level, globalA, resolveSubLevelPos(level, curveB)) ?: return@enqueueWork
-            val storageBe = level.getBlockEntity(curve.bePositions.getFirst()) as? WaterslideAnchorBlockEntity
-                ?: return@enqueueWork
             val hit = Vec3(hitX.toDouble(), hitY.toDouble(), hitZ.toDouble())
+            val eye = player.eyePosition
+            val reach = player.blockInteractionRange()
+            val depth = hit.subtract(eye).dot(player.lookAngle)
+            if (!reach.isFinite() || depth !in 0.0..reach || eye.distanceToSqr(hit) > reach*reach ||
+                eye.add(player.lookAngle.scale(depth)).distanceToSqr(hit) > .0625) return@enqueueWork
+            val bounds = AABB(eye,hit)
+            if (!level.hasChunkAt(curveA) || !level.hasChunkAt(curveB) ||
+                !level.hasChunksAt(BlockPos.containing(bounds.minX,bounds.minY,bounds.minZ),
+                    BlockPos.containing(bounds.maxX,bounds.maxY,bounds.maxZ)) ||
+                !level.mayInteract(player,curveA) || !level.mayInteract(player,curveB) ||
+                level.getBlockEntity(curveB) !is WaterslideAnchorBlockEntity) return@enqueueWork
+            val curve = findCurve(level,curveA,curveB) ?: return@enqueueWork
+            if (curve.bePositions.first != curveA || curve.bePositions.second != curveB) return@enqueueWork
+            val projected = projectHit(curve,hit) ?: return@enqueueWork
+            val radius = radiusAt(level,curve,projected.first).toDouble()
+            val scale = SlideCurveGeometry.sectionSampler(level,curve)(projected.first)?.let {
+                SlideProfile.multiplierAt(it,projected.second).toDouble()
+            } ?: 1.0
+            if (!radius.isFinite() || radius <= 0 || !scale.isFinite() || scale <= 0) return@enqueueWork
+            val distance = hit.distanceTo(curve.getPosition(projected.first.toDouble()))
+            if (distance < SlideAnchorLiftContract.innerRadius(radius,scale)-.15 ||
+                distance > SlideAnchorLiftContract.outerRadius(radius,ModConfig.wallThickness().toDouble(),scale)+.15) return@enqueueWork
+            val obstruction = level.clip(ClipContext(eye,hit,ClipContext.Block.OUTLINE,ClipContext.Fluid.NONE,player))
+            fun allowed(pos: BlockPos, face: Direction) = level.hasChunkAt(pos) && level.worldBorder.isWithinBounds(pos) &&
+                player.canInteractWithBlock(pos,0.0) && level.mayInteract(player,pos) && player.mayUseItemAt(pos,face,held) &&
+                (obstruction.type == HitResult.Type.MISS || obstruction.blockPos == pos)
 
             if (remove) {
-                val pos = rivetBlockNear(level, hit) ?: return@enqueueWork
-                level.destroyBlock(pos, true)
+                val pos = rivetBlockNear(level,hit) ?: return@enqueueWork
+                val facing = level.getBlockState(pos).getValue(RivetBlock.FACING)
+                if (!allowed(pos,facing) || !player.gameMode.destroyBlock(pos)) return@enqueueWork
             } else {
-                val projected = projectHit(curve, hit) ?: return@enqueueWork
                 val inward = radialAt(curve, projected.first, projected.second).scale(-1.0)
                 // air cell adjacent to the tube inner wall, containing the hit
                 val pos = BlockPos.containing(
                     hit.x + inward.x * 0.45, hit.y + inward.y * 0.45, hit.z + inward.z * 0.45
                 )
-                if (!level.getBlockState(pos).canBeReplaced()) return@enqueueWork
                 val facing = Direction.getNearest(inward.x, inward.y, inward.z)
-                val block = net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(
-                    net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("simulatedcoasters", "rivet")
-                )
-                val state = block.defaultBlockState().setValue(RivetBlock.FACING, facing)
-                level.setBlock(pos, state, 3)
-                // bind the rivet to the slide anchor as its host so CCS keeps it
-                (level.getBlockEntity(pos) as? dev.silvergold.simulatedcoasters.rivet.RivetBlockEntity)
-                    ?.bindHost(
-                        RivetHostKey.world(curve.bePositions.getFirst()), facing,
-                        RivetPlacement.Attachment(0.5, 0.5, 0.5), projected.second.toInt()
-                    )
-                if (!player.abilities.instabuild) consumeHeldRivet(player)
+                if (!allowed(pos,facing) || !level.isEmptyBlock(pos)) return@enqueueWork
+                val state = ModBlocks.WATERSLIDE_RIVET.defaultBlockState().setValue(RivetBlock.FACING, facing)
+                if (!level.setBlock(pos,state,3)) return@enqueueWork
+                val be = level.getBlockEntity(pos) as? WaterslideRivetBlockEntity ?: return@enqueueWork
+                be.bindHost(RivetHostKey.world(curveA),facing,RivetPlacement.Attachment(.5,.5,.5),projected.second.toInt())
+                be.bindCurve(curveB,projected.first,projected.second)
+                if (!player.abilities.instabuild) held.shrink(1)
             }
 
             for (pos in listOf(curve.bePositions.getFirst(), curve.bePositions.getSecond())) {
@@ -87,21 +106,6 @@ class WaterslideRivetPayload(
             }
         }
     }
-
-    private fun rivetItem() =
-        net.minecraft.world.item.ItemStack(dev.silvergold.simulatedcoasters.SimulatedCoasters.RIVET.get())
-
-    private fun consumeHeldRivet(player: ServerPlayer) {
-        for (hand in net.minecraft.world.InteractionHand.entries) {
-            val held = player.getItemInHand(hand)
-            if (held.`is`(dev.silvergold.simulatedcoasters.SimulatedCoasters.RIVET.get())) {
-                held.shrink(1)
-                return
-            }
-        }
-    }
-
-    private fun peer(curve: BezierConnection): net.minecraft.core.BlockPos = curve.bePositions.getSecond()
 
     // server-side wall projection: nearest curve point to the hit, angle from
     // the radial direction in the stable frame
@@ -141,11 +145,20 @@ class WaterslideRivetPayload(
 
     private fun rivetBlockNear(level: Level, hit: Vec3): BlockPos? {
         val center = BlockPos.containing(hit)
+        var closest: BlockPos? = null
+        var best = Double.POSITIVE_INFINITY
         for (dx in -1..1) for (dy in -1..1) for (dz in -1..1) {
             val pos = center.offset(dx, dy, dz)
-            if (level.getBlockState(pos).block is RivetBlock) return pos
+            if (!AABB(pos).inflate(.5).contains(hit) || !level.hasChunkAt(pos) ||
+                !level.getBlockState(pos).`is`(ModBlocks.WATERSLIDE_RIVET)) continue
+            val be = level.getBlockEntity(pos) as? WaterslideRivetBlockEntity ?: continue
+            val distance = hit.distanceToSqr(Vec3.atCenterOf(pos))
+            if (be.hostPos() == curveA && be.curvePeer == curveB && distance < best) {
+                closest = pos
+                best = distance
+            }
         }
-        return null
+        return closest
     }
 
     private fun findCurve(level: Level, a: BlockPos, b: BlockPos): BezierConnection? {

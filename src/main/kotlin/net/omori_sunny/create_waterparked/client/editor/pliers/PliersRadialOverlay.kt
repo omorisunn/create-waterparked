@@ -13,6 +13,7 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.network.chat.Component
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.client.editor.WaterslideEditSounds
+import net.omori_sunny.create_waterparked.client.editor.WaterparkedToolArbiter
 import net.neoforged.neoforge.client.event.ClientTickEvent
 import net.neoforged.neoforge.client.event.InputEvent
 import net.neoforged.neoforge.client.event.RenderGuiEvent
@@ -25,6 +26,9 @@ import kotlin.math.sin
 object PliersRadialOverlay {
 
     private var open = false
+    internal fun active(mc: Minecraft): Boolean = BrassPliersEditor.holdsPlier(mc) &&
+        net.minecraft.client.gui.screens.Screen.hasControlDown() && WaterparkedToolArbiter.available(mc)
+    internal fun reset() { open = false; alpha = 0f; readout = null; readoutAlpha = 0f }
     private var alpha = 0f
 
     private var readout: String? = null
@@ -50,20 +54,18 @@ object PliersRadialOverlay {
     @JvmStatic
     fun onClientTick(event: ClientTickEvent.Post) {
         val mc = Minecraft.getInstance()
-        val player = mc.player ?: return
-        open = mc.screen == null && BrassPliersEditor.holdsPlier(mc) &&
-            net.minecraft.client.gui.screens.Screen.hasControlDown()
+        open = active(mc)
     }
 
     fun onKey(event: InputEvent.Key) {
         if (event.action != GLFW.GLFW_PRESS || event.key != GLFW.GLFW_KEY_TAB) return
-        if (!open) return
+        if (!open || !active(Minecraft.getInstance())) return
         BrassPliersModes.ring = BrassPliersModes.ring.next()
         tickSound(1.0f)
     }
 
     fun onMouseScroll(event: InputEvent.MouseScrollingEvent) {
-        if (!open) return
+        if (event.isCanceled || !open || !active(Minecraft.getInstance())) return
         event.isCanceled = true
         val ring = BrassPliersModes.ring
         val n = entriesOf(ring).size

@@ -14,6 +14,7 @@ import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentBlockItem
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentPos
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentSite
+import net.omori_sunny.create_waterparked.content.attachment.logistics.AttachmentAccess
 import net.omori_sunny.create_waterparked.content.attachment.SlideHandleDistance
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentTypes
 import net.omori_sunny.create_waterparked.content.registry.ModDataComponents
@@ -28,7 +29,8 @@ class SlideAttachmentSelectPayload(
     val curveB: BlockPos,
     val site: SlideAttachmentSite,
     val t: Float,
-    val angle: Float
+    val angle: Float,
+    val hand: InteractionHand, val dimension: ResourceLocation, val seq: Long, val stamp: Long, val cancel: Boolean
 ) : CustomPacketPayload {
 
     override fun type(): CustomPacketPayload.Type<out CustomPacketPayload> = TYPE
@@ -41,27 +43,16 @@ class SlideAttachmentSelectPayload(
     private fun apply(player: ServerPlayer) {
         val level = player.level() as? ServerLevel ?: return
         val type = SlideAttachmentTypes.byTypeIdString(typeId) ?: return
-        val hand = (1..2).map { if (it == 1) InteractionHand.MAIN_HAND else InteractionHand.OFF_HAND }
-            .firstOrNull { player.getItemInHand(it).item is SlideAttachmentBlockItem } ?: return
-        val stack = player.getItemInHand(hand)
-
-        // live curve check: the stored anchor pair must still be connected
-        val anchor = level.getBlockEntity(curveA) as? WaterslideAnchorBlockEntity ?: return
-        if (!anchor.anchorPeerCurvesView.containsKey(curveB.immutable())) return
+        if (level.dimension().location() != dimension || type.site != site || t !in 0f..1f || !angle.isFinite()) return
+        if (!cancel && site == SlideAttachmentSite.ENDPOINT && t in .2f.. .8f) return
+        if (!cancel && site == SlideAttachmentSite.INTERIOR && t !in SlideHandleDistance.MIN_T..SlideHandleDistance.MAX_T) return
 
         val tFinal = when (type.site) {
             SlideAttachmentSite.ENDPOINT -> if (t < 0.5f) 0f else 1f
             SlideAttachmentSite.INTERIOR ->
                 t.coerceIn(SlideHandleDistance.MIN_T, SlideHandleDistance.MAX_T)
         }
-        stack.set(
-            ModDataComponents.SLIDE_ATTACHMENT_POS,
-            SlideAttachmentPos(curveA, curveB, type.site, tFinal, ((angle % 360f) + 360f) % 360f)
-        )
-        player.setItemInHand(hand, stack)
-        CreateWaterparked.LOGGER.debug(
-            "Slide attachment position selected: type={} t={} angle={}", typeId, tFinal, angle
-        )
+        AttachmentAccess.select(player,hand,type,SlideAttachmentPos(curveA,curveB,site,tFinal,((angle%360f)+360f)%360f),seq,t,stamp,cancel)
     }
 
     companion object {
@@ -76,18 +67,21 @@ class SlideAttachmentSelectPayload(
                     buf.writeUtf(p.typeId, 128)
                     buf.writeLong(p.curveA.asLong())
                     buf.writeLong(p.curveB.asLong())
-                    buf.writeUtf(p.site.name, 16)
+                    buf.writeBoolean(p.site == SlideAttachmentSite.ENDPOINT)
                     buf.writeFloat(p.t)
                     buf.writeFloat(p.angle)
+                    buf.writeBoolean(p.hand == InteractionHand.MAIN_HAND); buf.writeResourceLocation(p.dimension)
+                    buf.writeLong(p.seq); buf.writeLong(p.stamp); buf.writeBoolean(p.cancel)
                 },
                 { buf ->
                     SlideAttachmentSelectPayload(
                         buf.readUtf(128),
                         BlockPos.of(buf.readLong()),
                         BlockPos.of(buf.readLong()),
-                        SlideAttachmentSite.valueOf(buf.readUtf(16)),
+                        if (buf.readBoolean()) SlideAttachmentSite.ENDPOINT else SlideAttachmentSite.INTERIOR,
                         buf.readFloat(),
-                        buf.readFloat()
+                        buf.readFloat(), if (buf.readBoolean()) InteractionHand.MAIN_HAND else InteractionHand.OFF_HAND,
+                        buf.readResourceLocation(), buf.readLong(), buf.readLong(), buf.readBoolean()
                     )
                 }
             )

@@ -1,7 +1,6 @@
 package net.omori_sunny.create_waterparked.content.attachment
 
 import com.simibubi.create.AllBlocks
-import com.simibubi.create.content.kinetics.base.IRotate
 import net.createmod.catnip.lang.LangBuilder
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour
@@ -26,6 +25,13 @@ class SlideAttachmentBlockEntity(pos: BlockPos, state: BlockState) : KineticBloc
         private set
 
     private var behaviour: SlideAttachment? = null
+    var bindingRev = java.util.concurrent.ThreadLocalRandom.current().nextLong()
+        private set
+    private var settled = false
+    private var lastDoor = Float.NaN
+    private var shownDoor = Float.NaN
+
+    fun doorOpen(partial: Float, target: Float): Float = if (!lastDoor.isFinite()) target else Mth.lerp(partial, lastDoor, shownDoor)
 
     var attachmentMaterial: BlockState = AllBlocks.COPYCAT_BASE.get().defaultBlockState()
         private set
@@ -47,6 +53,10 @@ class SlideAttachmentBlockEntity(pos: BlockPos, state: BlockState) : KineticBloc
     }
 
     fun bind(entry: SlideAttachmentEntry) {
+        require(entry.typeId == type()?.id.toString() && entry.site == type()?.site)
+        if (level is ServerLevel) SlideAttachmentManager.unregister(this)
+        bindingRev++
+        invalidateCapabilities()
         this.entry = entry
         this.behaviour = null
         if (level != null && !level!!.isClientSide) {
@@ -55,11 +65,13 @@ class SlideAttachmentBlockEntity(pos: BlockPos, state: BlockState) : KineticBloc
         notifyBlockUpdated()
     }
 
-    fun setAttachmentMaterial(material: BlockState, consumed: ItemStack) {
+    fun setAttachmentMaterial(material: BlockState, consumed: ItemStack): ItemStack {
+        val previous = attachmentMaterialItem
         attachmentMaterial = material
         attachmentMaterialItem = consumed.copyWithCount(1)
         setChanged()
         notifyBlockUpdated()
+        return previous
     }
 
     fun resetAttachmentMaterial(): ItemStack {
@@ -76,8 +88,18 @@ class SlideAttachmentBlockEntity(pos: BlockPos, state: BlockState) : KineticBloc
 
     override fun tick() {
         super.tick()
-        if (level is ServerLevel) {
-            attachment()?.serverTick(level as ServerLevel, this)
+        val here = level
+        if (here is ServerLevel) {
+            if (SlideAttachmentManager.connected(here, this)) attachment()?.serverTick(here, this)
+            else {
+                attachment()?.disconnected(this)
+                if (blockState.getValue(SlideAttachmentBlock.POWERED))
+                    here.setBlockAndUpdate(blockPos, blockState.setValue(SlideAttachmentBlock.POWERED, false))
+            }
+        } else if (type() === ModSlideAttachments.MECHANICAL_DOOR) {
+            val target = entry?.data?.getFloat("DoorOpenF") ?: return
+            lastDoor = if (shownDoor.isFinite()) shownDoor else target
+            shownDoor = lastDoor + (target - lastDoor) * .5f
         }
     }
 
@@ -90,7 +112,17 @@ class SlideAttachmentBlockEntity(pos: BlockPos, state: BlockState) : KineticBloc
         }
     }
 
-    // the only teardown hook: removal is final and routes here
+    // Create IBE.onRemove calls destroy on replacement, never on a plain chunk unload.
+    override fun destroy() {
+        if (settled) return
+        settled = true
+        val here = level as? ServerLevel
+        val skin = attachmentMaterialItem
+        attachmentMaterialItem = ItemStack.EMPTY
+        if (here != null && !skin.isEmpty) net.minecraft.world.level.block.Block.popResource(here, blockPos, skin)
+        super.destroy()
+    }
+
     override fun invalidate() {
         super.invalidate()
         if (level is ServerLevel) {
@@ -103,29 +135,36 @@ class SlideAttachmentBlockEntity(pos: BlockPos, state: BlockState) : KineticBloc
     // serves both disk and client sync
     override fun write(tag: CompoundTag, registries: HolderLookup.Provider, clientPacket: Boolean) {
         super.write(tag, registries, clientPacket)
+        tag.putLong("BindingRev", bindingRev)
         entry?.let { it.write(tag) }
         if (hasCustomMaterial() || !attachmentMaterialItem.isEmpty) {
             tag.put("AttachmentMaterial", NbtUtils.writeBlockState(attachmentMaterial))
-            tag.put("AttachmentMaterialItem", attachmentMaterialItem.save(registries))
+            if (!clientPacket && !attachmentMaterialItem.isEmpty) tag.put("AttachmentMaterialItem", attachmentMaterialItem.save(registries))
         }
     }
 
     override fun read(tag: CompoundTag, registries: HolderLookup.Provider, clientPacket: Boolean) {
+        if (level is ServerLevel) SlideAttachmentManager.unregister(this)
         super.read(tag, registries, clientPacket)
+        if (tag.contains("BindingRev")) {
+            if (bindingRev != tag.getLong("BindingRev")) shownDoor = Float.NaN
+            bindingRev = tag.getLong("BindingRev")
+        }
+        behaviour = null
         val loaded = runCatching { SlideAttachmentEntry.read(tag) }
             .onFailure { CreateWaterparked.LOGGER.warn("Failed to read slide attachment at {}", blockPos, it) }
             .getOrNull()
-        entry = if (loaded != null && SlideAttachmentTypes.byTypeIdString(loaded.typeId) != null) {
-            behaviour = null
+        entry = if (loaded != null && loaded.typeId == type()?.id.toString() && loaded.site == type()?.site) {
             loaded
         } else null
+        if (level is ServerLevel && !isRemoved) SlideAttachmentManager.register(this)
         if (tag.contains("AttachmentMaterial")) {
             attachmentMaterial = NbtUtils.readBlockState(
                 registries.lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK),
                 tag.getCompound("AttachmentMaterial")
             )
-            attachmentMaterialItem = ItemStack.parse(registries, tag.getCompound("AttachmentMaterialItem"))
-                .orElse(ItemStack.EMPTY)
+            attachmentMaterialItem = if (!clientPacket && tag.contains("AttachmentMaterialItem"))
+                ItemStack.parse(registries, tag.getCompound("AttachmentMaterialItem")).orElse(ItemStack.EMPTY).copyWithCount(1) else ItemStack.EMPTY
         } else {
             attachmentMaterial = AllBlocks.COPYCAT_BASE.get().defaultBlockState()
             attachmentMaterialItem = ItemStack.EMPTY
@@ -141,15 +180,10 @@ class SlideAttachmentBlockEntity(pos: BlockPos, state: BlockState) : KineticBloc
         isPlayerSneaking: Boolean
     ): Boolean {
         if (type()?.goggleInfo == false) return false
-        LangBuilder(CreateWaterparked.ID)
-            .add(blockState.block.name)
-            .style(ChatFormatting.GOLD)
-            .forGoggles(tooltip)
+        LangBuilder(CreateWaterparked.ID).add(blockState.block.name).forGoggles(tooltip)
         attachment()?.addToGoggleTooltip(this, tooltip, isPlayerSneaking)
-        val stressAtBase = calculateStressApplied()
-        if (IRotate.StressImpact.isEnabled() && !Mth.equal(stressAtBase, 0f)) {
-            addStressImpactStats(tooltip, stressAtBase)
-        }
+            ?: LangBuilder(CreateWaterparked.ID).translate("gui.goggles.unbound").style(ChatFormatting.GRAY).forGoggles(tooltip, 1)
+        super.addToGoggleTooltip(tooltip, isPlayerSneaking)
         return true
     }
 

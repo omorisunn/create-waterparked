@@ -6,5 +6,5 @@ void flw_transformBoundingSphere(in FlwInstance i, inout vec3 center, inout floa
     vec3 mid = 0.5 * (i.prevSpine + i.currSpine);
     float chordLen = length(i.currSpine - i.prevSpine);
     center = mid;
-    radius = 0.5 * chordLen + max(i.prevRadius, i.currRadius) * 3.0 + 0.5;
+    radius = 0.84 * chordLen + 3.0 * (max(i.prevRadius, i.currRadius) + i.wallThickness) + 0.5;
 }

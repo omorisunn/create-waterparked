@@ -2,6 +2,7 @@ package net.omori_sunny.create_waterparked.content.attachment.detector
 
 import com.simibubi.create.content.redstone.displayLink.DisplayLinkBlock
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
 import net.omori_sunny.create_waterparked.content.attachment.IHaveSlideAttachmentEditor
@@ -20,6 +21,9 @@ class DetectorAttachment(
 ) : SlideAttachment(type, entry), IHaveSlideAttachmentEditor {
 
     override fun slideEditorKey(): String? = DetectorDistanceEditor.EDITOR_KEY
+
+    override fun addToGoggleTooltip(sab: SlideAttachmentBlockEntity, tooltip: MutableList<Component>, isPlayerSneaking: Boolean) =
+        counterGoggles(sab, tooltip, "display_source.detector_riders", riders(data))
 
     companion object {
         const val TAG_DIST_L = "DetectorDistL"
@@ -41,7 +45,20 @@ class DetectorAttachment(
 
     private var lastNotified = riders(data)
 
-    // one count per pass, the grace window decides when a pass has ended
+    private var poweredUntil = Long.MIN_VALUE
+    fun leave(entity: Entity) { seen.remove(entity.uuid) }
+
+    fun cross(level: ServerLevel, sab: SlideAttachmentBlockEntity, rider: Entity, a: Double, b: Double) {
+        val lo = -distL(data).toDouble(); val hi = distR(data).toDouble()
+        val wasInside = seen.containsKey(rider.uuid)
+        if (b in lo..hi) seen[rider.uuid] = level.gameTime else leave(rider)
+        if (maxOf(a, b) < lo || minOf(a, b) > hi) return
+        poweredUntil = level.gameTime + PRESENCE_GRACE
+        if (wasInside || riders(data) == Int.MAX_VALUE) return
+        data.putInt(TAG_COUNT, riders(data).coerceAtLeast(0) + 1)
+        sync(sab)
+    }
+
     override fun onTrigger(
         level: ServerLevel,
         sab: SlideAttachmentBlockEntity,
@@ -49,19 +66,16 @@ class DetectorAttachment(
         arc: Double
     ) {
         if (candidate == null) return
-        if (arc < -distL(data).toDouble() || arc > distR(data).toDouble()) return
-        if (seen.put(candidate.uuid, level.gameTime) != null) return
-        data.putInt(TAG_COUNT, riders(data) + 1)
-        sync(sab)
+        cross(level, sab, candidate, arc, arc)
     }
 
     override fun serverTick(level: ServerLevel, sab: SlideAttachmentBlockEntity) {
-        val cutoff = level.gameTime - PRESENCE_GRACE
+        val cutoff = level.gameTime - 1
         val entries = seen.entries.iterator()
         while (entries.hasNext()) {
             if (entries.next().value < cutoff) entries.remove()
         }
-        val powered = seen.isNotEmpty()
+        val powered = seen.isNotEmpty() || level.gameTime < poweredUntil
         if (sab.blockState.getValue(SlideAttachmentBlock.POWERED) != powered) {
             level.setBlockAndUpdate(
                 sab.blockPos,

@@ -6,7 +6,6 @@ import dev.silvergold.simulatedcoasters.track.CoasterTrackPlacement
 import dev.silvergold.simulatedcoasters.track.anchor.CoasterAnchorpointBlockEntity
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.minecraft.core.BlockPos
-import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
 import java.lang.reflect.Method
@@ -18,7 +17,7 @@ object WaterslideNeighborSmoothing {
 
     data class Batch(
         val primary: BezierConnection,
-        val neighbors: List<*>
+        val neighbors: List<BezierConnection>
     )
 
     private val finalizeMethod: Method by lazy {
@@ -29,14 +28,6 @@ object WaterslideNeighborSmoothing {
             BlockPos::class.java,
             BezierConnection::class.java,
             CoasterAnchorBezierOptimizer.AnchorAnchorBuildResult::class.java
-        ).also { it.isAccessible = true }
-    }
-
-    private val putNeighborsMethod: Method by lazy {
-        CoasterTrackPlacement::class.java.getDeclaredMethod(
-            "putPlacementNeighborCurves",
-            ServerLevel::class.java,
-            List::class.java
         ).also { it.isAccessible = true }
     }
 
@@ -55,12 +46,12 @@ object WaterslideNeighborSmoothing {
             if (batch != null) {
                 val primaryMethod = batch.javaClass.getMethod("primary").also { it.isAccessible = true }
                 val neighborsMethod = batch.javaClass.getMethod("neighbors").also { it.isAccessible = true }
-                finalPrimary = primaryMethod.invoke(batch) as? BezierConnection ?: primary
-                neighbors = (neighborsMethod.invoke(batch) as? List<*>) ?: emptyList<Any>()
+                finalPrimary = primaryMethod.invoke(batch) as? BezierConnection ?: return null
+                neighbors = neighborsMethod.invoke(batch) as? List<*> ?: return null
             }
 // force exact opposite handles at every shared anchor
-            val forcedNeighbors = neighbors.mapNotNull { n ->
-                var curve = n as? BezierConnection ?: return@mapNotNull null
+            val forcedNeighbors = neighbors.map { n ->
+                var curve = n as? BezierConnection ?: return null
                 for (w in result.neighborJoinWrites) {
                     val shared = w.sharedAnchor()
                     if (curve.bePositions.getFirst() != shared &&
@@ -119,15 +110,6 @@ object WaterslideNeighborSmoothing {
         bc.bePositions.getFirst() == anchor -> bc.axes.getFirst()
         bc.bePositions.getSecond() == anchor -> bc.axes.getSecond()
         else -> null
-    }
-
-// commit the smoothed neighbor curves
-    fun commitNeighbors(level: ServerLevel, neighbors: List<*>) {
-        try {
-            putNeighborsMethod.invoke(null, level, neighbors)
-        } catch (e: ReflectiveOperationException) {
-            logError("Waterslide neighbor smoothing commit failed", e)
-        }
     }
 
     private fun logError(message: String, e: ReflectiveOperationException) {

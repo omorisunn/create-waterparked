@@ -1,9 +1,11 @@
 package net.omori_sunny.create_waterparked.client.editor
 
+import dev.silvergold.simulatedcoasters.client.track.BezierHandleEditMode
+import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
 import net.neoforged.api.distmarker.Dist
 import net.neoforged.api.distmarker.OnlyIn
-import net.omori_sunny.create_waterparked.CreateWaterparked
+import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity
 import net.omori_sunny.create_waterparked.client.editor.controlpoint.SlideControlPointEditor
 
 @OnlyIn(Dist.CLIENT)
@@ -23,13 +25,17 @@ object SlideEditState {
     fun editingAttachmentPos(): BlockPos? = attachmentPos
 
     // caller has already validated the attachment
-    fun enterAttachment(pos: BlockPos) {
-        if (mode == Mode.ATTACHMENT && attachmentPos == pos) return
-        if (SlideControlPointEditor.anyDragging()) return
+    fun enterAttachment(pos: BlockPos): Boolean {
+        if (mode == Mode.ATTACHMENT && attachmentPos == pos) return false
+        if (SlideControlPointEditor.anyDragging()) return false
+        BezierHandleEditMode.getActiveAnchor()?.let {
+            if (Minecraft.getInstance().level?.getBlockEntity(it) !is WaterslideAnchorBlockEntity) return false
+            BezierHandleEditMode.clear()
+        }
         mode = Mode.ATTACHMENT
         attachmentPos = pos
-        dev.silvergold.simulatedcoasters.client.track.BezierHandleEditMode.clear()
         SlideControlPointEditor.suppressNextGrab()
+        return true
     }
 
     fun exitAttachment() {

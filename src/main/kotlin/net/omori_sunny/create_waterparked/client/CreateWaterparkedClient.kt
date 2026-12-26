@@ -2,6 +2,7 @@ package net.omori_sunny.create_waterparked.client
 
 import dev.engine_room.flywheel.lib.visualization.SimpleBlockEntityVisualizer
 import net.omori_sunny.create_waterparked.CreateWaterparked
+import net.omori_sunny.create_waterparked.client.compat.IrisColorwheelCompat
 import net.omori_sunny.create_waterparked.client.compat.itrp.IterationRPPatcher
 import net.omori_sunny.create_waterparked.client.flywheel.RollerConveyorVisual
 import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeVisual
@@ -12,26 +13,46 @@ import net.omori_sunny.create_waterparked.client.editor.WaterslideEditorRenderTy
 import net.omori_sunny.create_waterparked.client.editor.WaterslideSectorEdit
 import net.omori_sunny.create_waterparked.client.editor.WaterslideSupportEdit
 import net.omori_sunny.create_waterparked.client.editor.WaterslideGhostPlacement
-import net.omori_sunny.create_waterparked.client.editor.WaterslideRivetEdit
+import net.omori_sunny.create_waterparked.client.editor.WaterparkedToolArbiter
+import net.omori_sunny.create_waterparked.client.editor.SlideEditState
+import net.omori_sunny.create_waterparked.client.editor.controlpoint.SlideAttachmentEditorRegistry
 import net.omori_sunny.create_waterparked.client.editor.WaterslidePlacementPreview
 import net.omori_sunny.create_waterparked.client.editor.WaterslideClipboardPaste
 import net.omori_sunny.create_waterparked.client.editor.SlideAttachmentEdit
 import net.omori_sunny.create_waterparked.client.editor.SlideAttachmentPlacement
 import net.omori_sunny.create_waterparked.client.editor.SlideAttachmentPlacementLine
 import net.omori_sunny.create_waterparked.client.attachment.GrabBarHoldClient
-import net.omori_sunny.create_waterparked.client.editor.SlideClipboardCopy
-import net.omori_sunny.create_waterparked.client.editor.SlideSketchApply
+import net.omori_sunny.create_waterparked.client.attachment.SlideAttachmentClientIndex
+import net.omori_sunny.create_waterparked.client.attachment.SlideAttachmentRenderer
+import net.omori_sunny.create_waterparked.client.cargo.SlideCargoClient
+import net.omori_sunny.create_waterparked.client.fluids.ClientFluidVisualResolver
+import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeMesh
 import net.omori_sunny.create_waterparked.client.editor.WaterslideHotbarSync
 import net.omori_sunny.create_waterparked.client.particle.WaterslideSplashParticle
-import net.omori_sunny.create_waterparked.client.particle.WaterslideSplashSpawner
+import net.omori_sunny.create_waterparked.client.particle.slide.SlideFxController
+import net.omori_sunny.create_waterparked.client.particle.slide.SlideFxInputs
+import net.omori_sunny.create_waterparked.content.attachment.logistics.PortEditor
+import net.omori_sunny.create_waterparked.content.attachment.logistics.PortProvider
+import net.omori_sunny.create_waterparked.game.flow.api.FlowSpaceKey
+import net.omori_sunny.create_waterparked.game.flow.api.SlideEdgeKey
+import net.omori_sunny.create_waterparked.game.flow.api.SlideFluidSpec
+import net.omori_sunny.create_waterparked.ponder.WaterslidePonderRestore
+import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener
+import net.minecraft.world.phys.Vec3
+import net.neoforged.fml.event.config.ModConfigEvent
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent
+import net.neoforged.neoforge.client.event.RenderFrameEvent
+import net.neoforged.neoforge.client.event.ScreenEvent
 import net.omori_sunny.create_waterparked.client.placement.RollerConveyorPlacementHelper
 import net.omori_sunny.create_waterparked.client.render.WaterslideCurveRenderer
 import net.omori_sunny.create_waterparked.client.render.WaterslideGhostRenderer
 import net.omori_sunny.create_waterparked.client.water.WaterFlowSimulation
 import net.omori_sunny.create_waterparked.config.ModClientConfig
+import net.omori_sunny.create_waterparked.config.ModConfig
 import net.omori_sunny.create_waterparked.content.registry.ModBlockEntities
 import net.omori_sunny.create_waterparked.content.registry.ModEntityTypes
-import net.omori_sunny.create_waterparked.content.registry.ModParticles
 import net.omori_sunny.create_waterparked.content.sit.SlideSitEntity
 import net.omori_sunny.create_waterparked.network.WaterslideDebugRequestPayload
 import net.omori_sunny.create_waterparked.ponder.WaterslidePonderPlugin
@@ -48,7 +69,13 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent
 import net.neoforged.neoforge.client.event.ClientTickEvent
 import net.neoforged.neoforge.client.event.EntityRenderersEvent
 import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent
-import net.neoforged.neoforge.client.gui.ConfigurationScreen
+import net.omori_sunny.create_waterparked.client.park.ParkClient
+import net.omori_sunny.create_waterparked.client.micro.MicroClientBridge
+import net.omori_sunny.create_waterparked.client.micro.MicroWaterparkRenderer
+import net.omori_sunny.create_waterparked.client.parkwork.ParkworkClient
+import net.omori_sunny.create_waterparked.client.parkwork.WaterRibbons
+import net.omori_sunny.create_waterparked.content.registry.ModItems
+import net.createmod.catnip.config.ui.BaseConfigScreen
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory
 import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.event.level.LevelEvent
@@ -58,7 +85,25 @@ import thedarkcolour.kotlinforforge.neoforge.forge.MOD_BUS
 @OnlyIn(Dist.CLIENT)
 object CreateWaterparkedClient {
 
+    private var realLevel: ClientLevel? = null
+    private var slideFxHandle: AutoCloseable? = null
+    private val slideFxInputs = object : SlideFxInputs {
+        override fun epoch() = WaterFlowSimulation.currentEpoch()
+        override fun edges(visit: (SlideEdgeKey) -> Unit) = WaterFlowSimulation.forEachVisibleEdge(visit)
+        override fun position(space: FlowSpaceKey, point: Vec3) = WaterFlowSimulation.toWorldPosition(space, point)
+        override fun direction(space: FlowSpaceKey, vector: Vec3) = WaterFlowSimulation.toWorldDirection(space, vector)
+        override fun carrierVelocity(space: FlowSpaceKey, point: Vec3) = WaterFlowSimulation.carrierVelocity(space, point)
+        override fun visual(spec: SlideFluidSpec) = ClientFluidVisualResolver.resolve(spec)
+        override fun cargo(visit: (Long, SlideEdgeKey, Double) -> Unit) = SlideCargoClient.forEachVisible(visit)
+    }
+
     fun registerClientEvents() {
+        MicroClientBridge.initModBus(MOD_BUS)
+        net.omori_sunny.create_waterparked.client.pump.CreativePumpRenderer.register(MOD_BUS)
+        net.omori_sunny.create_waterparked.client.parkwork.ParkworkClient.register(MOD_BUS, NeoForge.EVENT_BUS)
+        MOD_BUS.addListener(net.omori_sunny.create_waterparked.client.parkwork.ParkworkClient::onRegisterAdditionalModels)
+        MOD_BUS.addListener(net.omori_sunny.create_waterparked.client.parkwork.ParkworkClient::onModifyBakingResult)
+        MicroClientBridge.initGameBus(NeoForge.EVENT_BUS)
         Thread { IterationRPPatcher.runIfNeeded() }.apply {
             isDaemon = true
             name = "Waterparked-IterationRPPatcher"
@@ -66,41 +111,38 @@ object CreateWaterparkedClient {
         }
         MOD_BUS.addListener(::onClientSetup)
         MOD_BUS.addListener(::onRegisterRenderers)
+        MOD_BUS.addListener(ParkClient::layers)
+        NeoForge.EVENT_BUS.addListener(ParkClient::fog)
         MOD_BUS.addListener(::onRegisterMenuScreens)
         MOD_BUS.addListener(::onRegisterParticleProviders)
+        MOD_BUS.addListener(PortProvider::registerModels)
+        MOD_BUS.addListener<RegisterClientReloadListenersEvent> {
+            it.registerReloadListener(ResourceManagerReloadListener { refreshResources() })
+        }
+        MOD_BUS.addListener<ModConfigEvent.Loading> {
+            if (it.config.spec === ModClientConfig.SPEC) {
+                net.omori_sunny.create_waterparked.content.registry.CoasterCreativeTabIntegration.invalidateVisibility()
+            }
+        }
+        MOD_BUS.addListener<ModConfigEvent.Reloading> {
+            if (it.config.spec === ModClientConfig.SPEC) {
+                net.omori_sunny.create_waterparked.content.registry.CoasterCreativeTabIntegration.invalidateVisibility()
+                Minecraft.getInstance().execute(::refreshResources)
+            }
+        }
         MOD_BUS.addListener(::onItemColors)
         MOD_BUS.addListener(::onRegisterClientExtensions)
         MOD_BUS.addListener(::onRegisterTooltipComponentFactory)
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, true, WaterslideGhostPlacement::onUseItemKey)
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, WaterslideGhostPlacement::onRightClickBlock)
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, WaterslideGhostPlacement::onRightClickItem)
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, true, WaterslideRivetEdit::onUseItemKey)
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, WaterslideRivetEdit::onRightClickBlock)
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, WaterslideGhostPlacement::onLeftClickBlock)
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, WaterslideGhostPlacement::onAttackKey)
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, WaterslideSupportEdit::onRightClickBlock)
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, WaterslideSupportEdit::onRightClickItem)
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, WaterslideSupportEdit::onUseItemKey)
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, WaterslideSectorEdit::onRightClickBlock)
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, WaterslideSectorEdit::onUseItemKey)
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, WaterslideClipboardPaste::onUseItemKey)
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, SlideClipboardCopy::onUseItemKey)
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, SlideSketchApply::onUseItemKey)
-        NeoForge.EVENT_BUS.addListener(
-            EventPriority.HIGHEST,
-            net.omori_sunny.create_waterparked.client.editor.pliers.BrassPliersEditor::onUseItemKey
-        )
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, WaterparkedToolArbiter::onInput)
+        NeoForge.EVENT_BUS.addListener(WaterparkedToolArbiter::onMouse)
+        NeoForge.EVENT_BUS.addListener(WaterparkedToolArbiter::onKey)
+        NeoForge.EVENT_BUS.addListener<ClientTickEvent.Pre> { WaterparkedToolArbiter.tick() }
         NeoForge.EVENT_BUS.addListener(net.omori_sunny.create_waterparked.client.editor.pliers.PliersRadialOverlay::onClientTick)
         NeoForge.EVENT_BUS.addListener(net.omori_sunny.create_waterparked.client.editor.pliers.PliersRadialOverlay::onGuiRender)
         NeoForge.EVENT_BUS.addListener(net.omori_sunny.create_waterparked.client.editor.pliers.PliersRadialOverlay::onMouseScroll)
         NeoForge.EVENT_BUS.addListener(net.omori_sunny.create_waterparked.client.editor.pliers.PliersRadialOverlay::onKey)
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, SlideAttachmentPlacement::onUseItemKey)
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, SlideAttachmentPlacement::onRightClickBlock)
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, SlideAttachmentPlacement::onRightClickItem)
         NeoForge.EVENT_BUS.addListener(SlideAttachmentPlacement::onClientTick)
         NeoForge.EVENT_BUS.addListener(SlideAttachmentPlacementLine::onClientTick)
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, true, SlideAttachmentEdit::onUseItemKey)
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, SlideAttachmentEdit::onRightClickBlock)
         NeoForge.EVENT_BUS.addListener(SlideAttachmentEdit::onClientTick)
         NeoForge.EVENT_BUS.addListener(WaterslidePlacementPreview::onClientTick)
         NeoForge.EVENT_BUS.addListener(WaterslideHotbarSync::onClientTick)
@@ -114,6 +156,17 @@ object CreateWaterparkedClient {
         NeoForge.EVENT_BUS.addListener(SlideCameraHandler::onComputeCameraAngles)
         NeoForge.EVENT_BUS.addListener(SlideCameraHandler::onComputeFov)
         NeoForge.EVENT_BUS.addListener(::onRenderLevelStage)
+        NeoForge.EVENT_BUS.addListener<RenderFrameEvent.Pre> { SlideFxController.frame() }
+        NeoForge.EVENT_BUS.addListener<ClientPlayerNetworkEvent.LoggingIn> { bindWorld(Minecraft.getInstance()) }
+        NeoForge.EVENT_BUS.addListener<ClientPlayerNetworkEvent.Clone> {
+            WaterparkedToolArbiter.clear()
+            val mc = Minecraft.getInstance()
+            if (it.newPlayer.level() === mc.level) bindWorld(mc)
+        }
+        NeoForge.EVENT_BUS.addListener<ClientPlayerNetworkEvent.LoggingOut> { releaseWorld() }
+        NeoForge.EVENT_BUS.addListener<ScreenEvent.Closing> {
+            if (it.screen is net.createmod.ponder.foundation.ui.PonderUI) releaseScenes()
+        }
         NeoForge.EVENT_BUS.addListener(::onRenderGuiLayerPost)
         NeoForge.EVENT_BUS.addListener(GrabBarHoldClient::onClientTickPost)
         NeoForge.EVENT_BUS.addListener(::onClientLevelUnload)
@@ -122,7 +175,7 @@ object CreateWaterparkedClient {
         @Suppress("DEPRECATION")
         ModLoadingContext.get().getActiveContainer().registerExtensionPoint(
             IConfigScreenFactory::class.java,
-            IConfigScreenFactory { container, screen -> ConfigurationScreen(container, screen) }
+            IConfigScreenFactory { _, screen -> BaseConfigScreen(screen, CreateWaterparked.ID) }
         )
     }
 
@@ -138,6 +191,13 @@ object CreateWaterparkedClient {
             }
         )
         net.omori_sunny.create_waterparked.client.item.WaterslideItemTooltips.register()
+        event.enqueueWork {
+            ParkClient.registerProperties()
+            BaseConfigScreen.setDefaultActionFor(CreateWaterparked.ID) { base ->
+                base.withSpecs(ModClientConfig.SPEC, ModConfig.SPEC, ModConfig.SERVER_SPEC)
+            }
+        }
+        SlideAttachmentEditorRegistry.registerFactory(PortEditor.EDITOR_KEY, ::PortEditor)
         RollerConveyorPlacementHelper.register()
         if (net.neoforged.fml.ModList.get().isLoaded("ponder") ||
             Thread.currentThread().contextClassLoader.getResource("net/createmod/ponder/foundation/PonderIndex.class") != null
@@ -185,6 +245,7 @@ object CreateWaterparkedClient {
                 .factory { ctx, be, pt ->
                     com.simibubi.create.content.kinetics.base.ShaftVisual(ctx, be, pt)
                 }
+                .neverSkipVanillaRender()
                 .apply()
         }
         SimpleBlockEntityVisualizer.builder(ModBlockEntities.ROLLER_HINGE_SHAFT_BE)
@@ -204,7 +265,8 @@ object CreateWaterparkedClient {
         }
     }
 
-    private fun onRegisterMenuScreens(event: net.neoforged.neoforge.client.event.RegisterMenuScreensEvent) {        event.register(
+    private fun onRegisterMenuScreens(event: net.neoforged.neoforge.client.event.RegisterMenuScreensEvent) {
+        event.register(
             net.omori_sunny.create_waterparked.content.registry.ModMenus.SLIDE_DRAFTING_TABLE
         ) { menu, inv, title ->
             net.omori_sunny.create_waterparked.client.gui.SlideDraftingTableScreen(menu, inv, title)
@@ -235,49 +297,83 @@ object CreateWaterparkedClient {
         event.registerEntityRenderer(ModEntityTypes.INFLATABLE_BOAT_1X2) { ctx ->
             net.omori_sunny.create_waterparked.client.renderer.InflatableBoat1x2Renderer(ctx)
         }
+        event.registerEntityRenderer(ModEntityTypes.INFLATABLE_BOAT_2X2) { ctx ->
+            net.omori_sunny.create_waterparked.client.renderer.InflatableBoat2x2Renderer(ctx)
+        }
+        ParkClient.renderers(event)
     }
 
     private fun onRegisterParticleProviders(event: RegisterParticleProvidersEvent) {
-        event.registerSpriteSet(ModParticles.WATER_SLIDE_SPLASH) { sprites ->
-            WaterslideSplashParticle.Provider(sprites)
-        }
+        WaterslideSplashParticle.registerProviders(event)
     }
 
     private fun onItemColors(event: net.neoforged.neoforge.client.event.RegisterColorHandlersEvent.Item) {
-        val item = net.omori_sunny.create_waterparked.content.registry.ModItems.INFLATABLE_BOAT_1X2
-        event.register(
-            { stack, tintIndex ->
-                if (tintIndex == 0) stack.get(net.minecraft.core.component.DataComponents.DYED_COLOR)?.rgb() ?: 0xFFFFFF
-                else -1
-            },
-            item
-        )
+        event.register({ stack, index ->
+            val dye = stack.get(net.minecraft.core.component.DataComponents.DYED_COLOR)?.rgb()
+            val rgb = dye ?: when (stack.item) {
+                ModItems.STRIPED_SWIM_RING -> net.minecraft.world.item.DyeColor.ORANGE.textureDiffuseColor
+                ModItems.BEACH_BALL -> net.minecraft.world.item.DyeColor.RED.textureDiffuseColor
+                else -> -1
+            }
+            if (index == 0) rgb or 0xFF000000.toInt() else -1
+        }, ModItems.INFLATABLE_BOAT_1X2, ModItems.INFLATABLE_BOAT_2X2, ModItems.STRIPED_SWIM_RING, ModItems.BEACH_BALL)
     }
 
     private fun onRegisterClientExtensions(event: net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent) {
-        val item: net.minecraft.world.item.Item =
-            net.omori_sunny.create_waterparked.content.registry.ModItems.INFLATABLE_BOAT_1X2
-        event.registerItem(
-            com.simibubi.create.foundation.item.render.SimpleCustomRenderer.create(
-                item,
-                net.omori_sunny.create_waterparked.client.renderer.InflatableBoatItemRenderer()
-            ),
-            item
-        )
+        // both sizes render through the same BEWLR; the model is shifted so the
+        // FIXED-context counter-translate inside it is identical for both
+        for (item in listOf<net.minecraft.world.item.Item>(
+            net.omori_sunny.create_waterparked.content.registry.ModItems.INFLATABLE_BOAT_1X2,
+            net.omori_sunny.create_waterparked.content.registry.ModItems.INFLATABLE_BOAT_2X2
+        )) {
+            event.registerItem(
+                com.simibubi.create.foundation.item.render.SimpleCustomRenderer.create(
+                    item,
+                    net.omori_sunny.create_waterparked.client.renderer.InflatableBoatItemRenderer()
+                ),
+                item
+            )
+        }
     }
+
+    private var streamsPending = false
 
     private fun onRenderLevelStage(event: RenderLevelStageEvent) {
         val buffers = Minecraft.getInstance().renderBuffers().bufferSource()
         when (event.stage) {
             RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES ->
                 {
+                    SlideFxController.captureFrustum(event)
+                    WaterslideCurveRenderer.renderWorldWater(event.poseStack, buffers, jetsOnly = false)
+                    // Colour-only jets must blend over the pool, not under it. Keep shader packs
+                    // and Fabulous on their original targets; neither uses the ordinary main pass.
+                    streamsPending = !Minecraft.useShaderTransparency() && !IrisColorwheelCompat.shadersInUse()
+                    if (!streamsPending) {
+                        WaterslideCurveRenderer.renderWorldWater(event.poseStack, buffers, jetsOnly = true)
+                        ParkworkClient.clearDeferredWater()
+                        MicroWaterparkRenderer.clearDeferredWater()
+                    }
                     WaterslideCurveRenderer.renderAllInEvent(event.poseStack, buffers)
                     WaterslideGhostRenderer.renderAllInEvent(event.poseStack, buffers)
-                    net.omori_sunny.create_waterparked.client.attachment.SlideAttachmentRenderer
-                        .renderAll(event.poseStack, buffers, event.camera.position, event.partialTick.getGameTimeDeltaPartialTick(false))
+                    val partial = event.partialTick.getGameTimeDeltaPartialTick(false)
+                    SlideAttachmentRenderer.renderAll(event.poseStack, buffers, event.camera.position, partial)
+                    SlideCargoClient.render(event.poseStack, buffers, event.camera.position, partial)
                 }
+            RenderLevelStageEvent.Stage.AFTER_TRIPWIRE_BLOCKS,
+            RenderLevelStageEvent.Stage.AFTER_PARTICLES -> if (streamsPending) {
+                // Some renderers omit the tripwire stage. Consume the request at most once.
+                streamsPending = false
+                WaterslideCurveRenderer.renderWorldWater(event.poseStack, buffers, jetsOnly = true)
+                val partial = event.partialTick.getGameTimeDeltaPartialTick(false)
+                ParkworkClient.renderDeferredWater(event.poseStack, buffers, event.camera.position, partial)
+                MicroWaterparkRenderer.renderDeferredWater(event.poseStack, buffers, event.camera.position, partial)
+                buffers.endBatch(WaterRibbons.TRANSLUCENT_COLOR_ONLY)
+            }
             RenderLevelStageEvent.Stage.AFTER_LEVEL ->
                 {
+                    streamsPending = false
+                    ParkworkClient.clearDeferredWater()
+                    MicroWaterparkRenderer.clearDeferredWater()
                     val mc = Minecraft.getInstance()
                     val camera = mc.gameRenderer.mainCamera
                     WaterslideCurveRenderer.endBatches(buffers)
@@ -321,12 +417,15 @@ object CreateWaterparkedClient {
 
     private fun onClientTick(event: ClientTickEvent.Post) {
         val mc = Minecraft.getInstance()
-        net.omori_sunny.create_waterparked.content.roller.RollerConveyorBlockEntity.tickClientDecks()
+        bindWorld(mc)
+        if (mc.level == null) return
+        WaterFlowSimulation.tick()
         WaterslideTubeVisual.tickVisibility()
+        SlideAttachmentRenderer.tickCrossBlades()
+        SlideFxController.tick(mc)
+        net.omori_sunny.create_waterparked.content.roller.RollerConveyorBlockEntity.tickClientDecks()
         WaterslideSupportEdit.onClientTick()
         net.omori_sunny.create_waterparked.client.editor.SubLevelEditFocus.tick(mc)
-        WaterSlideSoundManager.tick()
-        WaterslideSplashSpawner.tickStanding(mc)
         net.omori_sunny.create_waterparked.client.editor.controlpoint.SlideControlPointEditor
             .tickAll(mc)
         GrabBarHoldClient.onClientTick()
@@ -339,26 +438,59 @@ object CreateWaterparkedClient {
     }
 
     private fun onLeftClickBlock(event: net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.LeftClickBlock) {
+        if (event.isCanceled || !event.level.isClientSide || event.entity !== Minecraft.getInstance().player) return
         if (!net.omori_sunny.create_waterparked.content.roller.RollerConveyorBlock.isProtected(event.level, event.pos)) return
         event.useBlock = net.neoforged.neoforge.common.util.TriState.FALSE
         event.useItem = net.neoforged.neoforge.common.util.TriState.FALSE
         event.isCanceled = true
     }
 
+    private fun releaseScenes() {
+        WaterslidePonderRestore.releaseAll()
+        WaterFlowSimulation.endScenes()
+    }
+
+    private fun refreshResources() {
+        WaterslideTubeMesh.clearModels()
+        WaterslideTubeVisual.refreshAll()
+        // ClientFluidVisualResolver resolves against the current atlas; it owns no cache.
+        SlideAttachmentRenderer.clear()
+        releaseScenes()
+        WaterparkedToolArbiter.clear()
+    }
+
+    private fun bindWorld(mc: Minecraft) {
+        if (realLevel === mc.level) return
+        if (realLevel != null) releaseWorld()
+        realLevel = mc.level ?: return
+        slideFxHandle = SlideFxController.install(slideFxInputs)
+    }
+
     private fun onClientLevelUnload(event: LevelEvent.Unload) {
-        if (event.level.isClientSide) {
-            net.omori_sunny.create_waterparked.content.roller.RollerConveyorBlockEntity.forgetClientDecks()
-            WaterslideCurveRenderer.clearClientAnchors()
-            WaterslideSupportEdit.clear()
-            WaterslideGhostPlacement.clear()
-            WaterslideGhostRenderer.clear()
-            SlideSableOrientation.clearAll()
-            GrabBarHoldClient.clear()
-            SlideClientSession.resetActive()
-            net.omori_sunny.create_waterparked.client.attachment.SlideAttachmentRenderer.clear()
-            EntitySlideClientSessions.clear()
-            WaterFlowSimulation.clear()
-            WaterSlideSoundManager.stopAll()
-        }
+        if (event.level === realLevel) releaseWorld()
+    }
+
+    private fun releaseWorld() {
+        realLevel = null
+        lastDebugState = null
+        slideFxHandle?.close()
+        slideFxHandle = null
+        net.omori_sunny.create_waterparked.content.roller.RollerConveyorBlockEntity.forgetClientDecks()
+        WaterslideCurveRenderer.clearClientAnchors()
+        WaterparkedToolArbiter.clear()
+        WaterslideGhostRenderer.clear()
+        SlideAttachmentEditorRegistry.clear()
+        SlideEditState.clear()
+        SlideSableOrientation.clearAll()
+        GrabBarHoldClient.clear()
+        SlideClientSession.resetActive()
+        SlideAttachmentClientIndex.clear()
+        SlideAttachmentRenderer.clear()
+        SlideCargoClient.clear()
+        EntitySlideClientSessions.clear()
+        WaterFlowSimulation.clear()
+        ParkworkClient.clearDeferredWater()
+        MicroWaterparkRenderer.clearDeferredWater()
+        releaseScenes()
     }
 }

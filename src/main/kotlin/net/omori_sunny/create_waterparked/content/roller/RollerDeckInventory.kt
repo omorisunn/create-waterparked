@@ -24,6 +24,7 @@ import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.client.RollerPayloadTrace
 import net.omori_sunny.create_waterparked.config.ModConfig
 import net.omori_sunny.create_waterparked.content.raft.InflatableBoat1x2Item
+import net.omori_sunny.create_waterparked.game.physics.BeltSlideFeeder
 import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.max
@@ -590,6 +591,18 @@ class RollerDeckInventory(var deck: RollerConveyorBlockEntity) {
         val nextOffset = currentPos + advance
         if (!world.isClientSide && handleProcessing(transported, nextOffset, false)) return true
         if (transported.locked) return false
+        // The terminal step can cross an extended lip *before* reaching the end.
+        // Keep the unsent stack on this side of the crossing for the next attempt.
+        if (world is ServerLevel && lane == UPPER_LANE && ending == Ending.EJECT &&
+            transported.stack.item is InflatableBoat1x2Item && movement != 0f) {
+            val id = idOf(transported)
+            if (raftRetry?.holds(id, forward, world.gameTime) == true) return false
+            if (BeltSlideFeeder.feedRaft(world, deck, transported, movement)) {
+                // No locked flag or detached copy: players and handlers can still take the load.
+                if (!transported.stack.isEmpty) raftRetry = RaftRetry(id, forward, world.gameTime + 5)
+                return transported.stack.isEmpty
+            }
+        }
         val pressed = limited != movement && ending != Ending.UNRESOLVED
         if (slideAccel != 0f) accumulateSlide(transported, carried, slideAccel, pressed)
         transported.beltPosition = nextOffset

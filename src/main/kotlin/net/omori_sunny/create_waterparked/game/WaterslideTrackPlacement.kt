@@ -1,19 +1,28 @@
 package net.omori_sunny.create_waterparked.game
 
 import com.simibubi.create.AllDataComponents
-import com.simibubi.create.AllSoundEvents
+import com.simibubi.create.AllItems
 import com.simibubi.create.content.trains.track.BezierConnection
+import dev.ryanhcode.sable.Sable
+import dev.ryanhcode.sable.sublevel.ServerSubLevel
 import dev.silvergold.simulatedcoasters.track.CoasterAnchorBezierOptimizer
+import dev.silvergold.simulatedcoasters.track.CoasterBezierHandleEdit
+import dev.silvergold.simulatedcoasters.track.CoasterTrackGauge
 import dev.silvergold.simulatedcoasters.track.graph.CoasterTrackPropagator
 import dev.silvergold.simulatedcoasters.track.anchor.CoasterAnchorpointBlockEntity
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.content.registry.ModDataComponents
-import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlock
+import net.omori_sunny.create_waterparked.content.registry.ModItems
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideTrackItem
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideTrackMaterials
-import net.omori_sunny.create_waterparked.network.WaterslideHotbarSelectionSyncPayload
+import net.omori_sunny.create_waterparked.game.SlideEditFailure.*
+import net.omori_sunny.create_waterparked.game.flow.solver.SlideAnchorClearance
+import net.omori_sunny.create_waterparked.game.physics.SlideSpace
+import net.omori_sunny.create_waterparked.game.physics.SubSlideSpaceAccess
 import net.minecraft.core.BlockPos
+import net.minecraft.network.chat.Component
+import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.sounds.SoundEvents
@@ -23,6 +32,20 @@ import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
+
+enum class SlideEditFailure(val key: String) {
+    MISSING("create_waterparked.anchor.edit.missing"),
+    DENIED("create_waterparked.anchor.edit.denied"),
+    STALE("create_waterparked.anchor.edit.stale"),
+    INVALID("create_waterparked.anchor.edit.invalid"),
+    SPACE("create_waterparked.anchor.edit.space"),
+    REACH("create_waterparked.anchor.edit.reach");
+
+    fun reject(player: Player): Boolean {
+        player.displayClientMessage(Component.translatable(key), true)
+        return false
+    }
+}
 
 // Slide connection state machine.
 object WaterslideTrackPlacement {
@@ -59,63 +82,53 @@ object WaterslideTrackPlacement {
         player: Player?,
         hand: InteractionHand
     ) {
-        setAnchorFirstSelection(stack, anchor.immutable())
-        level.playSound(null, anchor, SoundEvents.ITEM_FRAME_ADD_ITEM, SoundSource.BLOCKS, 0.75f, 1.0f)
-        if (!level.isClientSide && player != null) {
-            player.setItemInHand(hand, stack)
-            if (player is ServerPlayer) {
-                syncMainHand(player, hand, anchor)
+        if (player is ServerPlayer) {
+            val be = editableAnchor(player, anchor)
+            if (be == null || be.legCount() >= 2) {
+                if (be != null) player.displayClientMessage(Component.translatable("create_waterparked.connect.cannot_accept"), true)
+                syncMainHand(player, hand, readAnchorFirstSelection(stack))
+                return
             }
         }
+        if (player is ServerPlayer) syncMainHand(player, hand, anchor)
+        else setAnchorFirstSelection(stack, anchor)
+        level.playSound(null, anchor, SoundEvents.ITEM_FRAME_ADD_ITEM, SoundSource.BLOCKS, 0.75f, 1.0f)
     }
 
     fun syncMainHand(player: ServerPlayer, hand: InteractionHand, anchorFirstOrNull: BlockPos?) {
         val stack = player.getItemInHand(hand)
         if (stack.item !is WaterslideTrackItem) return
+        if (anchorFirstOrNull == null) clearPendingConnection(stack) else setAnchorFirstSelection(stack, anchorFirstOrNull)
         player.setItemInHand(hand, stack)
-        if (hand == InteractionHand.OFF_HAND) return
-        WaterslideHotbarSelectionSyncPayload.broadcast(
-            player,
-            player.inventory.selected,
-            anchorFirstOrNull?.asLong() ?: 0L
-        )
+        if (hand == InteractionHand.MAIN_HAND) syncSlot(player, player.inventory.selected)
+    }
+
+    // The old custom payload conflates packed (0,0,0) with absence. Item components retain presence.
+    fun syncSlot(player: ServerPlayer, slot: Int) {
+        if (slot !in 0..8) return
+        player.connection.send(ClientboundContainerSetSlotPacket(
+            ClientboundContainerSetSlotPacket.PLAYER_INVENTORY, 0, slot, player.inventory.getItem(slot)
+        ))
     }
 
     fun clearServerTrackSelection(player: ServerPlayer, hand: InteractionHand) {
-        val stack = player.getItemInHand(hand)
-        if (stack.item !is WaterslideTrackItem) return
-        clearPendingConnection(stack)
-        player.setItemInHand(hand, stack)
         syncMainHand(player, hand, null)
     }
 
     fun commitSecondAnchorOnServer(
         player: ServerPlayer,
         hand: InteractionHand,
-        firstAnchor: BlockPos,
+        firstAnchor: BlockPos?,
         secondAnchor: BlockPos
     ): Boolean {
-        if (firstAnchor == BlockPos.ZERO || firstAnchor == secondAnchor) return false
+        if (firstAnchor == null || firstAnchor == secondAnchor) return INVALID.reject(player)
         val level = player.serverLevel()
-        var stack = player.getItemInHand(hand)
-        if (stack.item !is WaterslideTrackItem) return false
-
-        val beA = level.getBlockEntity(firstAnchor) as? WaterslideAnchorBlockEntity
-        if (beA?.viewAnchorPeerCurvesSnapshot()?.containsKey(secondAnchor) == true) {
-            clearServerTrackSelection(player, hand)
-            return true
-        }
-
-        val existing = readAnchorFirstSelection(stack)
-        if (existing != firstAnchor) {
-            applyAnchorFirstSelection(level, stack, firstAnchor, player, hand)
-            stack = player.getItemInHand(hand)
-        }
-
-        val ok = tryConnectSecondAnchorOnServer(level, player, stack, secondAnchor, hand)
-        if (!ok) {
-            clearServerTrackSelection(player, hand)
-        }
+        val stack = player.getItemInHand(hand)
+        if (stack.item !is WaterslideTrackItem) return DENIED.reject(player)
+        val selected = readAnchorFirstSelection(stack)
+        if (selected != firstAnchor) return STALE.reject(player)
+        val ok = connect(level, player, firstAnchor, secondAnchor)
+        clearServerTrackSelection(player, hand)
         return ok
     }
 
@@ -126,48 +139,142 @@ object WaterslideTrackPlacement {
         secondAnchor: BlockPos,
         hand: InteractionHand
     ): Boolean {
-        if (stack.item !is WaterslideTrackItem) return false
-        if (!hasAnchorFirstSelection(stack)) return false
-        val first = readAnchorFirstSelection(stack) ?: return false
-        if (first == secondAnchor) return false
+        if (player !is ServerPlayer || player.serverLevel() !== level || player.getItemInHand(hand) !== stack) return false
+        return commitSecondAnchorOnServer(player, hand, readAnchorFirstSelection(stack), secondAnchor)
+    }
 
-        val state = level.getBlockState(secondAnchor)
-        if (state.block !is WaterslideAnchorBlock) return false
-        val beB = level.getBlockEntity(secondAnchor) as? WaterslideAnchorBlockEntity ?: return false
-        if (beB.legCount() >= 2) return false
+    /** Positions are real plot block positions. Never search every sublevel for a local-coordinate match. */
+    private fun editableAnchor(player: ServerPlayer, pos: BlockPos, checkReach: Boolean = true): WaterslideAnchorBlockEntity? {
+        fun fail(reason: SlideEditFailure): WaterslideAnchorBlockEntity? {
+            reason.reject(player)
+            return null
+        }
+        val level = player.serverLevel()
+        if (!player.isAlive || player.isSpectator || !player.mayBuild()) return fail(DENIED)
+        if (!level.hasChunkAt(pos)) return fail(MISSING)
+        val be = level.getBlockEntity(pos) as? WaterslideAnchorBlockEntity ?: return fail(MISSING)
+        if (!level.mayInteract(player, pos)) return fail(DENIED)
+        if (!be.radius.isFinite() || be.radius <= 0 || !be.jointBankRadians.isFinite() ||
+            be.hasLift() && !be.storedLiftBlocks.isFinite() || be.openEndExtensionBlocks !in 0f..256f) return fail(INVALID)
+        // A remote neighbor can be another full span away from the selected endpoints.
+        if (!checkReach) return be
+        val sub = Sable.HELPER.getContaining(level, pos)
+        val world = if (sub == null) Vec3.atCenterOf(pos) else
+            SubSlideSpaceAccess(level, sub as? ServerSubLevel ?: return fail(SPACE)).toWorld(Vec3.atCenterOf(pos))
+        val range = player.blockInteractionRange() + CoasterTrackGauge.maxCoasterCurvePacketInteractionRangeBlocks()
+        return be.takeIf { player.eyePosition.distanceToSqr(world) <= range * range } ?: fail(REACH)
+    }
+
+    private fun editablePeer(player: ServerPlayer, be: WaterslideAnchorBlockEntity, peer: BlockPos): BezierConnection? {
+        val level = player.serverLevel()
+        val pos = be.blockPos
+        val raw = be.anchorPeerCurvesView[peer] ?: run {
+            MISSING.reject(player)
+            return null
+        }
+        val other = editableAnchor(player, peer, checkReach = false) ?: return null
+        val reverse = other.anchorPeerCurvesView[pos]
+        // Older worlds may store a shared profile at just one end.
+        val localProfile = be.curveProfileFor(peer)
+        val remoteProfile = other.curveProfileFor(pos)
+        val problem = when {
+            SlideSpace.ofLevelAndSub(level, peer) != SlideSpace.ofLevelAndSub(level, pos) -> SPACE
+            reverse == null -> MISSING
+            !WaterslideTrackMaterials.isWaterslide(raw) || !WaterslideTrackMaterials.isWaterslide(reverse) ||
+                !SlideAnchorClearance.validControls(raw) || !SlideAnchorClearance.validControls(reverse) -> INVALID
+            !SlideAnchorClearance.reciprocal(pos, peer, raw, reverse) ||
+                localProfile != null && remoteProfile != null && localProfile != remoteProfile -> STALE
+            else -> return raw
+        }
+        problem.reject(player)
+        return null
+    }
+
+    /** A sector change writes just this edge, not the other legs of either junction. */
+    internal fun editableCurve(player: ServerPlayer, a: BlockPos, b: BlockPos): BezierConnection? {
+        val be = editableAnchor(player, a) ?: return null
+        val raw = editablePeer(player, be, b) ?: return null
+        return if (raw.isPrimary) raw else raw.secondary()
+    }
+
+    /** Report only the first failing check, before calculating candidates or mutating any live BE. */
+    fun editableNeighborhood(player: ServerPlayer, pos: BlockPos, checkReach: Boolean = true): WaterslideAnchorBlockEntity? {
+        val be = editableAnchor(player, pos, checkReach) ?: return null
+        for (peer in be.anchorPeerCurvesView.keys) editablePeer(player, be, peer) ?: return null
+        return be
+    }
+
+    @JvmStatic fun canEditHandle(player: ServerPlayer, be: WaterslideAnchorBlockEntity, target: Vec3): Boolean {
+        val stack = player.mainHandItem
+        if (!AllItems.WRENCH.isIn(stack) && stack.item !== ModItems.BRASS_PLIER) return DENIED.reject(player)
+        if (!target.lengthSqr().isFinite()) return INVALID.reject(player)
+        val range = CoasterTrackGauge.maxCoasterCurvePacketInteractionRangeBlocks().toDouble()
+        if (!player.canInteractWithBlock(be.blockPos, range)) return REACH.reject(player)
+        if (editableNeighborhood(player, be.blockPos) !== be) return false
+        return be.anchorPeerCurvesView.isNotEmpty() || MISSING.reject(player)
+    }
+
+    @JvmStatic fun canCommitPreview(player: ServerPlayer, be: WaterslideAnchorBlockEntity,
+                                    preview: CoasterBezierHandleEdit.PreviewResult, repin: Boolean): Boolean {
+        if (!preview.valid() || preview.edited() == null || preview.allUpdated().isEmpty()) return INVALID.reject(player)
+        val legs = be.anchorPeerCurvesView
+        SlideAnchorClearance.batchProblem(be.blockPos, legs, preview.allUpdated(), repin)?.let { return it.reject(player) }
+        for (curve in preview.allUpdated()) {
+            val a = curve.bePositions.first
+            val b = curve.bePositions.second
+            if (a != be.blockPos && b != be.blockPos) {
+                val hub = if (a in legs) a else b
+                val peer = if (hub == a) b else a
+                val other = editableNeighborhood(player, hub, checkReach = false) ?: return false
+                if (other.anchorPeerCurvesView[peer]?.isPrimary != (hub == a)) return STALE.reject(player)
+            }
+            SlideAnchorClearance.validate(player.serverLevel(), curve)?.let { return it.reject(player) }
+        }
+        return true
+    }
+
+    private fun connect(level: ServerLevel, player: ServerPlayer, first: BlockPos, secondAnchor: BlockPos): Boolean {
+        val beA = editableNeighborhood(player, first) ?: return false
+        val beB = editableNeighborhood(player, secondAnchor) ?: return false
+        if (SlideSpace.ofLevelAndSub(level, first) != SlideSpace.ofLevelAndSub(level, secondAnchor)) return SPACE.reject(player)
+        if (beA.anchorPeerCurvesView.containsKey(secondAnchor)) return true
 
         val result = WaterslideConnectionRules.validate(level, first, secondAnchor)
         if (!result.valid) {
+            player.displayClientMessage(Component.translatable(result.messageKey ?: "create.track.too_sharp"), true)
             return false
         }
 
         val placement = CoasterAnchorBezierOptimizer.buildAnchorAnchorPlacement(
             level, first, secondAnchor, WaterslideTrackMaterials.WATERSLIDE, false
-        ) ?: return false
+        ) ?: return INVALID.reject(player)
         val primary = placement.primary()
-        if (!CoasterAnchorBezierOptimizer.isBuiltPlacementCurveValid(primary)) return false
-        val beA = level.getBlockEntity(first) as? WaterslideAnchorBlockEntity ?: return false
-
+        if (!CoasterAnchorBezierOptimizer.isBuiltPlacementCurveValid(primary)) return INVALID.reject(player)
+        val smoothing = WaterslideNeighborSmoothing.build(level, first, secondAnchor, primary, placement)
+            ?: return INVALID.reject(player)
+        val oriented = inlineHandlesTowardPeer(smoothing.primary)
+        if (oriented.bePositions.first != first || oriented.bePositions.second != secondAnchor) return INVALID.reject(player)
+        SlideAnchorClearance.validate(level, oriented)?.let { return it.reject(player) }
+        val neighbors = smoothing.neighbors.map { curve ->
+            val candidate = if (curve.isPrimary) curve else curve.secondary()
+            val a = candidate.bePositions.first
+            val b = candidate.bePositions.second
+            if (listOf(beA, beB).none { hub ->
+                    hub.blockPos == a && b in hub.anchorPeerCurvesView || hub.blockPos == b && a in hub.anchorPeerCurvesView
+                }) return STALE.reject(player)
+            SlideAnchorClearance.validate(level, candidate)?.let { return it.reject(player) }
+            val owner = level.getBlockEntity(a) as? WaterslideAnchorBlockEntity ?: return MISSING.reject(player)
+            if (owner.anchorPeerCurvesView[b]?.isPrimary != true) return STALE.reject(player)
+            owner to candidate
+        }.distinctBy { (_, curve) -> curve.bePositions.first to curve.bePositions.second }
         CoasterTrackPropagator.runBatchUpdate(level, Runnable {
-            val smoothing = WaterslideNeighborSmoothing.build(level, first, secondAnchor, primary, placement)
-            val finalCurve = smoothing?.primary ?: primary
-            // both handles point straight inwards along the anchor-to-anchor
-            // line: --o o--, nothing else is touched
-            val oriented = inlineHandlesTowardPeer(finalCurve)
             beA.putAnchorPeerCurve(level, secondAnchor, oriented)
-            if (smoothing != null) {
-                WaterslideNeighborSmoothing.commitNeighbors(level, smoothing.neighbors)
-            }
+            for ((owner, curve) in neighbors) owner.putAnchorPeerCurve(level, curve.bePositions.second, curve)
+            beA.initCurveSectorConfig(level, secondAnchor)
         })
-        beA.initCurveSectorConfig(level, secondAnchor)
         logJunction(level, first, secondAnchor, placement)
         CreateWaterparked.LOGGER.debug("Slide connected {} -> {}", first, secondAnchor)
 
-        clearPendingConnection(stack)
-        player.setItemInHand(hand, stack)
-        if (player is ServerPlayer) {
-            syncMainHand(player, hand, null)
-        }
         return true
     }
 

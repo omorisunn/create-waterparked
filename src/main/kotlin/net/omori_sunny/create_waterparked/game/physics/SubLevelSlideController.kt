@@ -9,8 +9,10 @@ import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.phys.Vec3
 import net.omori_sunny.create_waterparked.CreateWaterparked
+import net.omori_sunny.create_waterparked.compat.ragdoll.RagdollSlideCompat
 import net.omori_sunny.create_waterparked.config.ModConfig
 import net.omori_sunny.create_waterparked.content.attachment.grab_bar.GrabBarAttachment
+import net.omori_sunny.create_waterparked.game.fluids.FlowResponse
 import org.joml.Quaterniond
 import org.joml.Vector3d
 import java.util.UUID
@@ -62,6 +64,10 @@ object SubLevelSlideController {
                 }
                 continue
             }
+            if (RagdollSlideCompat.isRagdollPartSubLevel(sub)) {
+                levelSessions.remove(session.subId)
+                continue
+            }
             session.skippedTicks = 0
             ride(level, sub, session, levelSessions)
         }
@@ -86,7 +92,7 @@ object SubLevelSlideController {
         for (raw in container.allSubLevels) {
             val sub = raw as? ServerSubLevel ?: continue
             if (levelSessions.containsKey(sub.uniqueId)) continue
-            if (isRivetSub(sub)) continue
+            if (isRivetSub(sub) || RagdollSlideCompat.isRagdollPartSubLevel(sub)) continue
             val box = worldBoxOf(sub)
             val center = box.center
             val vel = Vec3(
@@ -116,7 +122,7 @@ object SubLevelSlideController {
                     continue
                 }
                 val d = box.distanceToSqr(mouth.worldPos)
-                if (d >= bestD) continue
+                if (d > ENTRY_RANGE_SQ || d >= bestD) continue
                 best = mouth
                 bestD = d
             }
@@ -158,14 +164,17 @@ object SubLevelSlideController {
         centerWorld: Vec3,
         velWorld: Vec3
     ) {
-        if (isRivetSub(sub)) return
+        if (isRivetSub(sub) || RagdollSlideCompat.isRagdollPartSubLevel(sub)) return
         val access = mouth.access
         if (GrabBarAttachment.blocksEntry(level, access, mouth.curve, mouth.towardSecond, null)) return
         val startLocal = access.worldToLocal(centerWorld)
-        val startVel = access.worldNormalToLocal(velWorld)
+        val startVel = access.localVector(centerWorld, velWorld.subtract(access.worldVelocityAt(startLocal)))
+        if (!startVel.lengthSqr().isFinite() || startVel.dot(access.worldNormalToLocal(mouth.worldTangent)) <= 0.0) return
+        // A Sable rigid body is not an Entity; freeze the neutral response on the server thread.
+        val response = FlowResponse()
         val trajectory = PhysicsSlideTrajectoryBuilder.build(
             access, mouth.curve, mouth.towardSecond, null,
-            startLocal, startVel, 0.9, 0.9, poseRad = 0.45
+            startLocal, startVel, 0.9, 0.9, poseRad = 0.45, response = response
         ) ?: return
 
         val pipeline = SubLevelPhysicsSystem.get(level)?.pipeline ?: return
@@ -189,12 +198,26 @@ object SubLevelSlideController {
     }
 
     private fun ride(level: ServerLevel, sub: ServerSubLevel, session: SubSession, levelSessions: HashMap<UUID, SubSession>) {
-        session.elapsed += 1.0 / 20.0
-        if (session.elapsed >= session.trajectory.duration) {
+        val access = session.access
+        if (access is ContraptionSlideSpaceAccess && access.entity.isRemoved ||
+            access is SubSlideSpaceAccess && SubLevelContainer.getContainer(level)?.getSubLevel(access.sub.uniqueId) !== access.sub) {
             levelSessions.remove(session.subId)
-            CreateWaterparked.LOGGER.debug("Sub-level slide end {}", session.subId)
             return
         }
+        val from = session.trajectory.sampleAt(session.elapsed)
+        val to = session.trajectory.sampleAt(session.elapsed + .05)
+        if (from.sample.inTube && (from.index..to.index).any { PlayerSlideController.stale(session.trajectory.samples[it]) }) {
+            val rebuilt = PlayerSlideController.rebuildAt(access, from.sample, .9, .9, .45, response = FlowResponse())
+            if (rebuilt == null) {
+                levelSessions.remove(session.subId)
+                return
+            }
+            session.trajectory = rebuilt
+            session.elapsed = .0
+        }
+        session.elapsed = minOf(session.elapsed + .05, session.trajectory.duration)
+        val finished = session.elapsed >= session.trajectory.duration
+        if (finished) levelSessions.remove(session.subId)
         val at = session.trajectory.sampleAt(session.elapsed)
         val pathWorld = session.access.toWorld(at.sample.position)
         val tangent = session.access.toWorldNormal(at.sample.tangent).normalize()
@@ -210,8 +233,10 @@ object SubLevelSlideController {
         if (!handle.isValid()) return
         handle.teleport(scenePos, sceneRot)
 
+        val localVelocity = if (finished) session.trajectory.exitVelocity else at.sample.tangent.scale(at.sample.speed)
+        val worldVelocity = access.worldVector(at.sample.position, localVelocity).add(access.worldVelocityAt(at.sample.position))
         val target = Quaterniond(session.worldToScene)
-            .transform(JOMLConversion.toJOML(tangent.scale(at.sample.speed)), Vector3d())
+            .transform(JOMLConversion.toJOML(worldVelocity), Vector3d())
         val current = handle.getLinearVelocity(Vector3d())
         val dLinear = target.sub(current, Vector3d())
         val dAngular = handle.getAngularVelocity(Vector3d()).mul(-1.0, Vector3d())

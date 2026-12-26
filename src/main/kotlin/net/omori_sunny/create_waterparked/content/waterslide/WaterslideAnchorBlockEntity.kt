@@ -4,7 +4,12 @@ import com.simibubi.create.AllBlocks
 import com.simibubi.create.api.contraption.transformable.TransformableBlockEntity
 import com.simibubi.create.content.contraptions.StructureTransform
 import com.simibubi.create.content.trains.track.BezierConnection
-import com.simibubi.create.foundation.fluid.SmartFluidTank
+import dev.silvergold.simulatedcoasters.track.CoasterPeerCurveHandleLengths
+import dev.silvergold.simulatedcoasters.track.anchor.CoasterAnchorpointBlock
+import dev.silvergold.simulatedcoasters.track.graph.CoasterTrackPropagator
+import net.omori_sunny.create_waterparked.game.flow.api.SlideAnchorLiftContract as Lift
+import net.omori_sunny.create_waterparked.game.flow.solver.SlideAnchorClearance
+import net.omori_sunny.create_waterparked.game.fluids.SlideFluidTank
 import dev.silvergold.simulatedcoasters.track.anchor.CoasterAnchorpointBlockEntity
 import net.createmod.catnip.data.Couple
 import net.omori_sunny.create_waterparked.CreateWaterparked
@@ -13,6 +18,7 @@ import net.omori_sunny.create_waterparked.client.render.WaterslideCurveRenderer
 import net.omori_sunny.create_waterparked.config.ModConfig
 import net.omori_sunny.create_waterparked.content.registry.ModBlockEntities
 import net.omori_sunny.create_waterparked.game.SlideAnchorIndex
+import net.omori_sunny.create_waterparked.game.SlideEditFailure
 import net.omori_sunny.create_waterparked.game.SlideProfile
 import net.omori_sunny.create_waterparked.game.physics.SlideSpace
 import net.omori_sunny.create_waterparked.game.contraption.AnchorPeerCurveDataAccess
@@ -21,9 +27,12 @@ import net.minecraft.core.HolderLookup
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.NbtUtils
+import net.minecraft.network.Connection
 import net.minecraft.network.chat.Component
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.entity.BlockEntityType
@@ -37,7 +46,6 @@ import net.neoforged.neoforge.capabilities.Capabilities
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent
 import net.neoforged.neoforge.fluids.FluidStack
 import net.neoforged.neoforge.fluids.capability.IFluidHandler
-import java.util.function.Consumer
 
 class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
     CoasterAnchorpointBlockEntity(pos, state), TransformableBlockEntity {
@@ -48,7 +56,36 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
     var radius: Float = ModConfig.defaultSlideRadius()
         private set
 
-    override fun getLiftBlocks(): Float = super.getLiftBlocks() + radius
+    var legacySlideGeometry = false
+        private set
+    fun rawSlideLift(): Float = super.getLiftBlocks().takeIf { it.isFinite() } ?: .5f
+    val mountingFace get() = blockState.getValue(CoasterAnchorpointBlock.FACING)
+
+    fun slideLiftNormal(): Vec3 {
+        val lvl = level
+        return if (legacySlideGeometry && lvl != null) CoasterAnchorpointBlockEntity.anchorLiftDirection(lvl, blockPos)
+            else Vec3.atLowerCornerOf(mountingFace.normal)
+    }
+
+    private fun solvedLift(raw: Float, r: Float, profiles: Collection<SlideProfile>): Double {
+        if (legacySlideGeometry) return (raw + r).toDouble()
+        // Enclose every incident profile, including the blend at a two-leg junction.
+        val multiplier = maxOf(1.0, profiles.maxOfOrNull { it.maxMultiplier.toDouble() } ?: 1.0)
+        val shell = Lift.outerRadius(r.toDouble(), ModConfig.wallThickness().toDouble(), multiplier)
+        return Lift.effectiveLift(r.toDouble(), raw.toDouble(), Lift.safeLift(shell))
+    }
+
+    override fun getLiftBlocks(): Float = solvedLift(rawSlideLift(), radius, curveProfiles.values).toFloat()
+
+    fun resolvedSlideCenter(rawLift: Float): Vec3 = resolvedSlideCenter(
+        rawLift.takeIf { it.isFinite() } ?: rawSlideLift(), radius, curveProfiles.values)
+
+    private fun resolvedSlideCenter(raw: Float, r: Float, profiles: Collection<SlideProfile>): Vec3 {
+        val lvl = level
+        val base = if (legacySlideGeometry && lvl != null) CoasterAnchorpointBlockEntity.worldCenterBase(lvl, blockPos)
+            else Lift.base(blockPos, mountingFace)
+        return base.add(slideLiftNormal().scale(solvedLift(raw, r, profiles)))
+    }
 
     val sectorConfigs: MutableMap<BlockPos, WaterslideSectorConfig> = mutableMapOf()
 
@@ -63,14 +100,19 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
         private set
     var supportBeamMaterial: BlockState = AllBlocks.COPYCAT_BASE.get().defaultBlockState()
         private set
-    private var supportBracketConsumedItem: ItemStack = ItemStack.EMPTY
-    private var supportBeamConsumedItem: ItemStack = ItemStack.EMPTY
+    private var supportReceipt = ItemStack.EMPTY
+    // Never mint a second payment from contradictory old slots; keep raw evidence for repair.
+    private var legacyEvidence: CompoundTag? = null
+    var supportRevision = 0L
+        private set
     var supportBracketVisible: Boolean = true
         private set
     var supportBeamVisible: Boolean = true
         private set
 
     fun setSupportVisible(part: WaterslideSupportPart, visible: Boolean) {
+        if (supportBracketVisible == visible && supportBeamVisible == visible) return
+        supportRevision++
         supportBracketVisible = visible
         supportBeamVisible = visible
         setChanged()
@@ -84,24 +126,24 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
         if (!AllBlocks.COPYCAT_BASE.has(supportBracketMaterial)) supportBracketMaterial
         else supportBeamMaterial
 
-    fun supportConsumedItem(part: WaterslideSupportPart): ItemStack =
-        if (!supportBracketConsumedItem.isEmpty) supportBracketConsumedItem else supportBeamConsumedItem
+    fun supportConsumedItem(part: WaterslideSupportPart): ItemStack = supportReceipt.copy()
 
     fun hasCustomSupportMaterial(part: WaterslideSupportPart): Boolean =
         !AllBlocks.COPYCAT_BASE.has(supportBracketMaterial) ||
             !AllBlocks.COPYCAT_BASE.has(supportBeamMaterial)
 
     fun setSupportMaterial(part: WaterslideSupportPart, material: BlockState, consumed: ItemStack) {
+        supportRevision++
         supportBracketMaterial = material
         supportBeamMaterial = material
-        supportBracketConsumedItem = consumed.copyWithCount(1)
-        supportBeamConsumedItem = consumed.copyWithCount(1)
+        supportReceipt = consumed.copyWithCount(1)
         setChanged()
         notifyBlockUpdated()
     }
 
     fun cycleSupportMaterial(part: WaterslideSupportPart): Boolean {
         val cycled = WaterslideSupportMaterials.cycleMaterial(supportMaterial(part)) ?: return false
+        supportRevision++
         supportBracketMaterial = cycled
         supportBeamMaterial = cycled
         setChanged()
@@ -113,8 +155,8 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
         val returned = supportConsumedItem(part)
         supportBracketMaterial = AllBlocks.COPYCAT_BASE.get().defaultBlockState()
         supportBeamMaterial = AllBlocks.COPYCAT_BASE.get().defaultBlockState()
-        supportBracketConsumedItem = ItemStack.EMPTY
-        supportBeamConsumedItem = ItemStack.EMPTY
+        supportReceipt = ItemStack.EMPTY
+        supportRevision++
         setChanged()
         notifyBlockUpdated()
         return returned
@@ -123,14 +165,22 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
     fun dropSupportConsumedItems() {
         val lvl = level ?: return
         if (lvl.isClientSide) return
-        if (!supportBracketConsumedItem.isEmpty)
-            net.minecraft.world.level.block.Block.popResource(lvl, blockPos, supportBracketConsumedItem)
-        if (!supportBeamConsumedItem.isEmpty)
-            net.minecraft.world.level.block.Block.popResource(lvl, blockPos, supportBeamConsumedItem)
+        val paid = supportReceipt
+        supportReceipt = ItemStack.EMPTY
+        supportRevision++
+        if (!paid.isEmpty) net.minecraft.world.level.block.Block.popResource(lvl, blockPos, paid)
     }
 
-    private val waterTank: WaterTank = WaterTank(ModConfig.anchorFluidCapacity()) { onWaterChanged() }
-    private val waterHandler: IFluidHandler = WaterOnlyHandler()
+    private val waterTank = SlideFluidTank(ModConfig.anchorFluidCapacity()) { onWaterChanged() }
+    private val amountSync = AnchorAmountSync()
+    private val waterHandler get() = waterTank.inlet
+    fun fluidView(extract: Boolean): IFluidHandler = if (extract) waterTank.outlet else waterHandler
+    fun slideFluid(): FluidStack = waterTank.fluid.copy()
+    fun writeCapturedTank(tag: CompoundTag, registries: HolderLookup.Provider) {
+        tag.putInt("SlideTankVersion",1)
+        tag.put("WaterTank", waterTank.save(registries))
+        tag.putDouble("SlideDrainFraction",drainAccum)
+    }
     private var drainAccum = 0.0
 
     fun isCurveWatered(peer: BlockPos): Boolean = wateredCurves[peer.immutable()] ?: false
@@ -175,14 +225,37 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
     }
 
     private fun onWaterChanged() {
-        if (level != null && !level!!.isClientSide) {
-            setChanged()
-            notifyBlockUpdated()
-            if (hasWater() != lastMarkedHasWater) {
-                lastMarkedHasWater = hasWater()
-                waterStructureChanged()
-            }
+        val world = level ?: return
+        if (world.isClientSide) return
+        // Save every mB. Only changes of fluid or wet/dry state affect the water field.
+        setChanged()
+        if (hasWater() && lastFluid != null && FluidStack.isSameFluidSameComponents(lastFluid!!,waterTank.fluid)) {
+            amountSync.changed()
+            return
         }
+        if (!hasWater() && lastFluid == null) return
+        amountSync.reset()
+        lastFluid = waterTank.fluid.takeUnless { it.isEmpty }?.copyWithAmount(1)
+        notifyBlockUpdated()
+        waterStructureChanged()
+    }
+
+    private fun syncTankAmount(world: ServerLevel) {
+        if (!amountSync.tick() || !hasWater() || isRemoved || world.getBlockEntity(blockPos) !== this) return
+        val players = world.chunkSource.chunkMap.getPlayers(ChunkPos(blockPos), false)
+        if (players.isEmpty()) return
+        val packet = ClientboundBlockEntityDataPacket.create(this) { _, _ ->
+            CompoundTag().apply { putInt(TANK_AMOUNT, waterAmount()) }
+        }
+        for (player in players) player.connection.send(packet)
+    }
+
+    // A gauge update is not a full anchor snapshot: never read curves, receipts or support data from it.
+    override fun onDataPacket(connection: Connection, packet: ClientboundBlockEntityDataPacket, registries: HolderLookup.Provider) {
+        if (!packet.tag.contains(TANK_AMOUNT)) return super.onDataPacket(connection, packet, registries)
+        val amount = packet.tag.getInt(TANK_AMOUNT)
+        if (level?.isClientSide == true && hasWater() && amount in 1..waterTank.capacity)
+            waterTank.fluid.amount = amount
     }
 
     fun sectorConfigFor(peer: BlockPos): WaterslideSectorConfig =
@@ -190,6 +263,10 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
 
     fun setSectorConfig(peer: BlockPos, config: WaterslideSectorConfig) {
         sectorConfigs[peer.immutable()] = config
+        sectorChanged()
+    }
+
+    private fun sectorChanged() {
         setChanged()
         notifyBlockUpdated()
         waterStructureChanged()
@@ -206,15 +283,16 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
     fun curveProfileFor(peer: BlockPos): SlideProfile? = curveProfiles[peer.immutable()]
 
     fun setCurveProfile(peer: BlockPos, profile: SlideProfile?) {
-        val key = peer.immutable()
-        if (profile == null) {
-            if (curveProfiles.remove(key) == null) return
-        } else {
-            curveProfiles[key] = profile
-        }
-        setChanged()
-        notifyBlockUpdated()
-        waterStructureChanged()
+        if (curveProfileFor(peer) != profile) applyGeometry(listOf(withProfile(peer, profile)))
+    }
+
+    internal fun editSharedProfile(other: WaterslideAnchorBlockEntity, profile: SlideProfile?): SlideEditFailure? =
+        applyGeometry(listOf(withProfile(other.blockPos, profile), other.withProfile(blockPos, profile)))
+
+    private fun withProfile(peer: BlockPos, profile: SlideProfile?): Geometry {
+        val proposed = curveProfiles.toMutableMap()
+        if (profile == null) proposed.remove(peer) else proposed[peer.immutable()] = profile
+        return Geometry(this, radius, proposed)
     }
 
     fun ghostBlocksForPeer(peer: BlockPos): List<GhostBlockEntry> =
@@ -264,7 +342,8 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
     fun resetRadiusIfEmpty() {
         if (legCount() != 0) return
         val def = ModConfig.defaultSlideRadius()
-        if (radius == def) return
+        if (radius == def && !legacySlideGeometry) return
+        legacySlideGeometry = false
         radius = def
         setChanged()
         notifyBlockUpdated()
@@ -334,22 +413,81 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
 
     override fun getRenderBoundingBox(): AABB {
         var box = AABB(blockPos)
-        for ((_, raw) in anchorPeerCurvesView) {
+        for ((peer, raw) in anchorPeerCurvesView) {
             val primary = if (raw.isPrimary) raw else raw.secondary()
             if (!WaterslideTrackMaterials.isWaterslide(primary)) continue
-            box = box.minmax(AABB(primary.bePositions.getFirst()).inflate(8.0))
-                .minmax(AABB(primary.bePositions.getSecond()).inflate(8.0))
+            val far = level?.takeIf { it.hasChunkAt(peer) }?.getBlockEntity(peer) as? WaterslideAnchorBlockEntity
+            val r = maxOf(radius,far?.radius ?: ModConfig.clampSlideRadius(Float.MAX_VALUE))
+            val m = maxOf(1f,curveProfiles.values.maxOfOrNull { it.maxMultiplier } ?: 1f,
+                if (far == null) SlideProfile.MAX_MULTIPLIER else far.curveProfiles.values.maxOfOrNull { it.maxMultiplier } ?: 1f)
+            val extent = (r + ModConfig.wallThickness()) * m + 1.0
+            box = box.minmax(primary.bounds.inflate(extent + maxOf(openEndExtensionBlocks,far?.openEndExtensionBlocks ?: 0f)))
         }
         return box
     }
 
     fun setRadius(newRadius: Float) {
-        val clamped = ModConfig.clampSlideRadius(newRadius)
-        if (radius == clamped) return
-        radius = clamped
-        setChanged()
-        notifyBlockUpdated()
-        waterStructureChanged()
+        if (!newRadius.isFinite()) return
+        editRadius(ModConfig.clampSlideRadius(newRadius))
+    }
+
+    internal fun editRadius(value: Float): SlideEditFailure? {
+        if (!value.isFinite() || value != ModConfig.clampSlideRadius(value)) return SlideEditFailure.INVALID
+        if (radius == value) return null
+        return applyGeometry(listOf(Geometry(this, value, curveProfiles.toMap())))
+    }
+
+    private data class Geometry(val anchor: WaterslideAnchorBlockEntity, val radius: Float,
+                                val profiles: Map<BlockPos, SlideProfile>) {
+        val center = anchor.resolvedSlideCenter(anchor.rawSlideLift(), radius, profiles.values)
+    }
+
+    /** A sketch can change both hubs and their outside legs. Build each final primary once;
+     * neither profile maps nor endpoint curves may change until the entire batch is valid. */
+    private fun applyGeometry(changes: List<Geometry>): SlideEditFailure? {
+        val lvl = level as? ServerLevel
+        val byPos = changes.associateBy { it.anchor.blockPos }
+        val profilesByPos = byPos.mapValues { it.value.profiles }
+        val pending = mutableListOf<Pair<WaterslideAnchorBlockEntity, BezierConnection>>()
+        if (lvl != null) for ((pos, change) in byPos) {
+            for ((peer, raw) in change.anchor.anchorPeerCurvesView) {
+                if (!raw.isPrimary && peer in byPos) continue
+                if (!lvl.hasChunkAt(peer)) return SlideEditFailure.MISSING
+                val other = lvl.getBlockEntity(peer) as? WaterslideAnchorBlockEntity ?: return SlideEditFailure.MISSING
+                if (!SlideAnchorClearance.reciprocal(pos, peer, raw, other.anchorPeerCurvesView[pos])) return SlideEditFailure.STALE
+                val owner = if (raw.isPrimary) change.anchor else other
+                val bc = owner.anchorPeerCurvesView[if (raw.isPrimary) peer else pos] ?: return SlideEditFailure.MISSING
+                val first = byPos[bc.bePositions.first]
+                val second = byPos[bc.bePositions.second]
+                val starts = Couple.create(first?.center ?: bc.starts.first, second?.center ?: bc.starts.second)
+                val next = BezierConnection(bc.bePositions, starts, bc.axes, bc.normals, true, bc.hasGirder, bc.material)
+                next.smoothing = bc.smoothing?.copy()
+                // copyEdgeLengths also publishes the edge globally. Keep rejected proposals local to the new curve.
+                CoasterPeerCurveHandleLengths.getCanonicalLengths(bc)?.let {
+                    CoasterPeerCurveHandleLengths.putPreviewCanonical(next, it.first, it.second)
+                }
+                SlideAnchorClearance.validate(lvl, next, first?.radius, second?.radius, profilesByPos)?.let { return it }
+                pending += owner to next
+            }
+        }
+        fun publish() {
+            for ((anchor, radius, profiles) in changes) {
+                anchor.radius = radius
+                anchor.curveProfiles.clear()
+                anchor.curveProfiles.putAll(profiles)
+            }
+            if (lvl != null) for ((owner, curve) in pending) {
+                CoasterPeerCurveHandleLengths.commitPreviewLengths(curve)
+                owner.putAnchorPeerCurve(lvl, curve.bePositions.second, curve)
+            }
+            for (change in changes) with(change.anchor) {
+                setChanged()
+                notifyBlockUpdated()
+                waterStructureChanged()
+            }
+        }
+        if (lvl != null) CoasterTrackPropagator.runBatchUpdate(lvl, Runnable { publish() }) else publish()
+        return null
     }
 
     private fun waterStructureChanged() {
@@ -369,11 +507,12 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
     override fun read(tag: CompoundTag, registries: HolderLookup.Provider, clientPacket: Boolean) {
         waterActive = if (tag.contains("WaterActive", 1)) tag.getBoolean("WaterActive") else false
         radius = if (tag.contains("Radius", 5)) {
-            ModConfig.clampSlideRadius(tag.getFloat("Radius"))
+            ModConfig.clampSlideRadius(tag.getFloat("Radius").takeIf { it.isFinite() } ?: ModConfig.defaultSlideRadius())
         } else {
             ModConfig.defaultSlideRadius()
         }
-        super.read(tag, registries, clientPacket)
+        super.read(Lift.tagForRead(tag), registries, clientPacket)
+        legacySlideGeometry = tag.getInt("SlideGeometryVersion") < 1 && anchorPeerCurvesView.isNotEmpty()
         sectorConfigs.clear()
         for (entry in tag.getList("SectorConfigs", 10)) {
             if (entry is CompoundTag && entry.contains("Peer", 4) && entry.contains("Config", 10)) {
@@ -416,22 +555,30 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
                 ?: AllBlocks.COPYCAT_BASE.get().defaultBlockState()
         else
             AllBlocks.COPYCAT_BASE.get().defaultBlockState()
-        supportBracketConsumedItem = ItemStack.parseOptional(
-            registries, tag.getCompound("SupportBracketItem")
-        )
-        supportBeamConsumedItem = ItemStack.parseOptional(
-            registries, tag.getCompound("SupportBeamItem")
-        )
+        supportRevision = tag.getLong("SupportRevision")
+        legacyEvidence = if (tag.contains("SupportQuarantine",10)) tag.getCompound("SupportQuarantine").copy() else null
+        val migrated = tag.contains("SupportReceipt",10)
+        val one = tag.getCompound(if (migrated) "SupportReceipt" else "SupportBracketItem")
+        val two = if (migrated) CompoundTag() else tag.getCompound("SupportBeamItem")
+        val paid = ItemStack.parseOptional(registries,one)
+        val other = ItemStack.parseOptional(registries,two)
+        fun valid(s: ItemStack) = s.count == 1 && (s.item as? net.minecraft.world.item.BlockItem)?.block == supportMaterial(WaterslideSupportPart.BEAM).block
+        supportReceipt = when { valid(paid) -> paid; valid(other) -> other; else -> ItemStack.EMPTY }
+        if ((!one.isEmpty && !valid(paid)) || (!two.isEmpty && !valid(other)) ||
+            (!paid.isEmpty && !other.isEmpty && !ItemStack.isSameItemSameComponents(paid,other))) {
+            legacyEvidence = CompoundTag().apply { put("Bracket",one.copy()); put("Beam",two.copy()) }
+            net.omori_sunny.create_waterparked.CreateWaterparked.LOGGER.warn("Ambiguous slide support receipt at {}; preserved original data",blockPos)
+        }
         val prevBracketVisible = supportBracketVisible
         val prevBeamVisible = supportBeamVisible
         supportBracketVisible = if (tag.contains("SupportBracketVisible", 1))
             tag.getBoolean("SupportBracketVisible") else true
         supportBeamVisible = if (tag.contains("SupportBeamVisible", 1))
             tag.getBoolean("SupportBeamVisible") else true
-        if (tag.contains("WaterTank", 10)) {
-            waterTank.readFromNBT(registries, tag.getCompound("WaterTank"))
-        }
-        lastMarkedHasWater = hasWater()
+        waterTank.restore(registries, tag.getCompound("WaterTank"))
+        amountSync.reset()
+        drainAccum = tag.getDouble("SlideDrainFraction").takeIf { it in 0.0..1.0 } ?: 0.0
+        lastFluid = waterTank.fluid.takeUnless { it.isEmpty }?.copyWithAmount(1)
         if (level?.isClientSide == true) {
             if (supportBracketVisible != prevBracketVisible || supportBeamVisible != prevBeamVisible) {
                 WaterslideTubeVisual.refreshAll()
@@ -458,7 +605,7 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
 
     private var lastPeerTopoSig: String? = null
 
-    private var lastMarkedHasWater: Boolean = false
+    private var lastFluid: FluidStack? = null
 
     fun readCaptured(tag: CompoundTag, registries: HolderLookup.Provider?) {
         val regs = registries ?: level?.registryAccess() ?: return
@@ -508,11 +655,14 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
         tag.put("WateredCurves", wateredList)
         tag.put("SupportBracketMaterial", NbtUtils.writeBlockState(supportBracketMaterial))
         tag.put("SupportBeamMaterial", NbtUtils.writeBlockState(supportBeamMaterial))
-        tag.put("SupportBracketItem", supportBracketConsumedItem.saveOptional(registries))
-        tag.put("SupportBeamItem", supportBeamConsumedItem.saveOptional(registries))
+        tag.put("SupportReceipt", supportReceipt.saveOptional(registries))
+        tag.putLong("SupportRevision",supportRevision)
+        legacyEvidence?.let { tag.put("SupportQuarantine",it.copy()) }
         tag.putBoolean("SupportBracketVisible", supportBracketVisible)
         tag.putBoolean("SupportBeamVisible", supportBeamVisible)
-        tag.put("WaterTank", waterTank.writeToNBT(registries, CompoundTag()))
+        tag.putInt("SlideGeometryVersion", if (legacySlideGeometry) 0 else Lift.GEOMETRY_VERSION)
+        tag.putInt("SlideFluidVersion",1)
+        writeCapturedTank(tag,registries)
         super.write(tag, registries, clientPacket)
     }
 
@@ -601,6 +751,7 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
         remapKeys(access.`waterparked$beamRgb`(), keyRemap)
 
         remapSectorConfigs(keyRemap)
+        remapKeys(curveProfiles,keyRemap)
         remapWateredCurves(keyRemap)
         remapGhostBlocks(keyRemap)
 
@@ -678,6 +829,8 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
         containedFluidTooltip(tooltip, isPlayerSneaking, waterHandler)
 
     companion object {
+        private const val TANK_AMOUNT = "SlideTankAmountOnly"
+
         @JvmStatic
         fun registerCapabilities(event: RegisterCapabilitiesEvent) {
             event.registerBlockEntity(
@@ -687,12 +840,20 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
         }
 
         @JvmStatic
-        fun commitSectorConfig(level: ServerLevel, curve: com.simibubi.create.content.trains.track.BezierConnection, config: WaterslideSectorConfig) {
+        fun commitSectorConfig(level: ServerLevel, curve: com.simibubi.create.content.trains.track.BezierConnection, config: WaterslideSectorConfig): Boolean {
             val primary = if (curve.isPrimary) curve else curve.secondary()
             val a = primary.bePositions.getFirst()
             val b = primary.bePositions.getSecond()
-            (level.getBlockEntity(a) as? WaterslideAnchorBlockEntity)?.setSectorConfig(b, config)
-            (level.getBlockEntity(b) as? WaterslideAnchorBlockEntity)?.setSectorConfig(a, config)
+            if (!level.hasChunkAt(a) || !level.hasChunkAt(b)) return false
+            val first = level.getBlockEntity(a) as? WaterslideAnchorBlockEntity ?: return false
+            val second = level.getBlockEntity(b) as? WaterslideAnchorBlockEntity ?: return false
+            if (first.isRemoved || second.isRemoved || b !in first.anchorPeerCurvesView || a !in second.anchorPeerCurvesView) return false
+            // Both sides must be visible before either notification can rebuild the tube or its water.
+            first.sectorConfigs[b.immutable()] = config
+            second.sectorConfigs[a.immutable()] = config
+            first.sectorChanged()
+            second.sectorChanged()
+            return true
         }
 
         @JvmStatic
@@ -743,27 +904,16 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
         @JvmStatic
         fun tick(level: Level, pos: BlockPos, state: BlockState, be: WaterslideAnchorBlockEntity) {
             CoasterAnchorpointBlockEntity.serverTick(level, pos, state, be)
+            if (level is ServerLevel) be.syncTankAmount(level)
         }
     }
 
-    private class WaterTank(capacity: Int, callback: Consumer<FluidStack>) : SmartFluidTank(capacity, callback) {
-        override fun isFluidValid(stack: FluidStack): Boolean = stack.`is`(Fluids.WATER)
-    }
+}
 
-    private inner class WaterOnlyHandler : IFluidHandler {
-        override fun getTanks(): Int = 1
-
-        override fun getFluidInTank(tank: Int): FluidStack = waterTank.fluid
-
-        override fun getTankCapacity(tank: Int): Int = waterTank.capacity
-
-        override fun isFluidValid(tank: Int, stack: FluidStack): Boolean = waterTank.isFluidValid(stack)
-
-        override fun fill(resource: FluidStack, action: IFluidHandler.FluidAction): Int =
-            waterTank.fill(resource, action)
-
-        override fun drain(resource: FluidStack, action: IFluidHandler.FluidAction): FluidStack = FluidStack.EMPTY
-
-        override fun drain(maxDrain: Int, action: IFluidHandler.FluidAction): FluidStack = FluidStack.EMPTY
-    }
+/** The first change schedules a sample. Later changes share its deadline, including the final drain. */
+internal class AnchorAmountSync {
+    private var remaining = 0
+    fun changed() { if (remaining == 0) remaining = 4 }
+    fun reset() { remaining = 0 }
+    fun tick(): Boolean = remaining > 0 && --remaining == 0
 }

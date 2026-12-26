@@ -12,14 +12,15 @@ import net.omori_sunny.create_waterparked.content.attachment.grab_bar.GrabBarAtt
 // client to server: which keys a player hanging on a grab bar is holding
 class GrabBarInputPayload(
     val forward: Boolean,
-    val backward: Boolean
+    val backward: Boolean,
+    val holdId: Long, val sequence: Long
 ) : CustomPacketPayload {
 
     override fun type(): CustomPacketPayload.Type<out CustomPacketPayload> = TYPE
 
     fun handleOnServer(ctx: IPayloadContext) {
         val player = ctx.player() as? ServerPlayer ?: return
-        ctx.enqueueWork { GrabBarAttachment.onClientInput(player, forward, backward) }
+        ctx.enqueueWork { GrabBarAttachment.onClientInput(player, forward, backward, holdId, sequence) }
     }
 
     companion object {
@@ -33,8 +34,9 @@ class GrabBarInputPayload(
                 { buf, p ->
                     buf.writeBoolean(p.forward)
                     buf.writeBoolean(p.backward)
+                    buf.writeLong(p.holdId); buf.writeLong(p.sequence)
                 },
-                { buf -> GrabBarInputPayload(buf.readBoolean(), buf.readBoolean()) }
+                { buf -> GrabBarInputPayload(buf.readBoolean(), buf.readBoolean(), buf.readLong(), buf.readLong()) }
             )
     }
 }

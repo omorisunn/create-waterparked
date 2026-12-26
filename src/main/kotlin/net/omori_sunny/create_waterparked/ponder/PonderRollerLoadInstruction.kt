@@ -9,14 +9,13 @@ import net.omori_sunny.create_waterparked.content.roller.RollerConveyorBlockEnti
 class PonderRollerLoadInstruction(
     private val controller: BlockPos,
     ticks: Int
-) : TickingInstruction(true, ticks.coerceAtLeast(1)) {
+) : TickingInstruction(false, ticks.coerceAtLeast(1)) {
 
     private var speed = 0f
 
     override fun firstTick(scene: PonderScene) {
         super.firstTick(scene)
-        val be = scene.world.getBlockEntity(controller) as? RollerConveyorBlockEntity ?: return
-        speed = be.runDeckSpeed()
+        speed = (scene.world.getBlockEntity(controller) as? RollerConveyorBlockEntity)?.runDeckSpeed() ?: 0f
     }
 
     override fun tick(scene: PonderScene) {

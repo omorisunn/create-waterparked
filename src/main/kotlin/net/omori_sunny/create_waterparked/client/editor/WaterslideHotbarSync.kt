@@ -14,6 +14,7 @@ import net.neoforged.neoforge.network.PacketDistributor
 object WaterslideHotbarSync {
 
     private var lastSlot = -1
+    internal fun reset() { lastSlot = -1 }
 
     @JvmStatic
     fun onClientTick(event: ClientTickEvent.Post) {
@@ -26,8 +27,9 @@ object WaterslideHotbarSync {
         if (lastSlot >= 0 && selected != lastSlot) {
             val prev = player.inventory.getItem(lastSlot)
             if (prev.item is WaterslideTrackItem && WaterslideTrackPlacement.hasAnchorFirstSelection(prev)) {
+                val clear = WaterslideAnchorClearPayload.forSlot(lastSlot,prev)
                 WaterslideTrackPlacement.clearPendingConnection(prev)
-                PacketDistributor.sendToServer(WaterslideAnchorClearPayload())
+                PacketDistributor.sendToServer(clear)
             }
         }
         lastSlot = selected

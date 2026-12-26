@@ -14,6 +14,7 @@ import net.omori_sunny.create_waterparked.client.editor.WaterslideEditSounds
 import net.omori_sunny.create_waterparked.client.editor.WaterslideEditorRenderTypes
 import net.omori_sunny.create_waterparked.client.editor.WaterslideRadiusEdit
 import net.omori_sunny.create_waterparked.client.editor.WaterslideSectorEdit
+import net.omori_sunny.create_waterparked.client.editor.WaterparkedToolArbiter
 import org.joml.Matrix4f
 import kotlin.math.abs
 
@@ -102,9 +103,10 @@ abstract class SlideControlPointEditor(val id: String) {
     open fun debugResolveOk(): Boolean = try { points().isNotEmpty() } catch (t: Throwable) { false }
 
     private fun clear() {
-        onClear()
         dragging = false
         dragKey = null
+        currentReadout = null
+        onClear()
     }
 
     private fun pick(eye: Vec3, view: Vec3): ControlPoint? =
@@ -119,8 +121,7 @@ abstract class SlideControlPointEditor(val id: String) {
             currentReadout = null
             return clear()
         }
-        if (!holdsWrench(player)) return clear()
-        if (ghostComboOwnsClick(player)) return clear()
+        if (!holdsWrench(player) || !WaterparkedToolArbiter.available(mc)) return clear()
         if (otherDragging()) return
 
         val eye = toLocal(player.eyePosition)
@@ -130,7 +131,7 @@ abstract class SlideControlPointEditor(val id: String) {
 
         if (dragging) {
             val point = points().firstOrNull { it.key == dragKey } ?: return clear()
-            val raw = rawValue(point, eye, view) ?: return clear()
+            val raw = rawValue(point, eye, view) ?: return if (useDown) Unit else clear()
             val snapped = snap(point, raw)
             applyValue(point, snapped)
             currentReadout = readout(point, snapped) ?: statusReadout()
@@ -139,14 +140,23 @@ abstract class SlideControlPointEditor(val id: String) {
                 commit(point)
                 clear()
                 lastSoundValue = Double.NaN
-                WaterslideEditSounds.playCommitSuccess()
             }
             return
         }
 
         currentReadout = null
-        if (!useDown || suppressGrabUntilUseRelease) return
-        val hit = pick(eye, view) ?: return
+    }
+
+    private fun hovered(mc: Minecraft): ControlPoint? {
+        val player = mc.player ?: return null
+        if (!active() || !holdsWrench(player) || suppressGrabUntilUseRelease || otherDragging()) return null
+        val hit = pick(toLocal(player.eyePosition),toLocalDir(player.getViewVector(1f)).normalize()) ?: return null
+        val limit = mc.hitResult?.takeIf { it.type != net.minecraft.world.phys.HitResult.Type.MISS }?.location?.distanceTo(player.eyePosition)
+        val depth = player.eyePosition.distanceTo(toRender(hit.pos)) - hit.pickRadius
+        return hit.takeIf { depth <= player.blockInteractionRange() && (limit == null || depth <= limit + .05) }
+    }
+
+    private fun start(hit: ControlPoint) {
         dragging = true
         dragKey = hit.key
         lastSoundValue = Double.NaN
@@ -164,14 +174,13 @@ abstract class SlideControlPointEditor(val id: String) {
     }
 
     fun isHoveringOrDragging(mc: Minecraft): Boolean {
+        if (!WaterparkedToolArbiter.available(mc)) return false
         if (dragging) return true
         val player = mc.player ?: return false
         if (!mc.options.keyUse.isDown) return false
         if (!active()) return false
         if (!holdsWrench(player)) return false
-        val eye = toLocal(player.eyePosition)
-        val view = toLocalDir(player.getViewVector(1f)).normalize()
-        return pick(eye, view) != null
+        return hitDepth(mc) != null
     }
 
     fun renderControlPoints(
@@ -224,6 +233,22 @@ abstract class SlideControlPointEditor(val id: String) {
         private val editors = LinkedHashMap<String, SlideControlPointEditor>()
 
         private var suppressGrabUntilUseRelease = false
+
+        fun unregister(editor: SlideControlPointEditor) {
+            if (editors.remove(editor.id, editor)) editor.clear()
+            if (editors.isEmpty()) suppressGrabUntilUseRelease = false
+        }
+        fun hitDepth(mc: Minecraft): Double? {
+            val editor = editors.values.firstOrNull { it.active() } ?: return null
+            if (editor.dragging) return 0.0
+            val hit = editor.hovered(mc) ?: return null
+            return WaterparkedToolArbiter.handleDepth(mc,editor.toRender(hit.pos),hit.pickRadius)
+        }
+        fun press(mc: Minecraft): Boolean {
+            val editor = editors.values.firstOrNull { it.active() } ?: return false
+            if (!editor.dragging) editor.start(editor.hovered(mc) ?: return false)
+            return true
+        }
 
         @JvmStatic
         fun suppressNextGrab() {
@@ -303,11 +328,7 @@ abstract class SlideControlPointEditor(val id: String) {
             editors.values.any { it !== this && it.isDragging() }
 
     private fun holdsWrench(player: Player): Boolean =
-        AllItems.WRENCH.isIn(player.mainHandItem) || AllItems.WRENCH.isIn(player.offhandItem)
-
-    private fun ghostComboOwnsClick(player: Player): Boolean =
-        player.mainHandItem.`is`(AllItems.WRENCH.get()) &&
-            player.offhandItem.item is net.minecraft.world.item.BlockItem
+        AllItems.WRENCH.isIn(player.mainHandItem)
 
     private fun raySphere(ro: Vec3, rd: Vec3, center: Vec3, radius: Double): Boolean {
         val oc = ro.subtract(center)

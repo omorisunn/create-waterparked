@@ -1,63 +1,136 @@
 package net.omori_sunny.create_waterparked.network
 
-import dev.ryanhcode.sable.api.sublevel.SubLevelContainer
-import dev.ryanhcode.sable.sublevel.ServerSubLevel
-import dev.silvergold.simulatedcoasters.track.CoasterTrackGauge
-import net.omori_sunny.create_waterparked.CreateWaterparked
-import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity
+import com.simibubi.create.AllItems
+import dev.silvergold.simulatedcoasters.track.CoasterPeerCurveHandleLengths
 import net.minecraft.core.BlockPos
 import net.minecraft.network.RegistryFriendlyByteBuf
-import net.minecraft.network.codec.ByteBufCodecs
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload
 import net.minecraft.resources.ResourceLocation
-import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.level.Level
 import net.neoforged.neoforge.network.handling.IPayloadContext
+import net.omori_sunny.create_waterparked.CreateWaterparked
+import net.omori_sunny.create_waterparked.content.registry.ModItems
+import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity
+import net.omori_sunny.create_waterparked.game.SlideEditFailure.*
+import net.omori_sunny.create_waterparked.game.WaterslideTrackPlacement as Placement
+import net.omori_sunny.create_waterparked.game.physics.SlideSpace
 
-// Radius edit packet.
-class WaterslideRadiusEditPayload(val anchorPos: BlockPos, val radius: Float) : CustomPacketPayload {
+class WaterslideRadiusEditPayload private constructor(
+    val anchorPos: BlockPos, val radius: Float, private val expected: SlideEditStamp?
+) : CustomPacketPayload {
+    constructor(anchorPos: BlockPos, radius: Float) : this(anchorPos, radius, null)
+
+    /** Retain the state seen at mouse-down, not the potentially newer one seen on release. */
+    fun withRadius(radius: Float) = WaterslideRadiusEditPayload(anchorPos, radius, expected)
 
     override fun type(): CustomPacketPayload.Type<out CustomPacketPayload> = TYPE
 
     fun handleOnServer(ctx: IPayloadContext) {
         ctx.enqueueWork {
-            val player = ctx.player() ?: return@enqueueWork
-            if (player !is ServerPlayer) return@enqueueWork
-            val level = player.serverLevel()
-            val anchor = resolveAnchor(level, anchorPos) ?: return@enqueueWork
-            val range = CoasterTrackGauge.maxCoasterCurvePacketInteractionRangeBlocks().toDouble()
-            if (!player.canInteractWithBlock(anchor.globalPos, range)) return@enqueueWork
-            anchor.be.setRadius(radius)
+            val player = ctx.player() as? ServerPlayer ?: return@enqueueWork
+            apply(player)
         }
     }
 
-    private data class AnchorTarget(val be: WaterslideAnchorBlockEntity, val globalPos: BlockPos)
-
-    private fun resolveAnchor(level: ServerLevel, pos: BlockPos): AnchorTarget? {
-        (level.getBlockEntity(pos) as? WaterslideAnchorBlockEntity)?.let {
-            return AnchorTarget(it, pos)
+    private fun apply(player: ServerPlayer) {
+        val stack = player.mainHandItem
+        if (!AllItems.WRENCH.isIn(stack) && stack.item !== ModItems.BRASS_PLIER) {
+            DENIED.reject(player)
+            return
         }
-        val subLevels = SubLevelContainer.getContainer(level)?.allSubLevels ?: return null
-        var last: AnchorTarget? = null
-        for (raw in subLevels) {
-            val sub = raw as? ServerSubLevel ?: continue
-            val candidate = pos.offset(sub.getPlot().getCenterBlock())
-            val be = level.getBlockEntity(candidate) as? WaterslideAnchorBlockEntity ?: continue
-            last = AnchorTarget(be, candidate)
-        }
-        return last
+        val be = Placement.editableNeighborhood(player, anchorPos) ?: return
+        if (be.anchorPeerCurvesView.isEmpty()) MISSING.reject(player)
+        else if (!SlideEditStamp.matches(expected, SlideEditStamp.capture(player.serverLevel(), anchorPos))) STALE.reject(player)
+        else be.editRadius(radius)?.reject(player)
     }
 
     companion object {
+        fun forEdit(level: Level, anchorPos: BlockPos, radius: Float) =
+            WaterslideRadiusEditPayload(anchorPos.immutable(), radius, SlideEditStamp.capture(level, anchorPos))
+
         val TYPE: CustomPacketPayload.Type<WaterslideRadiusEditPayload> = CustomPacketPayload.Type(
             ResourceLocation.fromNamespaceAndPath(CreateWaterparked.ID, "waterslide_radius_edit")
         )
 
-        val STREAM_CODEC: StreamCodec<RegistryFriendlyByteBuf, WaterslideRadiusEditPayload> = StreamCodec.composite(
-            BlockPos.STREAM_CODEC, WaterslideRadiusEditPayload::anchorPos,
-            ByteBufCodecs.FLOAT, WaterslideRadiusEditPayload::radius,
-            ::WaterslideRadiusEditPayload
+        val STREAM_CODEC: StreamCodec<RegistryFriendlyByteBuf, WaterslideRadiusEditPayload> = StreamCodec.of(
+            { buf, value ->
+                buf.writeBlockPos(value.anchorPos)
+                buf.writeFloat(value.radius)
+                SlideEditStamp.write(buf, value.expected)
+            },
+            { buf -> WaterslideRadiusEditPayload(buf.readBlockPos(), buf.readFloat(), SlideEditStamp.read(buf)) }
         )
+    }
+}
+
+/** The BE has no synchronized geometry counter. Compare a stable version of its editable state instead. */
+internal data class SlideEditStamp(val space: String, val revision: Long) {
+    companion object {
+        fun matches(expected: SlideEditStamp?, current: SlideEditStamp?): Boolean = expected != null && expected == current
+
+        fun capture(level: Level, vararg positions: BlockPos) = capture(level, positions, null)
+
+        fun captureEdge(level: Level, a: BlockPos, b: BlockPos) = capture(level, arrayOf(a), b)
+
+        private fun capture(level: Level, positions: Array<out BlockPos>, onlyPeer: BlockPos?): SlideEditStamp? {
+            if (positions.isEmpty() || !level.hasChunkAt(positions.first())) return null
+            var revision = 1L
+            fun mix(value: Long) { revision = 1000003L * revision + value }
+            val space = SlideSpace.ofLevelAndSub(level, positions.first())
+            fun anchor(pos: BlockPos): WaterslideAnchorBlockEntity? {
+                if (!level.hasChunkAt(pos) || SlideSpace.ofLevelAndSub(level, pos) != space) return null
+                return level.getBlockEntity(pos) as? WaterslideAnchorBlockEntity
+            }
+            fun mixAnchor(be: WaterslideAnchorBlockEntity) {
+                mix(be.blockPos.asLong())
+                mix(if (be.legacySlideGeometry) 0L else 1L)
+                mix(be.mountingFace.ordinal.toLong())
+                mix(be.radius.toBits().toLong())
+                mix(be.rawSlideLift().toBits().toLong())
+                mix(be.openEndExtensionBlocks.toBits().toLong())
+                mix(be.jointBankRadians.toBits().toLong())
+            }
+            for (pos in positions) {
+                val be = anchor(pos) ?: return null
+                mixAnchor(be)
+                if (onlyPeer != null && onlyPeer !in be.anchorPeerCurvesView) return null
+                for ((peer, curve) in be.anchorPeerCurvesView.entries.sortedBy { it.key.asLong() }) {
+                    if (onlyPeer != null && onlyPeer != peer) continue
+                    val other = anchor(peer) ?: return null
+                    mixAnchor(other)
+                    mix(if (curve.isPrimary) 1L else 0L)
+                    mix((be.curveProfileFor(peer)?.hashCode() ?: 0).toLong())
+                    mix((other.curveProfileFor(pos)?.hashCode() ?: 0).toLong())
+                    mix(curve.smoothing?.first?.toLong() ?: -1L)
+                    mix(curve.smoothing?.second?.toLong() ?: -1L)
+                    CoasterPeerCurveHandleLengths.getCanonicalLengths(curve)?.let { lengths ->
+                        mix(lengths.first.toFloat().toBits().toLong())
+                        mix(lengths.second.toFloat().toBits().toLong())
+                    }
+                    val origin = net.minecraft.world.phys.Vec3.atLowerCornerOf(pos)
+                    for (v in listOf(curve.starts.first.subtract(origin), curve.starts.second.subtract(origin),
+                            curve.axes.first, curve.axes.second, curve.normals.first, curve.normals.second)) {
+                        // Create synchronizes relative starts. Keep precision at distant plot coordinates.
+                        mix(v.x.toFloat().toBits().toLong())
+                        mix(v.y.toFloat().toBits().toLong())
+                        mix(v.z.toFloat().toBits().toLong())
+                    }
+                }
+            }
+            return SlideEditStamp(space.cacheKey(level), revision)
+        }
+
+        fun write(buf: RegistryFriendlyByteBuf, stamp: SlideEditStamp?) {
+            buf.writeBoolean(stamp != null)
+            if (stamp != null) {
+                buf.writeUtf(stamp.space, 512)
+                buf.writeLong(stamp.revision)
+            }
+        }
+
+        fun read(buf: RegistryFriendlyByteBuf): SlideEditStamp? =
+            if (buf.readBoolean()) SlideEditStamp(buf.readUtf(512), buf.readLong()) else null
     }
 }

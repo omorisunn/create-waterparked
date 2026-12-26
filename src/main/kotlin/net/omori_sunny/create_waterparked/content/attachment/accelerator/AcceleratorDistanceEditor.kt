@@ -92,7 +92,8 @@ class AcceleratorDistanceEditor(bePos: BlockPos) :
         if (span.lengthSqr() < 1.0E-8) return
         val unit = span.normalize()
         val (lateral, _) = SlideCurveGeometry.stableFrame(tangent)
-        val side = toRenderDir(lateral).scale(HEAD_HALF)
+        val phi = Math.toRadians(direction())
+        val side = toRenderDir(lateral.scale(kotlin.math.cos(phi)).subtract(tangent.scale(kotlin.math.sin(phi)))).scale(HEAD_HALF)
         val back = tip.subtract(unit.scale(HEAD_LENGTH))
         val consumer = bufferSource.getBuffer(WaterslideEditorRenderTypes.COLORED_QUADS)
         fun stroke(a: Vec3, b: Vec3) {
@@ -141,7 +142,7 @@ class AcceleratorDistanceEditor(bePos: BlockPos) :
         }
         net.neoforged.neoforge.network.PacketDistributor.sendToServer(
             net.omori_sunny.create_waterparked.network.SlideAttachmentEditPayload(
-                bePos, "accelDir", currentValue(point).toFloat()
+                bePos, "accelDir", currentValue(point).toFloat(), clientBe()?.bindingRev ?: return
             )
         )
     }

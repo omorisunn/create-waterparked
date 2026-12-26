@@ -32,7 +32,7 @@ import kotlin.math.cos
 // slide space over a contraption, anchors decode from captured NBT and the frame moves with it
 object ContraptionSlideSpaces {
 
-    private data class Signed(val signature: Int, val data: Map<BlockPos, WaterslideAnchorBlockEntity>)
+    private data class Signed(val uuid: java.util.UUID, val signature: Int, val data: Map<BlockPos, WaterslideAnchorBlockEntity>)
 
     // entity-id -> decoded anchor data; invalidated when the captured NBT changes
     private val cache = HashMap<Int, Signed>()
@@ -44,7 +44,7 @@ object ContraptionSlideSpaces {
         val id = entity.id
         val sig = blockDataSignature(contraption)
         val cached = cache[id]
-        if (cached != null && cached.signature == sig) return cached.data
+        if (cached != null && cached.uuid == entity.uuid && cached.signature == sig) return cached.data
         val registries = entity.level()?.registryAccess()
         val out = HashMap<BlockPos, WaterslideAnchorBlockEntity>()
         for ((localPos, info) in contraption.blocks) {
@@ -69,63 +69,33 @@ object ContraptionSlideSpaces {
             }
             out[localPos.immutable()] = anchor
         }
-        cache[id] = Signed(sig, out)
-        // empty anchors fill from contraption fluid, water is never consumed
-        applyAutoWater(entity, out)
-        if (carriesSlides(entity)) {
-            CreateWaterparked.LOGGER.debug(
-                "[ContraptionSlide] decode entity={} anchors={} anchorHasWater=[{}] scanForWater={} autoWaterRan={}",
-                entity.id, out.size,
-                out.values.joinToString(",") { it.hasWater().toString() },
-                scanForWater(entity),
-                out.values.any { it.hasWater() } || scanForWater(entity)
-            )
-        }
+        cache[id] = Signed(entity.uuid, sig, out)
         return out
     }
 
-    // auto water from the contraption fluid storage, no consumption
-    private fun applyAutoWater(entity: AbstractContraptionEntity, anchors: Map<BlockPos, WaterslideAnchorBlockEntity>) {
-        if (anchors.isEmpty()) return
-        // anchor tanks are the water source, other containers are best effort
-        val hasWater = anchors.values.any { it.hasWater() } || scanForWater(entity)
-        if (!hasWater) return
-        for ((pos, be) in anchors) {
-            if (!be.hasWater()) be.refillWater()
-            try {
-                for (peer in be.anchorPeerCurvesView.keys) be.setCurveWatered(peer, true)
-            } catch (_: Throwable) {
+    // Only invoked once per tick on the logical server. Decoding never mutates storage.
+    fun drain(level: ServerLevel, entity: AbstractContraptionEntity) {
+        val con = entity.contraption ?: return
+        val anchors = decode(entity)
+        val handler = runCatching { con.storage.fluids }.getOrNull()
+        for ((pos,be) in anchors.entries.sortedBy { it.key.asLong() }) {
+            val tag = con.blocks[pos]?.nbt() ?: continue
+            if (be.legCount() == 0) continue
+            if (!be.hasWater() && handler != null) {
+                val inlet = be.fluidView(false)
+                for (i in 0 until handler.tanks) {
+                    val stack = handler.getFluidInTank(i)
+                    if (!inlet.isFluidValid(0,stack)) continue
+                    val moved = net.neoforged.neoforge.fluids.FluidUtil.tryFluidTransfer(inlet,handler,
+                        stack.copyWithAmount(minOf(250,stack.amount)),true)
+                    if (!moved.isEmpty) break
+                }
             }
+            if (!be.hasWater()) continue
+            net.omori_sunny.create_waterparked.game.water.SlideWaterManager.tickServer(level,be)
+            be.writeCapturedTank(tag,level.registryAccess())
         }
-        CreateWaterparked.LOGGER.debug("[ContraptionSlide] auto-watered {} anchor(s) on contraption {}", anchors.size, entity.id)
-    }
-
-    // true when any non anchor container carries water
-    private fun scanForWater(entity: AbstractContraptionEntity): Boolean {
-        val contraption = entity.contraption ?: return false
-        for (info in contraption.blocks.values) {
-            val nbt = info.nbt() ?: continue
-            if (nbtHasWater(nbt)) return true
-        }
-        return false
-    }
-
-    // recursive scan for fluid stacks that name water
-    private fun nbtHasWater(nbt: Tag): Boolean {
-        if (nbt !is CompoundTag) return false
-        if (nbt.contains("Amount") && nbt.getInt("Amount") > 0) {
-            val id = when {
-                nbt.contains("Id") -> nbt.getString("Id")
-                nbt.contains("FluidName") -> nbt.getString("FluidName")
-                else -> null
-            }
-            if (id?.contains("water", ignoreCase = true) == true) return true
-        }
-        for (key in nbt.allKeys) {
-            val child = nbt.get(key)
-            if (child is CompoundTag && nbtHasWater(child)) return true
-        }
-        return false
+        cache[entity.id] = Signed(entity.uuid,blockDataSignature(con),anchors)
     }
 
     private fun blockDataSignature(contraption: Contraption): Int {
@@ -177,7 +147,6 @@ object ContraptionSlideSpaces {
                 if (carriesSlides(e)) {
                     tracked.getOrPut(lvl.dimension()) { HashSet() }.add(e.id)
                     // one time water computation at assembly, then push the field to players
-                    net.omori_sunny.create_waterparked.game.water.ContraptionWaterSimulation.fieldsFor(lvl, e)
                     net.omori_sunny.create_waterparked.game.water.ContraptionWaterSimulation.syncToPlayers(lvl, e)
                 }
             }
@@ -186,7 +155,9 @@ object ContraptionSlideSpaces {
             Consumer { event: EntityLeaveLevelEvent ->
                 val e = event.entity
                 val id = if (e is AbstractContraptionEntity) e.id else return@Consumer
-                for (set in tracked.values) set.remove(id)
+                if (e.level() !is ServerLevel) return@Consumer
+                cache.remove(id); prevPose.remove(id)
+                tracked[e.level().dimension()]?.remove(id)
             }
         )
     }
@@ -230,7 +201,6 @@ class ContraptionSlideSpaceAccess(
         ContraptionSlideSpaces.decode(entity)
     }
 
-    private var gravity: Vec3? = null
 
     private fun currentAngle(): Float = ContraptionSlideSpaces.angleOf(entity)
 
@@ -270,19 +240,7 @@ class ContraptionSlideSpaceAccess(
                 Blocks.AIR.defaultBlockState()
             }
 
-    override fun localGravity(): Vec3 {
-        gravity?.let { return it }
-        // rotate the world gravity (down) into contraption-local frame
-        val axis = rotationAxis()
-        val angle = currentAngle()
-        if (axis == null || (angle.toInt() % 360).toFloat() == 0.0f) {
-            gravity = Vec3(0.0, -32.0, 0.0)
-            return gravity!!
-        }
-        val down = Vec3(0.0, -1.0, 0.0)
-        gravity = VecHelper.rotate(down, -angle.toDouble(), axis).scale(32.0)
-        return gravity!!
-    }
+    override fun localGravity() = localVector(entity.position(),Vec3(0.0,-32.0,0.0))
 
     // structure velocity at a local point, linear plus rotational terms
     override fun worldVelocityAt(localPos: Vec3): Vec3 {
@@ -292,7 +250,7 @@ class ContraptionSlideSpaceAccess(
         val axis = rotationAxis()
         if (axis == null) return anchorVel
         val angle = currentAngle()
-        val angleDelta = angle - (prev?.second ?: angle) // degrees since last tick
+        val angleDelta = net.minecraft.util.Mth.wrapDegrees(angle - (prev?.second ?: angle))
         if (kotlin.math.abs(angleDelta) < 1.0E-5) return anchorVel
         val omega = Math.toRadians(angleDelta.toDouble()) * 20.0 // rad/s
 

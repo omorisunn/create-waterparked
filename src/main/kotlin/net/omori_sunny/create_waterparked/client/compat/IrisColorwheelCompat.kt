@@ -35,16 +35,18 @@ object IrisColorwheelCompat {
     @JvmStatic
     fun waterShadingActive(): Boolean =
         ModClientConfig.shaderWaterCompat() &&
-            irisPresent() && colorwheelPresent() && shadersInUse()
+            irisPresent() && colorwheelPresent() && shadersInUse() && ShaderpackWaterAdapters.active() != null
 
     // active pack name, resolved from folder name, display name and markers
     @JvmStatic
     fun shaderpackName(): String? {
+        if (!irisPresent()) return null
         return try {
             val iris = gameDir().resolve("config/iris.properties")
+            val stamp = Files.getLastModifiedTime(iris).toMillis()
+            if (stamp == cachedStamp && cachedResolved != null) return cachedResolved
             val raw = readFirstValue(iris, "shaderPack=")?.trim() ?: return null
             if (raw.isEmpty()) return null
-            val stamp = Files.getLastModifiedTime(iris).toMillis()
             if (raw != cachedRaw || stamp != cachedStamp || cachedResolved == null) {
                 cachedRaw = raw
                 cachedStamp = stamp

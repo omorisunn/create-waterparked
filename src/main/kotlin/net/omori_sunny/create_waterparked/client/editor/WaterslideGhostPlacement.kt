@@ -5,7 +5,6 @@ import com.simibubi.create.content.trains.track.BezierConnection
 import dev.silvergold.simulatedcoasters.client.track.CoasterAnchorClientSpace
 import net.createmod.catnip.outliner.Outliner
 import net.omori_sunny.create_waterparked.CreateWaterparked
-import net.omori_sunny.create_waterparked.config.ModClientConfig
 import net.omori_sunny.create_waterparked.config.ModConfig
 import net.omori_sunny.create_waterparked.content.waterslide.GhostBlockEntry
 import net.omori_sunny.create_waterparked.content.waterslide.SectorMaterial
@@ -16,22 +15,15 @@ import net.omori_sunny.create_waterparked.network.WaterslideGhostPlacePayload
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
-import net.minecraft.world.InteractionHand
-import net.minecraft.world.InteractionResult
 import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.Level
-import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import net.neoforged.api.distmarker.Dist
 import net.neoforged.api.distmarker.OnlyIn
 import net.neoforged.neoforge.client.event.ClientTickEvent
-import net.neoforged.neoforge.client.event.InputEvent
-import net.neoforged.neoforge.common.util.TriState
-import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent
 import net.neoforged.neoforge.network.PacketDistributor
-import kotlin.math.abs
 
 @OnlyIn(Dist.CLIENT)
 object WaterslideGhostPlacement {
@@ -61,7 +53,6 @@ object WaterslideGhostPlacement {
 
     private var hovered: GhostPick? = null
     private var mining: MiningState? = null
-    private var mineHover: GhostPick? = null
     private var crackStage = -1
     private var crackCell: BlockPos? = null
     private var minedRecentlyAt = 0L
@@ -72,107 +63,25 @@ object WaterslideGhostPlacement {
     fun ghostPlacementStack(player: net.minecraft.world.entity.player.Player): ItemStack? {
         if (!player.mainHandItem.`is`(com.simibubi.create.AllItems.WRENCH.get())) return null
         val off = player.offhandItem
-        if (off.item !is BlockItem) return null
+        if (!WaterparkedToolArbiter.material(off)) return null
         return off
     }
 
-    @JvmStatic
-    fun onUseItemKey(event: InputEvent.InteractionKeyMappingTriggered) {
-        if (!event.isUseItem) return
-        val mc = Minecraft.getInstance()
-        val player = mc.player ?: return
-        if (player.isShiftKeyDown) return
-        if (WaterslideClipboardPaste.isActive()) return
-        if (WaterslideClipboardPaste.isActive()) return
-        if (player.mainHandItem.item is net.minecraft.world.item.AxeItem) {
-            val pick = minePickAtCursor(mc) ?: return
-            event.setCanceled(true)
-            event.setSwingHand(true)
-            beginMine(mc, pick)
-            return
-        }
-        val stack = ghostPlacementStack(player) ?: return
-        val pick = pickAtCursor(mc) ?: return
-        event.setCanceled(true)
-        event.setSwingHand(true)
-        place(mc, pick, stack)
-    }
+    // Mining is a use action. Never replace the vanilla attack hit with a synthetic block.
+    @JvmStatic fun fakeGhostHit(mc: Minecraft): net.minecraft.world.phys.BlockHitResult? = null
 
-    @JvmStatic
-    fun onRightClickBlock(event: PlayerInteractEvent.RightClickBlock) {
-        if (!event.level.isClientSide) return
-        val player = event.entity ?: return
-        if (WaterslideClipboardPaste.isActive()) return
-        if (player.mainHandItem.item is net.minecraft.world.item.AxeItem) {
-            if (player.isShiftKeyDown) return
-            val mc = Minecraft.getInstance()
-            val pick = minePickAtCursor(mc) ?: return
-            event.isCanceled = true
-            event.cancellationResult = InteractionResult.SUCCESS
-            beginMine(mc, pick)
-            return
-        }
-        val stack = ghostPlacementStack(player) ?: return
-        if (player.isShiftKeyDown) return
-        val mc = Minecraft.getInstance()
-        val pick = pickAtCursor(mc) ?: return
-        event.isCanceled = true
-        event.cancellationResult = InteractionResult.SUCCESS
-        place(mc, pick, stack)
-    }
-
-    @JvmStatic
-    fun onRightClickItem(event: PlayerInteractEvent.RightClickItem) {
-        if (!event.level.isClientSide) return
-        val player = event.entity ?: return
-        val mc = Minecraft.getInstance()
-        if (WaterslideClipboardPaste.isActive()) return
-        if (player.mainHandItem.item is net.minecraft.world.item.AxeItem) {
-            if (player.isShiftKeyDown) return
-            val pick = minePickAtCursor(mc) ?: return
-            event.isCanceled = true
-            event.cancellationResult = InteractionResult.SUCCESS
-            beginMine(mc, pick)
-            return
-        }
-        val stack = ghostPlacementStack(player) ?: return
-        if (player.isShiftKeyDown) return
-        val pick = pickAtCursor(mc) ?: return
-        event.isCanceled = true
-        event.cancellationResult = InteractionResult.SUCCESS
-        place(mc, pick, stack)
-    }
-
-    @JvmStatic
-    fun onAttackKey(event: InputEvent.InteractionKeyMappingTriggered) {
-        if (!event.isAttack) return
-        val mc = Minecraft.getInstance()
-        if (mc.screen != null) return
-        if (minePickAtCursor(mc) == null) return
-        event.setCanceled(true)
-        event.setSwingHand(false)
-    }
-
-    @JvmStatic
-    fun fakeGhostHit(mc: Minecraft): net.minecraft.world.phys.BlockHitResult? {
-        val pick = mineHover ?: return null
+    internal fun candidate(mc: Minecraft): GhostPick? {
         val player = mc.player ?: return null
-        val view = player.getViewVector(1f)
-        return net.minecraft.world.phys.BlockHitResult(
-            player.eyePosition.add(view.scale(0.5)),
-            net.minecraft.core.Direction.getNearest(view),
-            pick.worldCell,
-            false
-        )
+        if (player.isShiftKeyDown || WaterslideClipboardPaste.isActive()) return null
+        return if (player.mainHandItem.item is net.minecraft.world.item.AxeItem) minePickAtCursor(mc) else pickAtCursor(mc)
     }
 
-    @JvmStatic
-    fun onLeftClickBlock(event: PlayerInteractEvent.LeftClickBlock) {
-        if (!event.level.isClientSide) return
-        val mc = Minecraft.getInstance()
-        if (minePickAtCursor(mc) == null) return
-        event.isCanceled = true
-        event.setUseItem(TriState.FALSE)
+    internal fun commit(mc: Minecraft): Boolean {
+        val pick = candidate(mc) ?: return false
+        val player = mc.player ?: return false
+        if (player.mainHandItem.item is net.minecraft.world.item.AxeItem) beginMine(mc,pick)
+        else place(mc,pick,ghostPlacementStack(player) ?: return false)
+        return true
     }
 
     @JvmStatic
@@ -181,8 +90,8 @@ object WaterslideGhostPlacement {
         val player = mc.player ?: return clear()
         val level = mc.level ?: return clear()
 
+        if (!WaterparkedToolArbiter.available(mc)) return clear()
         updateHover(mc, level, player)
-        mineHover = minePickAtCursor(mc)
         tickMining(mc, player, level)
     }
 
@@ -237,15 +146,12 @@ object WaterslideGhostPlacement {
         if (WaterslideClipboardPaste.isActive()) return null
         val pick = wallPickAtCursor(mc) ?: return null
         if (WaterslideSectorEdit.isPendingSectorEdit()) return null
-        // no support-hover suppression: this pick only runs under the
-        // wrench+offhand-block combo, and the support editor already yields
-        // that combo - the old suppression here is what swallowed the click
-        // whenever the wall hovered over support geometry
         val placed = WaterslideSectorLayout.place(pick.be.sectorConfigFor(pick.peer))
         val sector = WaterslideSectorLayout.sectorAt(placed, pick.angle) ?: return null
         if (sector.sector.material != SectorMaterial.BLOCK && sector.sector.material != SectorMaterial.OPEN) return null
         if (blockedByRealBlock(mc, pick)) return null
-        if (pick.be.ghostBlockAtCell(pick.peer, pick.cell) != null) return null
+        if (pick.be.ghostBlockCount(pick.peer) >= ModConfig.maxGhostBlocksPerCurve() ||
+            pick.be.ghostBlockAtCell(pick.peer, pick.cell) != null) return null
         return pick
     }
 
@@ -259,21 +165,14 @@ object WaterslideGhostPlacement {
         val player = mc.player ?: return null
         val level = mc.level ?: return null
         if (WaterslideSectorEdit.isPendingSectorEdit()) return null
-        if (WaterslideSupportEdit.hoveredPick() != null) return null
-        val eye = player.eyePosition
-        val view = player.getViewVector(1f)
-        val rayEnd = eye.add(view.scale(6.0))
+        val ray = WaterparkedToolRay.current(mc) ?: return null
+        val eye = ray.eye
+        val rayEnd = ray.end
         var best: GhostPick? = null
-        var bestD = Double.MAX_VALUE
-        val anchors = LinkedHashMap<WaterslideAnchorBlockEntity, Boolean>()
-        for (be in net.omori_sunny.create_waterparked.client.render.WaterslideCurveRenderer.clientAnchors()) {
-            if (!be.isRemoved) anchors[be] = true
-        }
-        for (pos in net.omori_sunny.create_waterparked.game.SlideAnchorIndex.all(level)) {
-            val be = level.getBlockEntity(pos) as? WaterslideAnchorBlockEntity ?: continue
-            if (!be.isRemoved) anchors[be] = true
-        }
-        for (be in anchors.keys) {
+        var bestD = ray.limit + ToolDepthRules.EPS
+        val anchors = net.omori_sunny.create_waterparked.client.render.WaterslideCurveRenderer.clientAnchors()
+        for (be in anchors) {
+            if (be.level !== level || be.isRemoved) continue
             val ctx = SableClientEdit.resolve(level, be.blockPos) ?: continue
             val sub = ctx.sub
             for ((peer, entries) in be.ghostBlocks) {
@@ -294,7 +193,7 @@ object WaterslideGhostPlacement {
                         angle = entry.angle,
                         surfacePlot = Vec3.ZERO,
                         cell = entry.cell,
-                        worldSurface = Vec3.atCenterOf(worldCell),
+                        worldSurface = hit.get(),
                         worldCell = worldCell
                     )
                 }
@@ -333,7 +232,10 @@ object WaterslideGhostPlacement {
         val center = curve.getPosition(entry.t.toDouble())
         val tangent = dev.silvergold.simulatedcoasters.track.CoasterBezierRailFrames.unitTangentAt(curve, entry.t)
         val (lat, up) = net.omori_sunny.create_waterparked.game.SlideCurveGeometry.stableFrame(tangent)
-        val outer = radius + (net.omori_sunny.create_waterparked.config.ModConfig.wallThickness() - 0.1f)
+        val profile = net.omori_sunny.create_waterparked.game.SlideCurveGeometry.sectionSampler(level,curve)(entry.t)
+        val scale = profile?.let { net.omori_sunny.create_waterparked.game.SlideProfile.multiplierAt(it,entry.angle) } ?: 1f
+        val outer = net.omori_sunny.create_waterparked.game.flow.api.SlideAnchorLiftContract.outerRadius(
+            radius.toDouble(),ModConfig.wallThickness().toDouble(),scale.toDouble())
         val rad = Math.toRadians(entry.angle.toDouble())
         val dir = lat.scale(Math.cos(rad)).add(up.scale(Math.sin(rad)))
         val seat = center.add(dir.scale((outer - 0.5).toDouble()))
@@ -347,12 +249,7 @@ object WaterslideGhostPlacement {
     private fun wallPickAtCursor(mc: Minecraft): GhostPick? {
         val player = mc.player ?: return null
         val level = mc.level ?: return null
-        val realHit = mc.hitResult as? net.minecraft.world.phys.BlockHitResult
-        if (realHit != null &&
-            level.getBlockState(realHit.blockPos).block is net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlock
-        ) return null
-        val wall = WaterslideSectorEdit.marchWallHit(level, player.eyePosition, player.getViewVector(1f))
-            ?: return null
+        val wall = WaterparkedToolRay.current(mc)?.surface(includeOpen = true) ?: return null
         return toGhostPick(level, wall)
     }
 
@@ -365,17 +262,8 @@ object WaterslideGhostPlacement {
             CoasterAnchorClientSpace.toRenderWorld(level, anchor, coarsePlot)
         else
             coarsePlot
-        val player = Minecraft.getInstance().player
-        val eye = player?.eyePosition ?: coarseWorld
-        val view = player?.getViewVector(1f) ?: Vec3.ZERO
-        val refinedWorld = net.omori_sunny.create_waterparked.client.render.WaterslideGhostRenderer
-            .rayHitSurface(level, be, wall.curve, eye, view, BlockPos.containing(coarseWorld))
-            ?: coarseWorld
-        val surfacePlot = if (ctx.sub != null)
-            SableClientEdit.worldToPlot(ctx.sub, refinedWorld)
-        else
-            refinedWorld
-        val worldSurface = refinedWorld
+        val surfacePlot = coarsePlot
+        val worldSurface = coarseWorld
         val seat = run {
             val t = wall.t
             val center = wall.curve.getPosition(t.toDouble())
@@ -459,14 +347,14 @@ object WaterslideGhostPlacement {
 
     private fun tickMining(mc: Minecraft, player: net.minecraft.world.entity.player.Player, level: Level) {
         val mine = mining ?: return
-        if (!mc.options.keyUse.isDown) {
+        if (!mc.options.keyUse.isDown || player.isShiftKeyDown || player.mainHandItem.item !is net.minecraft.world.item.AxeItem) {
             cancelMining()
             return
         }
         val pick = minePickAtCursor(mc)
-        if (pick == null || pick.cell != mine.pick.cell) {
+        if (pick == null || pick.cell != mine.pick.cell || pick.be !== mine.pick.be || pick.peer != mine.pick.peer ||
+            mine.entry != pick.be.ghostBlockAtCell(pick.peer,pick.cell)) {
             cancelMining()
-            if (pick != null) beginMine(mc, pick)
             return
         }
         val state = mine.entry.state
@@ -517,7 +405,6 @@ object WaterslideGhostPlacement {
     fun clear() {
         hovered = null
         destroyHover = null
-        mineHover = null
         mining = null
         crackStage = -1
         crackCell = null

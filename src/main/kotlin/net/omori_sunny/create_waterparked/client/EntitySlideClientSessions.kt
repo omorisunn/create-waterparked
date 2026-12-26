@@ -29,59 +29,47 @@ object EntitySlideClientSessions {
         var trajectory: SlideTrajectory,
         var subLevelId: UUID?,
         var contraptionEntityId: Int?,
-        var startGameTime: Long,
-        var timeOffsetTicks: Double,
-        var targetOffsetTicks: Double,
+        var lastGameTime: Long,
+        var correction: Double = 0.0,
         var scaledTicks: Double = 0.0,
         var scale: Double = 1.0,
         var targetScale: Double = 1.0
     )
 
     private val sessions = HashMap<Int, Active>()
-    private var lastFrameTime = 0L
 
     @JvmStatic
     fun start(payload: SlideEntityTrajectoryPayload) {
         if (payload.samples.isEmpty()) return
         val level = Minecraft.getInstance().level ?: return
-        val origin = plotOffset(level, payload.subLevelId)
         val active = Active(
             payload.sessionId,
             payload.entityId,
-            SlideTrajectory(payload.samples.map { it.toSample(origin) }, SlideEndReason.EXITED, true),
+            SlideTrajectory(payload.samples.map { it.toSample() }, SlideEndReason.EXITED, true),
             payload.subLevelId,
             payload.contraptionEntityId,
-            payload.startGameTime,
-            0.0,
-            0.0
+            level.gameTime,
+            scaledTicks = (level.gameTime - payload.startGameTime).coerceAtLeast(0L).toDouble()
         )
         sessions[payload.entityId] = active
     }
 
     // trajectory replaced after a space handoff; restart the clock
     @JvmStatic
-    fun segment(payload: SlideEntityTrajectoryPayload) {
-        val active = sessions[payload.entityId] ?: return start(payload)
-        if (active.sessionId != payload.sessionId) return start(payload)
-        val level = Minecraft.getInstance().level ?: return
-        val origin = plotOffset(level, payload.subLevelId)
-        active.trajectory = SlideTrajectory(payload.samples.map { it.toSample(origin) }, SlideEndReason.EXITED, true)
-        active.subLevelId = payload.subLevelId
-        active.contraptionEntityId = payload.contraptionEntityId
-        active.startGameTime = payload.startGameTime
-        active.timeOffsetTicks = 0.0
-        active.targetOffsetTicks = 0.0
-        active.scaledTicks = 0.0
-        active.targetScale = 1.0
-    }
+    fun segment(payload: SlideEntityTrajectoryPayload) = start(payload)
 
     @JvmStatic
     @JvmOverloads
     fun sync(sessionId: Long, elapsedTicks: Int, timeScale: Float = 1f) {
         val active = sessions.values.firstOrNull { it.sessionId == sessionId } ?: return
+        advanceClock(Minecraft.getInstance().level ?: return, active)
         active.targetScale = timeScale.toDouble()
-        val drift = active.scaledTicks - elapsedTicks
-        active.targetOffsetTicks = if (kotlin.math.abs(drift) > 5) -drift.toDouble() else 0.0
+        val drift = elapsedTicks - active.scaledTicks
+        if (kotlin.math.abs(drift) > 5 || timeScale == 0f) {
+            active.scaledTicks = elapsedTicks.toDouble()
+            active.scale = active.targetScale
+            active.correction = 0.0
+        } else active.correction = if (kotlin.math.abs(drift) > 1) drift else 0.0
     }
 
     @JvmStatic
@@ -95,19 +83,16 @@ object EntitySlideClientSessions {
     @JvmStatic
     fun active(): Map<Int, Active> = sessions
 
-    // smooth the time correction toward the server clock, per render frame
+    // The renderer may skip an entire stretch of ticks (offscreen/late tracking).
     private fun advanceClock(level: Level, active: Active) {
-        if (lastFrameTime != level.gameTime) {
-            lastFrameTime = level.gameTime
-            sessions.values.forEach {
-                val diff = it.targetOffsetTicks - it.timeOffsetTicks
-                if (kotlin.math.abs(diff) > 0.01) it.timeOffsetTicks += diff * 0.2
-                if (it.targetScale < it.scale) it.scale = it.targetScale
-                else it.scale += (it.targetScale - it.scale) * 0.25
-                if (it.targetScale <= 0.0 && it.scale < 0.25) it.scale = 0.0
-                it.scaledTicks += it.scale
-            }
-        }
+        val ticks = (level.gameTime - active.lastGameTime).coerceAtLeast(0L)
+        active.lastGameTime = level.gameTime
+        if (ticks == 0L) return
+        val correction = active.correction.coerceIn(-.25 * ticks, .25 * ticks)
+        active.correction -= correction
+        if (active.targetScale < active.scale) active.scale = active.targetScale
+        else active.scale += (active.targetScale - active.scale) * (1.0 - Math.pow(.75, ticks.toDouble()))
+        active.scaledTicks += active.scale * ticks + correction
     }
 
     // null when there is no active ride or the entity is out of viewer range
@@ -117,12 +102,12 @@ object EntitySlideClientSessions {
         if (player != null && player.distanceToSqr(entity) > VIEWER_RANGE_SQ) return null
         val level = entity.level()
         advanceClock(level, active)
-        val elapsed = (active.scaledTicks + active.scale * partialTick + active.timeOffsetTicks) / 20.0
+        val elapsed = (active.scaledTicks + active.scale * partialTick) / 20.0
         if (elapsed < 0.0) return null
         val clamped = elapsed.coerceAtMost(active.trajectory.duration)
         val at = active.trajectory.sampleAt(clamped)
         return Pose(
-            toWorldPos(level, active, at.sample.position),
+            toWorldPos(level, active, at.sample.position) ?: return null,
             toWorldNormal(level, active, at.sample.tangent).normalize(),
             toWorldNormal(level, active, at.sample.up).normalize()
         )
@@ -130,23 +115,16 @@ object EntitySlideClientSessions {
 
     data class Pose(val position: Vec3, val tangent: Vec3, val up: Vec3 = Vec3(0.0, 1.0, 0.0))
 
-    private fun plotOffset(level: Level?, subLevelId: UUID?): Vec3? {
-        if (level == null || subLevelId == null) return null
-        val container = SubLevelContainer.getContainer(level) ?: return null
-        val sub = container.getSubLevel(subLevelId) as? ClientSubLevel ?: return null
-        return Vec3.atLowerCornerOf(sub.getPlot().getCenterBlock())
-    }
-
-    private fun toWorldPos(level: Level, session: Active, local: Vec3): Vec3 {
-        val sub = subLevel(level, session)
-        if (sub != null) {
-            val out = sub.logicalPose().transformPosition(JOMLConversion.toJOML(local), Vector3d())
+    // Tracking packets can arrive before the structure. Keep wire coordinates
+    // relative until it exists; meanwhile render the ordinary entity position.
+    private fun toWorldPos(level: Level, session: Active, local: Vec3): Vec3? {
+        if (session.subLevelId != null) {
+            val sub = subLevel(level, session) ?: return null
+            val plotPos = local.add(Vec3.atLowerCornerOf(sub.getPlot().getCenterBlock()))
+            val out = sub.logicalPose().transformPosition(JOMLConversion.toJOML(plotPos), Vector3d())
             return JOMLConversion.toMojang(out)
         }
-        val cp = contraption(level, session)
-        if (cp != null) {
-            return cp.toGlobalVector(local, 1.0f)
-        }
+        if (session.contraptionEntityId != null) return contraption(level, session)?.toGlobalVector(local, 1.0f)
         return local
     }
 

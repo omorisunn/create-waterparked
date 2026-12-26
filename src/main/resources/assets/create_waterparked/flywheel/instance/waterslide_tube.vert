@@ -4,8 +4,6 @@ out vec4 flw_tubeFlags;
 out vec4 flw_tubeExtra;
 
 const float BASE_WALL = 0.1;
-// keep in sync with WaterFlowSimulation.WATER_V_CYCLES_PER_BLOCK
-const float WATER_V_CYCLES_PER_BLOCK = 1.0;
 
 float arcLenTo(float v, vec3 c0, vec3 c1, vec3 c2, vec3 c3) {
     float sum = 0.0;
@@ -21,37 +19,49 @@ float arcLenTo(float v, vec3 c0, vec3 c1, vec3 c2, vec3 c3) {
     return sum;
 }
 
-float jitterHash13(vec3 p) {
-    p = fract(p * 0.1031);
-    p += dot(p, p.zyx + 31.32);
-    return fract((p.x + p.y) * p.z);
+// nine-slice folds mirrored from waterslide_tube.frag for the shaderpack vertex path
+float sliceCoordPx(float xBlocks, float texPx, float border) {
+    float centerW = texPx - 2.0 * border;
+    if (centerW < 1.0) return fract(xBlocks) * texPx;
+    return border + mod(xBlocks * texPx - border, centerW);
 }
 
-float jitterNoise3(vec3 p) {
-    vec3 i = floor(p);
-    vec3 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    float n000 = jitterHash13(i + vec3(0.0, 0.0, 0.0));
-    float n100 = jitterHash13(i + vec3(1.0, 0.0, 0.0));
-    float n010 = jitterHash13(i + vec3(0.0, 1.0, 0.0));
-    float n110 = jitterHash13(i + vec3(1.0, 1.0, 0.0));
-    float n001 = jitterHash13(i + vec3(0.0, 0.0, 1.0));
-    float n101 = jitterHash13(i + vec3(1.0, 0.0, 1.0));
-    float n011 = jitterHash13(i + vec3(0.0, 1.0, 1.0));
-    float n111 = jitterHash13(i + vec3(1.0, 1.0, 1.0));
-    float nx00 = mix(n000, n100, f.x);
-    float nx10 = mix(n010, n110, f.x);
-    float nx01 = mix(n001, n101, f.x);
-    float nx11 = mix(n011, n111, f.x);
-    float nxy0 = mix(nx00, nx10, f.y);
-    float nxy1 = mix(nx01, nx11, f.y);
-    return mix(nxy0, nxy1, f.z);
+float sliceAtlas(float xBlocks, float texPx, float border, float s0, float s1) {
+    return s0 + (sliceCoordPx(xBlocks, texPx, border) / texPx) * (s1 - s0);
 }
 
-float jitterFbm(vec3 p) {
-    return jitterNoise3(p) * 0.5
-        + jitterNoise3(p * 2.13 + 17.7) * 0.3
-        + jitterNoise3(p * 4.29 + 31.1) * 0.2;
+float wallUAtlas(float uBlocks, float texPx, float border, float s0, float s1, float su0, float su1) {
+    float bBlocks = border / texPx;
+    float p;
+    if (border >= 0.5 && su1 - su0 > 2.0 * bBlocks) {
+        if (uBlocks >= su0 && uBlocks < su0 + bBlocks) {
+            p = (uBlocks - su0) / bBlocks * border;
+        } else if (uBlocks > su1 - bBlocks && uBlocks <= su1) {
+            p = texPx - border + (uBlocks - (su1 - bBlocks)) / bBlocks * border;
+        } else {
+            p = sliceCoordPx(uBlocks, texPx, border);
+        }
+    } else {
+        p = sliceCoordPx(uBlocks, texPx, border);
+    }
+    return s0 + (p / texPx) * (s1 - s0);
+}
+
+float wallVAtlas(float vBlocks, float texPx, float border, float s0, float s1, float v0, float v1) {
+    float bBlocks = border / texPx;
+    float p;
+    if (border >= 0.5 && v1 - v0 > 2.0 * bBlocks) {
+        if (vBlocks >= v0 && vBlocks < v0 + bBlocks) {
+            p = (vBlocks - v0) / bBlocks * border;
+        } else if (vBlocks > v1 - bBlocks && vBlocks <= v1) {
+            p = texPx - border + (vBlocks - (v1 - bBlocks)) / bBlocks * border;
+        } else {
+            p = sliceCoordPx(vBlocks, texPx, border);
+        }
+    } else {
+        p = sliceCoordPx(vBlocks, texPx, border);
+    }
+    return s0 + (p / texPx) * (s1 - s0);
 }
 
 void flw_instanceVertex(in FlwInstance i) {
@@ -115,31 +125,7 @@ void flw_instanceVertex(in FlwInstance i) {
     float isCap = abs(ln.z) > 0.5 ? 1.0 : 0.0;
     flw_tubeFlags = vec4(isWater, boundaryFactor, isCap, i.waterTileSpan);
     vec3 worldPos;
-    if (isWater > 0.5) {
-        vec3 radial = normalize(lp.x * lateral + lp.y * faceUp);
-        vec3 tangential = cross(tangent, radial);
-        float r0 = length(lp.xy) * radius;
-        vec3 worldBase = spine + radial * r0;
-        float speedT = mix(i.flowStart, i.flowEnd, t);
-        float flowJitter = clamp(speedT, 0.0, 1.0);
-        float radialOff = 0.0;
-        float tangOff = 0.0;
-        if (i.jitterScale > 0.0001) {
-            float timePhase = i.jitterTime * i.jitterTimeScale * speedT;
-            float ang = atan(lp.y, lp.x);
-            float angKey = cos(2.0 * ang) * 2.0;
-            float tangSign = clamp(cos(ang) / 0.85, -1.0, 1.0);
-            vec3 np = vec3(spine.x * i.jitterFrequency, spine.y * i.jitterFrequency + angKey, spine.z * i.jitterFrequency);
-            float nRadial = jitterFbm(np + vec3(0.0, 0.0, timePhase));
-            float nTang = jitterFbm(np + vec3(5.2, 1.3, timePhase * 1.3)) * tangSign;
-            float amp = min(flowJitter * boundaryFactor * i.jitterScale * 0.25, 0.06);
-            radialOff = (nRadial * 2.0 - 1.0) * amp;
-            tangOff = (nTang * 2.0 - 1.0) * amp * 0.6;
-        }
-        float maxOut = max(radius - i.wallThickness - r0, 0.0);
-        radialOff = clamp(radialOff, -r0, maxOut);
-        worldPos = worldBase + radial * radialOff + tangential * tangOff;
-    } else {
+    {
         float radial;
         // the side-wall inner edge shares the exact inner-surface expression, so the fin always
         // covers the wall band exactly regardless of radius or section multiplier
@@ -170,11 +156,22 @@ void flw_instanceVertex(in FlwInstance i) {
             float uBlocks = -flw_vertexTexCoord.x - 1.0;
             if (i.waterAtlasUV > 0.5) {
                 // shaderpacks sample the vertex uv directly, bypassing our fragment fold:
-                // fold here for them - sheared tiles under packs beat sampling garbage
-                flw_vertexTexCoord = vec2(
-                    spriteU0 + fract(uBlocks) * (spriteU1 - spriteU0),
-                    spriteV0 + fract(vBlocks) * (spriteV1 - spriteV0)
-                );
+                // fold here for them with the SAME nine-slice logic (seamless center band,
+                // real border strips at sector edges and curve mouths) so the packed and
+                // unpacked looks match
+                bool shell = vRaw >= 0.0 && i.waterTileSpan < 1.5;
+                float u;
+                float v;
+                if (shell) {
+                    u = wallUAtlas(uBlocks, i.texW, i.borderPx, spriteU0, spriteU1,
+                        i.sectorU0, i.sectorU1);
+                    v = wallVAtlas(vBlocks, i.texH, i.borderPx, spriteV0, spriteV1,
+                        i.arcBase, i.downstreamMix);
+                } else {
+                    u = sliceAtlas(uBlocks, i.texW, i.borderPx, spriteU0, spriteU1);
+                    v = sliceAtlas(vBlocks, i.texH, i.borderPx, spriteV0, spriteV1);
+                }
+                flw_vertexTexCoord = vec2(u, v);
             } else {
                 flw_vertexTexCoord = vec2(-uBlocks, vBlocks);
                 // glass walls keep the (vUp, totalArc) pair in xy; opaque walls carry their
@@ -199,34 +196,6 @@ void flw_instanceVertex(in FlwInstance i) {
     }
 
     flw_vertexColor = i.color;
-    if (isWater > 0.5 && i.tailFadeEnd > i.tailFadeStart + 0.0001) {
-        float streamArc = i.arcBase + t * 0.5;
-        float tailFade = 1.0 - smoothstep(i.tailFadeStart, i.tailFadeEnd, streamArc);
-        flw_vertexColor.a *= tailFade;
-    }
     flw_vertexOverlay = i.overlay;
     flw_vertexLight = vec2(i.light) / 256.0;
-
-    if (isWater > 0.5) {
-        float uf = flw_vertexTexCoord.x;
-        float vf = flw_vertexTexCoord.y;
-        float phase = mix(i.phaseStart, i.phaseEnd, t);
-        float base = (i.arcBase + arcLenTo(vf, c0, c1, c2, c3)) * WATER_V_CYCLES_PER_BLOCK;
-        float vDown = base + phase * i.flowSign;
-        float span = max(i.waterTileSpan, 1.0);
-        float vSpan = vDown / span;
-        if (i.waterAtlasUV > 0.5) {
-            flw_vertexTexCoord = vec2(
-                spriteU0 + mod(uf, 1.0) * (spriteU1 - spriteU0),
-                spriteV0 + mod(vSpan, 1.0) * (spriteV1 - spriteV0)
-            );
-            flw_tubeExtra = vec4(
-                spriteV0 + mod(vSpan, 1.0) * (spriteV1 - spriteV0), i.downstreamMix, 0.0, 0.0
-            );
-        } else {
-            flw_vertexTexCoord = vec2(uf, vSpan);
-            flw_tubeExtra = vec4(vSpan, i.downstreamMix, 0.0, 0.0);
-        }
-    } else {
-    }
 }

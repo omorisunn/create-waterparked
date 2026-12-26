@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.BlockHitResult
 import net.omori_sunny.create_waterparked.CreateWaterparked
+import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity
 
 // keeps our own plot global focus anchor, Simulated Coasters loses it in sub levels
 object SubLevelEditFocus {
@@ -19,13 +20,14 @@ object SubLevelEditFocus {
 
     fun activeAnchor(level: Level): BlockPos? {
         val current = BezierHandleEditMode.getActiveAnchor()
-        if (current != null && SableClientEdit.resolve(level, current) != null) return current
+        if (current != null) return current.takeIf { level.getBlockEntity(it) is WaterslideAnchorBlockEntity }
         val fallback = fallbackAnchor
         if (fallback != null && SableClientEdit.resolve(level, fallback) != null) return fallback
         return null
     }
 
     fun tick(mc: Minecraft) {
+        if (!WaterparkedToolArbiter.available(mc)) return clear()
         val level = mc.level ?: return clear()
         val player = mc.player ?: return clear()
         if (!AllItems.WRENCH.isIn(player.mainHandItem) && !AllItems.WRENCH.isIn(player.offhandItem) &&
@@ -78,7 +80,7 @@ object SubLevelEditFocus {
         }
     }
 
-    private fun clear() {
+    internal fun clear() {
         fallbackAnchor = null
     }
 }

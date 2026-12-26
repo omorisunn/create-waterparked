@@ -42,6 +42,8 @@ object GrabBarHoldClient {
         var armPitch: Float,
         var grip: Vec3?,
         var tick: Long,
+        val uuid: java.util.UUID, val holdId: Long, var serverTick: Long,
+        var seq: Long = 0, var suppressed: Boolean = false,
         var transitioning: Boolean = false,
         var launchTick: Long = -1L,
         var chargeStart: Long = -1L
@@ -106,10 +108,15 @@ object GrabBarHoldClient {
         armPitch: Float,
         gripX: Double,
         gripY: Double,
-        gripZ: Double
+        gripZ: Double,
+        uuid: java.util.UUID, holdId: Long, tick: Long
     ) {
         val mc = Minecraft.getInstance()
-        val level = mc.level
+        val level = mc.level ?: return
+        if (level.getEntity(entityId)?.uuid != uuid) return
+        val previous = holds[entityId]
+        if (previous != null && previous.uuid == uuid && (previous.serverTick > tick || previous.holdId > holdId)) return
+        if (previous?.holdId != holdId || previous.uuid != uuid) holds.remove(entityId)
         if (progress <= PROGRESS_LAUNCH) {
             // the launch only eases the pose away, the session owns the player from here
             val launched = holds[entityId] ?: return
@@ -128,7 +135,7 @@ object GrabBarHoldClient {
             existing.launchTick = -1L
         }
         val grip = Vec3(gripX, gripY, gripZ)
-        val hold = existing ?: Hold(x, y, z, yaw, progress, seated, armPitch, grip, 0L).also {
+        val hold = existing ?: Hold(x, y, z, yaw, progress, seated, armPitch, grip, 0L, uuid, holdId, tick).also {
             // a fresh hold starts where it is, it never eases up from nothing
             it.smoothProgress.setValue(progress.toDouble())
             it.smoothArmPitch.setValue(armPitch.toDouble())
@@ -143,7 +150,8 @@ object GrabBarHoldClient {
         hold.seated = seated
         hold.armPitch = armPitch
         hold.grip = grip
-        hold.tick = level?.gameTime ?: 0L
+        hold.tick = level.gameTime
+        hold.serverTick = tick
         if (progress <= 0f || hold.chargeStart < 0L) hold.chargeStart = hold.tick
     }
 
@@ -162,30 +170,32 @@ object GrabBarHoldClient {
             !it.value.transitioning && level.gameTime - it.value.tick > TIMEOUT_TICKS
         }
         for (entry in stale) holds.remove(entry.key)
-        val player = Minecraft.getInstance().player
-        val hold = if (player == null) null else holds[player.id]
-        if (hold == null) {
-            // a release must not ease out of a hold that no longer exists
-            barProgress.setValue(0.0)
-            return
-        }
+        holds.entries.removeIf { (id, hold) -> level.getEntity(id)?.uuid != hold.uuid }
         for (entry in holds.values) {
             entry.smoothProgress.chase(entry.progress.toDouble(), CHASE_SPEED, LerpedFloat.Chaser.EXP)
             entry.smoothProgress.tickChaser()
             entry.smoothArmPitch.chase(entry.armPitch.toDouble(), CHASE_SPEED, LerpedFloat.Chaser.EXP)
             entry.smoothArmPitch.tickChaser()
         }
-        if (!hold.transitioning) sendInput()
+        val hold = Minecraft.getInstance().player?.let { holds[it.id] }
+        if (hold == null) { barProgress.setValue(0.0); return }
+        if (!hold.transitioning) sendInput(hold)
         barProgress.chase(hold.progress.toDouble(), 0.5, LerpedFloat.Chaser.EXP)
         barProgress.tickChaser()
     }
 
     // the hanging client owns its key state, the server cannot read it from the mounted vanilla path
-    private fun sendInput() {
-        val options = Minecraft.getInstance().options
-        PacketDistributor.sendToServer(
-            GrabBarInputPayload(options.keyUp.isDown, options.keyDown.isDown)
-        )
+    private fun sendInput(hold: Hold) {
+        val mc = Minecraft.getInstance()
+        val up = mc.options.keyUp.isDown; val down = mc.options.keyDown.isDown
+        if (mc.screen != null || !mc.isWindowActive || SlideClientSession.isSliding()) {
+            if (!hold.suppressed) PacketDistributor.sendToServer(GrabBarInputPayload(false,false,hold.holdId,++hold.seq))
+            hold.suppressed = true
+            return
+        }
+        if (hold.suppressed && (up || down)) return
+        hold.suppressed = false
+        PacketDistributor.sendToServer(GrabBarInputPayload(up,down,hold.holdId,++hold.seq))
     }
 
     // the seat the server put the player on suppresses the rider's own movement

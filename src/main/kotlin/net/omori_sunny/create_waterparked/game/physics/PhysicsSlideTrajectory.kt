@@ -11,6 +11,9 @@ import net.omori_sunny.create_waterparked.content.attachment.ModSlideAttachments
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentKinetics
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentManager
 import net.omori_sunny.create_waterparked.content.attachment.accelerator.AcceleratorAttachment
+import net.omori_sunny.create_waterparked.content.raft.RaftClearance
+import net.omori_sunny.create_waterparked.content.raft.RaftPose
+import net.omori_sunny.create_waterparked.content.roller.RollerConveyorBlock
 import net.omori_sunny.create_waterparked.content.waterslide.PlacedSector
 import net.omori_sunny.create_waterparked.content.waterslide.SectorMaterial
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity
@@ -21,6 +24,10 @@ import net.omori_sunny.create_waterparked.game.SlideAnchorIndex
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
 import net.omori_sunny.create_waterparked.game.SlideProfile
 import net.omori_sunny.create_waterparked.game.water.ServerWaterSimulation
+import net.omori_sunny.create_waterparked.game.flow.api.*
+import net.omori_sunny.create_waterparked.game.flow.solver.SurfaceProfileBuilder
+import net.omori_sunny.create_waterparked.game.flow.solver.unwrap
+import net.omori_sunny.create_waterparked.game.fluids.FlowResponse
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.resources.ResourceKey
@@ -53,16 +60,27 @@ object PhysicsSlideTrajectoryBuilder {
         val up: Vec3,
         val radius: Float,
         val config: WaterslideSectorConfig,
-        val watered: Boolean,
         val profile: FloatArray? = null
     )
 
+    private data class TubeInterval(val field: SlideSurfaceField?, val s0: Double, val s1: Double,
+                                    val config: WaterslideSectorConfig)
     private class Tube {
         val frames = ArrayList<TubeFrame>()
+        val intervals = ArrayList<TubeInterval>()
+        val distance by lazy {
+            DoubleArray(frames.size).also { s ->
+                for (i in 1..frames.lastIndex) s[i] = s[i-1]+frames[i].center.distanceTo(frames[i-1].center)
+            }
+        }
+        fun distanceAt(hit: TubeHit) = distance[hit.idx]+(distance[hit.idx+1]-distance[hit.idx])*hit.t
+        var startOpen = false
+        var endOpen = false
         val curves = HashSet<BezierConnection>()
         val spans = ArrayList<CurveSpan>()
         var cursor = 0
 
+        var bodyRadius = .0
         fun hit(pos: Vec3): TubeHit = tubeHit(this, pos)
     }
 
@@ -74,8 +92,8 @@ object PhysicsSlideTrajectoryBuilder {
     )
 
     private class AcceleratorWindow(
-        val first: Int,
-        val last: Int,
+        val first: Double,
+        val last: Double,
         val angle: Double,
         val magnitude: Double,
         val sign: Double
@@ -90,13 +108,19 @@ object PhysicsSlideTrajectoryBuilder {
         val up: Vec3,
         val radius: Float,
         val config: WaterslideSectorConfig,
-        val watered: Boolean,
+        val field: SlideSurfaceField?,
+        val arc: Double,
+        val wet: WetSpan?,
+        val orientation: Double,
         val idx: Int,
         val t: Double,
         val atEnd: Boolean,
         val atStart: Boolean,
         val profile: FloatArray? = null
     ) {
+        val watered get() = wet != null
+        fun sample(time: Double,pos: Vec3,vel: Vec3) = SlideSample(time,pos,center,safeTangent(vel,tangent),up,radius,
+            vel.length(),true,watered,field?.edge,arc,field?.generation ?: 0L,wet?.runId)
         fun innerWallAt(angleDeg: Float): Double {
             val inner = max(0.1, radius - SLIDE_WALL_THICKNESS)
             return if (profile == null) inner.toDouble()
@@ -130,11 +154,15 @@ object PhysicsSlideTrajectoryBuilder {
         startVel: Vec3,
         poseWidth: Double,
         poseHeight: Double,
-        poseRad: Double = poseWidth / 2.0
+        poseRad: Double = poseWidth / 2.0,
+        response: FlowResponse = FlowResponse(),
+        feetOffset: Double = poseHeight / 2.0,
+        launch: RaftLaunch? = null,
+        raft: RaftClearance? = null
     ): SlideTrajectory? =
         prepareBuild(
             access, entryCurve, towardSecond, startT, startPos, startVel,
-            poseWidth, poseHeight, poseRad
+            poseWidth, poseHeight, poseRad, response = response, feetOffset = feetOffset, launch = launch, raft = raft
         )?.invoke()
 
     private class PreparedInput(
@@ -146,13 +174,16 @@ object PhysicsSlideTrajectoryBuilder {
         val minBuildHeight: Int,
         val maxSamples: Int,
         val maxLength: Double,
-        val waterFriction: Double,
+        val response: FlowResponse,
         val startPos: Vec3,
         val startVel: Vec3,
         val poseWidth: Double,
         val poseHeight: Double,
         val poseRad: Double,
-        val worldChecks: Boolean
+        val worldChecks: Boolean,
+        val feetOffset: Double,
+        val launch: RaftLaunch?,
+        val raft: RaftClearance?
     )
 
     fun prepareBuild(
@@ -165,11 +196,17 @@ object PhysicsSlideTrajectoryBuilder {
         poseWidth: Double,
         poseHeight: Double,
         poseRad: Double = poseWidth / 2.0,
-        worldChecks: Boolean = true
+        worldChecks: Boolean = true,
+        response: FlowResponse = FlowResponse(),
+        feetOffset: Double = poseHeight / 2.0,
+        launch: RaftLaunch? = null,
+        raft: RaftClearance? = null
     ): (() -> SlideTrajectory?)? {
         val tube = buildTube(access, entryCurve, towardSecond, startT, copyConfigs = !worldChecks) ?: return null
         if (tube.frames.size < 2) return null
-        tube.cursor = nearestIndex(tube.frames, startPos)
+        tube.cursor = tube.spans.firstOrNull { sameEdge(it.curve,entryCurve) }?.let { nearestInSpan(tube.frames,it,startPos) }
+            ?: return null
+        tube.bodyRadius = poseRad
         val input = PreparedInput(
             access,
             tube,
@@ -179,8 +216,9 @@ object PhysicsSlideTrajectoryBuilder {
             access.level.minBuildHeight,
             ModConfig.slideMaxTrajectorySamples(),
             ModConfig.slideMaxTrajectoryBlocks(),
-            ModConfig.slideWaterFriction(),
-            startPos, startVel, poseWidth, poseHeight, poseRad, worldChecks
+            response,
+            startPos, startVel, poseWidth, poseHeight, poseRad, worldChecks, feetOffset,
+            launch?.takeIf { it.space == access.space }, raft
         )
         return { runBuild(input) }
     }
@@ -189,10 +227,11 @@ object PhysicsSlideTrajectoryBuilder {
         val access = input.access
         val maxSamples = input.maxSamples
         val maxLength = input.maxLength
-        val waterFriction = input.waterFriction
+        val response = input.response
         val poseWidth = input.poseWidth
         val poseHeight = input.poseHeight
         val poseRad = input.poseRad
+        val feetOffset = input.feetOffset
         val worldChecks = input.worldChecks
         val minBuildHeight = input.minBuildHeight
         val gravity = input.gravity
@@ -203,7 +242,15 @@ object PhysicsSlideTrajectoryBuilder {
 
         var pos = input.startPos
         var vel = input.startVel
+        var support = input.launch
         val samples = ArrayList<SlideSample>(256)
+        val raft = input.raft
+        val obstacles = if (worldChecks && raft != null) RaftObstacles(access, raft, input.launch) else null
+        fun record(sample: SlideSample): Boolean {
+            if (obstacles?.blocked(sample) == true) return false
+            samples += sample
+            return true
+        }
         var time = 0.0
         var totalLength = 0.0
         var lastSampleTime = 0.0
@@ -214,6 +261,9 @@ object PhysicsSlideTrajectoryBuilder {
         var tubeUp = tube.frames.first().up
         var tubeRadius = tube.frames.first().radius
         var hit = tube.hit(pos)
+        // Heave moves the centre but does not point the bow down through the floor.
+        // Keep the actual velocity in the integrator and on leaving the tube.
+        fun riding() = hit.sample(time, pos, if (raft == null) vel else vel.subtract(hit.up.scale(vel.dot(hit.up))))
         fun clampBody(p: Vec3, h: TubeHit): Vec3 {
             val head = p.add(h.up.scale(poseHeight))
             val headRadial = head.subtract(h.center)
@@ -226,22 +276,38 @@ object PhysicsSlideTrajectoryBuilder {
             return p
         }
         pos = clampBody(pos, hit)
-        samples += SlideSample(
-            0.0, pos, hit.center, safeTangent(vel, hit.tangent), hit.up, hit.radius, vel.length(),
-            true, hit.watered
-        )
+        support?.support(pos, vel)?.let { (p, v) -> pos = p; vel = v }
+        if (!record(riding())) return null
+        var contact = .0
 
         outer@ while (true) {
             val segStart = time
             var leftTube = false
-            var lastProgress = 0.0
+            var lastProgress = hit.idx + hit.t
             var lastProgressTime = segStart
-            var endApproachTime = Double.MAX_VALUE
             var prevPos = pos
             var step = 0
             while (time - segStart < TUBE_MAX_TIME && samples.size < maxSamples && !limitHit) {
-                vel = vel.add(gravity.scale(DT))
-                val newPos = pos.add(vel.scale(DT))
+                val previousDistance = if (accelerators.isEmpty()) .0 else tube.distanceAt(hit)
+                val run = hit.wet
+                if (run == null) {
+                    contact = .0
+                    vel = response.limit(vel.add(gravity.scale(DT)))
+                } else {
+                    contact += (1-contact)*.3
+                    val u = (run.signedSpeedAt(hit.arc) ?: .0)*hit.orientation
+                    vel = response.apply(vel,hit.tangent,u,gravity,DT,contact,run.fluid.relativeViscosity)
+                }
+                var newPos = pos.add(vel.scale(DT))
+                // Resolve the original upper face on every physics substep, not
+                // by exempting a fixed number of ticks or ignoring all rollers.
+                if (support != null) {
+                    val held = support.support(newPos, vel)
+                    if (held == null) support = null else {
+                        newPos = held.first
+                        vel = held.second
+                    }
+                }
                 hit = tube.hit(newPos)
 
                 val radial = newPos.subtract(hit.center)
@@ -249,51 +315,43 @@ object PhysicsSlideTrajectoryBuilder {
                 val angle = angleDeg(radial, hit.lateral, hit.up)
                 val wallDist = max(MIN_WALL_DIST, hit.innerWallAt(angle) - poseRad)
 
+                val mouth = hit.atEnd && vel.dot(hit.tangent) > 0 || hit.atStart && vel.dot(hit.tangent) < 0
+                if (mouth) {
+                    if (!(if (hit.atEnd) tube.endOpen else tube.startOpen)) { hardStop = true; break }
+                    pos = newPos; time += DT
+                    leftTube = true
+                    break
+                }
                 if (axisDist > wallDist) {
                     val sector = sectorAt(hit.config, angle)
-                    val backOut = hit.atStart && vel.dot(hit.tangent) < 0.0
-                    if (sector == null || sector.sector.material == SectorMaterial.OPEN ||
-                        hit.atEnd || backOut
-                    ) {
-                        if (hit.atEnd && vel.dot(hit.tangent) > 0.0) {
-                            vel = hit.tangent.scale(vel.length())
-                        }
+                    if (sector == null || sector.sector.material == SectorMaterial.OPEN) {
+                        pos = newPos; time += DT
                         leftTube = true
                         break
                     }
                     val dir = radial.normalize()
                     val radialVel = vel.dot(dir)
-                    if (radialVel > 0.0) {
-                        val speed = vel.length()
-                        vel = vel.subtract(dir.scale(radialVel))
-                        val after = vel.length()
-                        if (after > 1.0E-9) {
-                            vel = vel.scale(speed / after)
-                        } else {
-                            vel = hit.tangent.scale(speed)
-                        }
-                    }
+                    if (radialVel > 0.0) vel = vel.subtract(dir.scale(radialVel))
                     pos = hit.center.add(dir.scale(wallDist))
-                    if (hit.watered) {
-                        vel = vel.scale((1.0 - waterFriction).coerceAtLeast(0.0))
-                    }
                 } else {
                     pos = newPos
                 }
 
                 if (accelerators.isNotEmpty()) {
+                    val distance = tube.distanceAt(hit)
                     for (window in accelerators) {
-                        val inside = window.first <= hit.idx && hit.idx <= window.last
-                        if (inside && !window.wasInside) {
+                        val crossed = minOf(previousDistance,distance) <= window.last && max(previousDistance,distance) >= window.first
+                        if (crossed && !window.wasInside) {
                             val dir = hit.tangent.scale(Math.cos(window.angle) * window.sign)
-                                .add(hit.lateral.scale(Math.sin(window.angle) * window.sign))
-                            vel = vel.add(dir.scale(window.magnitude))
+                                .add(hit.lateral.scale(Math.sin(window.angle)))
+                            vel = response.limit(vel.add(dir.scale(window.magnitude)))
                         }
-                        window.wasInside = inside
+                        window.wasInside = distance in window.first..window.last
                     }
                 }
 
                 pos = clampBody(pos, hit)
+                support?.support(pos, vel)?.let { (p, v) -> pos = p; vel = v }
                 totalLength += pos.distanceTo(prevPos)
                 prevPos = pos
                 if (totalLength > maxLength) {
@@ -301,76 +359,48 @@ object PhysicsSlideTrajectoryBuilder {
                     break
                 }
 
-                if (worldChecks) {
+                if (worldChecks && obstacles == null) {
                     step++
-                    if (step % 5 == 0 &&
-                        worldBlocksCollide(access.level, access.toWorld(pos), poseWidth, poseHeight)
-                    ) {
+                    if (step % 5 == 0 && worldBlocksCollide(access.level, access.toWorld(pos), poseWidth, poseHeight)) {
                         hardStop = true
                         break
                     }
                 }
 
-                if (hit.atEnd) {
-                    vel = hit.tangent.scale(vel.length())
-                    leftTube = true
-                    break
-                }
-
                 time += DT
                 val progress = hit.idx + hit.t
-                if (progress > lastProgress + 0.05) {
+                if (abs(progress - lastProgress) > 0.05) {
                     lastProgress = progress
                     lastProgressTime = time
-                } else if (time - lastProgressTime >= 2.0 && time > 1.0) {
-                    if (hit.idx >= tube.frames.size - 3) {
-                        val last = tube.frames.last()
-                        vel = last.tangent.scale(vel.length())
-                    }
-                    leftTube = true
+                } else if (time-lastProgressTime >= 2.0 && abs(vel.dot(hit.tangent)) < .03) {
+                    hardStop = true
                     break
                 }
-                if (hit.idx >= tube.frames.size - 3) {
-                    if (endApproachTime == Double.MAX_VALUE) endApproachTime = time
-                    if (time - endApproachTime >= 3.0) {
-                        vel = hit.tangent.scale(vel.length())
-                        leftTube = true
-                        break
-                    }
-                } else {
-                    endApproachTime = Double.MAX_VALUE
-                }
-                if (time - lastSampleTime >= SAMPLE_INTERVAL - 1.0E-9) {
-                    val th = tube.hit(pos)
-                    samples += SlideSample(
-                        time, pos, th.center, safeTangent(vel, th.tangent), th.up, th.radius, vel.length(),
-                        true, th.watered
-                    )
+                hit = tube.hit(pos)
+                if (time - lastSampleTime >= SAMPLE_INTERVAL - 1.0E-9 || samples.last().flowRun != hit.wet?.runId ||
+                    samples.last().flowEdge != hit.field?.edge) {
+                    if (!record(riding())) return RaftClearance.stopped(samples)
                     lastSampleTime = time
                 }
             }
-            if (samples.size >= maxSamples) break
-            if (hardStop) break
+            if (!leftTube) { hardStop = true; break }
 
             tubeCenter = hit.center
             tubeUp = hit.up
             tubeRadius = hit.radius
             inTubeState = false
 
-            if (!leftTube) {
-                val radial = pos.subtract(hit.center)
-                val dir = if (radial.lengthSqr() < 1.0E-9) hit.lateral else radial.normalize()
-                pos = hit.center.add(dir.scale(hit.radius + 0.5))
-                vel = hit.tangent.scale(max(vel.length(), 1.0))
-            }
-
-            val exitAtMouth = leftTube && hit.atEnd
+            if (!record(hit.sample(time,pos,vel).copy(inTube=false,watered=false,flowRun=null))) return RaftClearance.stopped(samples)
+            lastSampleTime = time
+            val exitAtMouth = hit.atEnd || hit.atStart
             val selfCurves = if (exitAtMouth) tube.curves.toSet() else null
             val noSelfUntil = if (selfCurves != null) time + SELF_REENTRY_COOLDOWN
             else Double.NEGATIVE_INFINITY
 
             val fallStart = time
-            val grid = if (worldChecks) ReentryGrid() else null
+            // A raft needs a real crossing and a live grab-bar check, not a nearest segment.
+            // PlayerSlideController tests its swept flight during playback, even in this space.
+            val grid = if (worldChecks && raft == null) ReentryGrid() else null
             if (grid != null) {
                 for (s in allReentrySegments(access)) grid.add(s)
             }
@@ -390,7 +420,7 @@ object PhysicsSlideTrajectoryBuilder {
                 time += DT
                 if (worldChecks) {
                     val worldPos = access.toWorld(pos)
-                    val collided = worldBlocksCollide(access.level, worldPos, poseWidth, poseHeight)
+                    val collided = obstacles == null && worldBlocksCollide(access.level, worldPos, poseWidth, poseHeight, feetOffset)
                     if (collided) {
                         pos = prevLocal
                         hardStop = true
@@ -401,8 +431,8 @@ object PhysicsSlideTrajectoryBuilder {
                         hardStop = true
                         break
                     }
-                    if (hitsGround(access, pos, poseHeight)) {
-                        val surfaceY = groundSurfaceY(access, pos, poseHeight)
+                    if (hitsGround(access, pos, feetOffset)) {
+                        val surfaceY = groundSurfaceY(access, pos, feetOffset)
                         if (surfaceY != null) pos = Vec3(pos.x, surfaceY, pos.z)
                         break
                     }
@@ -418,22 +448,19 @@ object PhysicsSlideTrajectoryBuilder {
                         if (!selfBlocked) {
                             val start = reentryStart(access, seg, pos, vel, poseWidth)
                             if (start != null) {
-                                samples += SlideSample(
-                                    time, start.pos, start.center, safeTangent(start.vel, start.tangent),
-                                    start.up, start.radius, start.vel.length(), true,
-                                    ServerWaterSimulation.field(
-                                        access.level,
-                                        start.curve.bePositions.getFirst(),
-                                        start.curve.bePositions.getSecond()
-                                    )?.segments?.isNotEmpty() == true
-                                )
                                 val nextTube = buildTube(access, start.curve, start.towardSecond, start.startT)
                                 if (nextTube == null || nextTube.frames.size < 2) break
-                                nextTube.cursor = nearestIndex(nextTube.frames, start.pos)
+                                nextTube.cursor = nextTube.spans.firstOrNull { sameEdge(it.curve,start.curve) }
+                                    ?.let { nearestInSpan(nextTube.frames,it,start.pos) } ?: nearestIndex(nextTube.frames,start.pos)
+                                nextTube.bodyRadius = poseRad
                                 tube = nextTube
                                 accelerators = acceleratorWindows(access, tube)
                                 pos = start.pos
                                 vel = start.vel
+                                hit = tube.hit(pos)
+                                contact = .0
+                                if (!record(riding())) return RaftClearance.stopped(samples)
+                                lastSampleTime = time
                                 inTubeState = true
                                 continue@outer
                             }
@@ -443,10 +470,10 @@ object PhysicsSlideTrajectoryBuilder {
                     }
                 }
                 if (time - lastSampleTime >= fallSampleInterval - 1.0E-9) {
-                    samples += SlideSample(
+                    if (!record(SlideSample(
                         time, pos, tubeCenter, safeTangent(vel, tubeUp),
                         tubeUp, tubeRadius, vel.length(), false, false
-                    )
+                    ))) return RaftClearance.stopped(samples)
                     lastSampleTime = time
                 }
             }
@@ -457,12 +484,13 @@ object PhysicsSlideTrajectoryBuilder {
         if (samples.size < 2) return null
         val last = samples.last()
         if (last.time < time - 1.0E-9) {
-            samples += SlideSample(
-                time, pos, tubeCenter, safeTangent(vel, tubeUp),
-                tubeUp, tubeRadius, vel.length(), inTubeState, inTubeState && hit.watered
-            )
+            val end = if (inTubeState) riding() else SlideSample(
+                time, pos, tubeCenter, safeTangent(vel, tubeUp),tubeUp, tubeRadius, vel.length(),false,false)
+            if (!record(end)) return RaftClearance.stopped(samples)
         }
-        return SlideTrajectory(samples, SlideEndReason.EXITED, false, vel, false)
+        val stopped = inTubeState && hardStop
+        return SlideTrajectory(samples, if (stopped) SlideEndReason.STOPPED else SlideEndReason.EXITED,
+            !stopped && (hit.atEnd || hit.atStart), if (stopped) Vec3.ZERO else vel, false)
     }
 
     class TubeDigest(val digest: String, val endpoints: Set<Long>)
@@ -490,11 +518,11 @@ object PhysicsSlideTrajectoryBuilder {
                 .append(curve.getSegmentCount()).append(',')
                 .append(h0.x).append(',').append(h0.y).append(',').append(h0.z).append(',')
                 .append(h1.x).append(',').append(h1.y).append(',').append(h1.z).append(',')
-                .append(SlideCurveGeometry.radiusAt(access.level, a)).append(',')
-                .append(SlideCurveGeometry.radiusAt(access.level, b)).append(',')
+                .append(SlideCurveGeometry.radiusAt(access, a)).append(',')
+                .append(SlideCurveGeometry.radiusAt(access, b)).append(',')
                 .append(anchorLegs(access, a)).append(',').append(anchorLegs(access, b)).append(',')
-                .append(configDigest(SlideCurveGeometry.sectorConfig(access.level, a, b))).append(',')
-                .append(isCurveWatered(access, a, b)).append(';')
+                .append(configDigest(SlideCurveGeometry.sectorConfig(access, a, b))).append(',')
+                .append(flow(access,a,b)?.generation).append(';')
         }
         val gravity = access.localGravity()
         sb.append(tube.frames.size).append('|')
@@ -524,10 +552,19 @@ object PhysicsSlideTrajectoryBuilder {
         copyConfigs: Boolean = false
     ): Tube? {
         val tube = Tube()
-        var bc = entryCurve
-        var atFirst = towardSecond
-        var midStart = startT != null
-        var first = true
+        var bc = if (entryCurve.isPrimary) entryCurve else entryCurve.secondary()
+        var atFirst = if (entryCurve.isPrimary) towardSecond else !towardSecond
+        // A mid-edge entry may reverse past its starting point. Retain the complete upstream leg.
+        val previous = HashSet<BlockPos>()
+        while (previous.size < 31) {
+            val pos = if (atFirst) bc.bePositions.first else bc.bePositions.second
+            if (!previous.add(pos)) break
+            val be = access.getBlockEntity(pos) as? WaterslideAnchorBlockEntity ?: break
+            if (be.legCount() != 2) break
+            val next = be.anchorPeerCurvesView.values.firstOrNull { !sameEdge(bc,it) && WaterslideTrackMaterials.isWaterslide(it) } ?: break
+            bc = if (next.isPrimary) next else next.secondary()
+            atFirst = bc.bePositions.second == pos
+        }
         var guard = 0
         val configCopies =
             if (copyConfigs) java.util.IdentityHashMap<WaterslideSectorConfig, WaterslideSectorConfig>() else null
@@ -535,38 +572,36 @@ object PhysicsSlideTrajectoryBuilder {
         while (guard++ < 64) {
             val a = bc.bePositions.getFirst()
             val b = bc.bePositions.getSecond()
+            if (tube.curves.any { sameEdge(it,bc) }) break
             tube.curves.add(bc)
-            val r0 = SlideCurveGeometry.radiusAt(access.level, a)
-            val r1 = SlideCurveGeometry.radiusAt(access.level, b)
+            val r0 = SlideCurveGeometry.radiusAt(access, a)
+            val r1 = SlideCurveGeometry.radiusAt(access, b)
             val base = cachedFrames(access, bc, r0, r1)
             if (base.isEmpty()) break
 
-            val walkFrames: List<SlideCurveGeometry.Frame>
-            if (first && midStart) {
-                val startIdx = nearestFrameIndex(base, bc.getPosition(startT!!.toDouble()))
-                walkFrames = if (atFirst) base.subList(startIdx, base.size)
-                else SlideCurveGeometry.reversed(base.subList(0, startIdx + 1))
-            } else {
-                val ordered = if (atFirst) base else SlideCurveGeometry.reversed(base)
-                val startAnchorOpenEnd = first &&
-                    (access.getBlockEntity(if (atFirst) a else b) as? CoasterAnchorpointBlockEntity)?.legCount() == 1
-                val startIdx = if (startAnchorOpenEnd && ordered.size > 1) 1 else 0
-                walkFrames = ordered.subList(startIdx, ordered.size)
-            }
-            if (walkFrames.isEmpty()) break
-
-            val config = SlideCurveGeometry.sectorConfig(access.level, a, b)
+            if (tube.frames.isEmpty()) tube.startOpen = anchorLegs(access,if (atFirst) a else b) == 1
+            tube.endOpen = anchorLegs(access,if (atFirst) b else a) == 1
+            val walkFrames = if (atFirst) base else SlideCurveGeometry.reversed(base)
+            val config = SlideCurveGeometry.sectorConfig(access, a, b)
+                ?: SlideCurveGeometry.sectorConfig(access,b,a)
                 ?: WaterslideSectorConfig.defaultConfig()
             val frameConfig = if (configCopies == null) config
             else configCopies.getOrPut(config) { config.copyOf() }
-            val watered = isCurveWatered(access, a, b)
-            val firstFrame = tube.frames.size
-            for (f in walkFrames) pushFrame(tube.frames, f, frameConfig, watered)
+            val field = flow(access,a,b)
+            val arcs = DoubleArray(base.size)
+            for (i in 1..base.lastIndex) arcs[i] = arcs[i-1]+base[i-1].center.distanceTo(base[i].center)
+            val firstFrame = max(0,tube.frames.lastIndex)
+            for ((i,f) in walkFrames.withIndex()) {
+                val size = tube.frames.size
+                pushFrame(tube.frames,f,frameConfig)
+                if (size == 0 || tube.frames.size == size) continue
+                val j = if (atFirst) i else base.lastIndex-i
+                val s = arcs[j]
+                val last = if (i == 0) s else arcs[if (atFirst) j-1 else j+1]
+                tube.intervals.add(TubeInterval(if (i==0) null else field,last,s,frameConfig))
+            }
             val lastFrame = tube.frames.size - 1
             if (lastFrame > firstFrame) tube.spans += CurveSpan(bc, firstFrame, lastFrame, !atFirst)
-
-            first = false
-            midStart = false
 
             val exitPos = if (atFirst) b else a
             val exitBe = access.getBlockEntity(exitPos) as? WaterslideAnchorBlockEntity ?: break
@@ -575,7 +610,8 @@ object PhysicsSlideTrajectoryBuilder {
             val next = exitBe.anchorPeerCurvesView.values
                 .asSequence()
                 .mapNotNull { if (it.isPrimary) it else it.secondary() }
-                .firstOrNull { !sameEdge(it, bc) && touches(it, exitPos) }
+                .filter { !sameEdge(it, bc) && touches(it, exitPos) && WaterslideTrackMaterials.isWaterslide(it) }
+                .minByOrNull { it.bePositions.first.asLong() xor it.bePositions.second.asLong() }
                 ?: break
             bc = next
             atFirst = next.bePositions.getFirst() == exitPos
@@ -587,8 +623,7 @@ object PhysicsSlideTrajectoryBuilder {
     private fun pushFrame(
         frames: MutableList<TubeFrame>,
         f: SlideCurveGeometry.Frame,
-        config: WaterslideSectorConfig,
-        watered: Boolean
+        config: WaterslideSectorConfig
     ) {
         val last = frames.lastOrNull()
         if (last != null && last.center.distanceToSqr(f.center) < 1.0E-6) {
@@ -598,10 +633,10 @@ object PhysicsSlideTrajectoryBuilder {
             val upN = if (up.lengthSqr() < 1.0E-9) last.up else up.normalize()
             val lat = upN.cross(tanN).normalize()
             frames[frames.size - 1] = TubeFrame(
-                last.center, tanN, lat, upN, max(last.radius, f.radius), config, watered, f.profile
+                last.center, tanN, lat, upN, max(last.radius, f.radius), config, f.profile
             )
         } else {
-            frames += TubeFrame(f.center, f.tangent, f.lateral, f.up, f.radius, config, watered, f.profile)
+            frames += TubeFrame(f.center, f.tangent, f.lateral, f.up, f.radius, config, f.profile)
         }
     }
 
@@ -620,18 +655,19 @@ object PhysicsSlideTrajectoryBuilder {
             val raw = anchor.anchorPeerCurvesView[entry.curveB.immutable()] ?: continue
             val curve = if (raw.isPrimary) raw else raw.secondary() ?: continue
             val span = tube.spans.firstOrNull { sameEdge(it.curve, curve) } ?: continue
-            val ranFrames = span.last - span.first
-            val blocks = spanBlocks(tube.frames, span.first, span.last)
-            val perBlock = ranFrames / blocks
-            val hub = curve.getPosition(entry.t.toDouble())
-            val centre = nearestInSpan(tube.frames, span, hub)
-            if (tube.frames[centre].center.distanceTo(hub) > blocks / ranFrames * 2.0) continue
+            val low = tube.distance[span.first]; val high = tube.distance[span.last]
+            val edge = SlideEdgeKey(ServerWaterSimulation.spaceKey(access),curve.bePositions.first,curve.bePositions.second)
+            val s = ServerWaterSimulation.arcAt(edge,entry.t)
+            val centre = if (s != null) (if (span.reversed) high-s else low+s) else {
+                val hub = curve.getPosition(entry.t.toDouble())
+                tube.distance[nearestInSpan(tube.frames,span,hub)]
+            }
             val left = AcceleratorAttachment.distL(entry.data).toDouble()
             val right = AcceleratorAttachment.distR(entry.data).toDouble()
             val back = if (span.reversed) left else -left
             val front = if (span.reversed) -right else right
-            val first = (centre + Math.round(back * perBlock).toInt()).coerceIn(span.first, span.last)
-            val last = (centre + Math.round(front * perBlock).toInt()).coerceIn(span.first, span.last)
+            val first = (centre+back).coerceIn(low,high)
+            val last = (centre+front).coerceIn(low,high)
             out += AcceleratorWindow(
                 minOf(first, last), maxOf(first, last),
                 AcceleratorAttachment.directionRadians(entry.data),
@@ -655,12 +691,6 @@ object PhysicsSlideTrajectoryBuilder {
         return best
     }
 
-    private fun spanBlocks(frames: List<TubeFrame>, first: Int, last: Int): Double {
-        var sum = 0.0
-        for (i in first until last) sum += frames[i].center.distanceTo(frames[i + 1].center)
-        return sum.coerceAtLeast(1.0E-3)
-    }
-
     private fun tubeHit(tube: Tube, pos: Vec3): TubeHit {
         val frames = tube.frames
         var idx = tube.cursor.coerceIn(0, frames.size - 2)
@@ -670,15 +700,12 @@ object PhysicsSlideTrajectoryBuilder {
             val nxt = closestOnSegment(frames[idx + 1], frames[idx + 2], pos)
             if (nxt.distSq < cur.distSq) idx++ else break
         }
-        if (idx > 0) {
+        while (idx > 0) {
             val cur = closestOnSegment(frames[idx], frames[idx + 1], pos)
             val prev = closestOnSegment(frames[idx - 1], frames[idx], pos)
-            if (prev.distSq < cur.distSq) idx--
+            if (prev.distSq < cur.distSq) idx-- else break
         }
         tube.cursor = idx
-        if (idx >= frames.size - 3 && pos.distanceToSqr(frames.last().center) <= 2.25) {
-            idx = frames.size - 2
-        }
 
         val fa = frames[idx]
         val fb = frames[idx + 1]
@@ -686,15 +713,25 @@ object PhysicsSlideTrajectoryBuilder {
         val t = seg.t
         val center = fa.center.lerp(fb.center, t)
         val tan = slerpUnit(fa.tangent, fb.tangent, t)
-        val lat = slerpUnit(fa.lateral, fb.lateral, t)
+        val interval = tube.intervals[idx]
+        val orientation = if (interval.s1 >= interval.s0) 1.0 else -1.0
+        val lat = slerpUnit(fa.lateral, fb.lateral, t).scale(orientation)
         val upB = if (fa.up.dot(fb.up) < 0.0) fb.up.scale(-1.0) else fb.up
         val up = slerpUnit(fa.up, upB, t)
         val radius = fa.radius + (fb.radius - fa.radius) * t.toFloat()
-        val cfg = if (t < 0.5) fa.config else fb.config
-        val atEnd = idx >= frames.size - 2 && t > 0.5
-        val atStart = idx <= 0 && t < 0.5
+        val cfg = interval.config
+        val atEnd = idx == frames.size-2 && pos.subtract(fb.center).dot(fb.tangent) >= .0
+        val atStart = idx == 0 && pos.subtract(fa.center).dot(fa.tangent) <= .0
         val section = SlideProfile.blend(fa.profile, fb.profile, t.toFloat())
-        return TubeHit(center, tan, lat, up, radius, cfg, fa.watered, idx, t, atEnd, atStart, section)
+        val s = interval.s0+(interval.s1-interval.s0)*t
+        val wet = interval.field?.sample(s)?.takeIf { run ->
+            val surface = SurfaceProfileBuilder.interpolate(run,s) ?: return@takeIf false
+            val v = pos.subtract(center)
+            val a = unwrap(atan2(v.dot(up),v.dot(lat)),surface.centerAngle)
+            val wall = (radius-.1)*(section?.let { SlideProfile.multiplierAt(it,Math.toDegrees(a).toFloat()) } ?: 1f)
+            abs(a-surface.centerAngle) <= surface.halfAngle && v.length()+tube.bodyRadius >= wall-surface.wallClearance-surface.thickness-.01
+        }
+        return TubeHit(center,tan,lat,up,radius,cfg,interval.field,s,wet,orientation,idx,t,atEnd,atStart,section)
     }
 
     private fun closestOnSegment(a: TubeFrame, b: TubeFrame, pos: Vec3): SegClosest {
@@ -732,8 +769,8 @@ object PhysicsSlideTrajectoryBuilder {
         return best
     }
 
-    private fun isCurveWatered(access: SlideSpaceAccess, a: BlockPos, b: BlockPos): Boolean =
-        !ServerWaterSimulation.field(access.level, a, b)?.segments.isNullOrEmpty()
+    private fun flow(access: SlideSpaceAccess,a: BlockPos,b: BlockPos) =
+        ServerFlowViews.field(SlideEdgeKey(ServerWaterSimulation.spaceKey(access),a,b))
 
     private fun sameEdge(x: BezierConnection, y: BezierConnection): Boolean {
         val xa = x.bePositions.getFirst().asLong()
@@ -757,8 +794,8 @@ object PhysicsSlideTrajectoryBuilder {
     private fun sectorAt(config: WaterslideSectorConfig, angle: Float): PlacedSector? =
         WaterslideSectorLayout.sectorAt(WaterslideSectorLayout.place(config), angle)
 
-    private fun hitsGround(access: SlideSpaceAccess, pos: Vec3, height: Double): Boolean {
-        val feet = BlockPos.containing(pos.x, pos.y - height / 2.0 - 0.01, pos.z)
+    private fun hitsGround(access: SlideSpaceAccess, pos: Vec3, feetDrop: Double): Boolean {
+        val feet = BlockPos.containing(pos.x, pos.y - feetDrop - 0.01, pos.z)
         return solidBlock(access, feet)
     }
 
@@ -767,26 +804,51 @@ object PhysicsSlideTrajectoryBuilder {
         return !state.getCollisionShape(access.level, pos).isEmpty()
     }
 
-    private fun groundSurfaceY(access: SlideSpaceAccess, pos: Vec3, height: Double): Double? {
+    private fun groundSurfaceY(access: SlideSpaceAccess, pos: Vec3, feetDrop: Double): Double? {
         val blockX = Mth.floor(pos.x)
         val blockZ = Mth.floor(pos.z)
-        val feetY = pos.y - height / 2.0
+        val feetY = pos.y - feetDrop
         for (y in Mth.floor(feetY - 0.01) downTo Mth.floor(feetY - 3.0)) {
             val blockPos = BlockPos(blockX, y, blockZ)
             val state = access.getBlockState(blockPos)
             val shape = state.getCollisionShape(access.level, blockPos)
             if (shape.isEmpty()) continue
-            return y + shape.max(Direction.Axis.Y) + 0.01 + height / 2.0
+            return y + shape.max(Direction.Axis.Y) + 0.02 + feetDrop
         }
         return null
     }
 
-    fun worldBlocksCollide(level: ServerLevel, pos: Vec3, width: Double, height: Double): Boolean {
-        val halfH = height / 2.0
+    // Sweep exactly the path used for playback. Only a departing hull can touch the
+    // original plate through the clearance padding; all other obstacles stay solid.
+    private class RaftObstacles(private val access: SlideSpaceAccess, raft: RaftClearance, private var launch: RaftLaunch?) {
+        private val local = if (access is SubSlideSpaceAccess) raft.Sweep(RaftPose.from(
+            access.worldNormalToLocal(Vec3(.0, .0, 1.0)), access.worldNormalToLocal(Vec3(.0, 1.0, .0)))) { box, at ->
+            worldBlocksCollide(access.level, box.inflate(.05), launch, at)
+        } else null
+        private val world = raft.Sweep { box, at ->
+            worldBlocksCollide(access.level, box.inflate(.05), launch?.takeIf { it.space == SlideSpace.Main }, at)
+        }
+
+        fun blocked(sample: SlideSample): Boolean {
+            if (local != null && local.blocked(sample.center, RaftPose.from(sample.tangent, sample.up))) return true
+            val pose = RaftPose.from(access.toWorldNormal(sample.tangent), access.toWorldNormal(sample.up))
+            if (world.blocked(access.toWorld(sample.center), pose)) return true
+            if (launch?.cleared(sample.center) == true) launch = null
+            return false
+        }
+    }
+
+    fun worldBlocksCollide(level: ServerLevel, pos: Vec3, width: Double, height: Double, feetDrop: Double = height / 2.0): Boolean {
+        val minYBox = pos.y - feetDrop
+        val maxYBox = max(pos.y + height / 2.0, minYBox + height)
         val box = AABB(
-            pos.x - width / 2.0, pos.y - halfH, pos.z - width / 2.0,
-            pos.x + width / 2.0, pos.y + halfH, pos.z + width / 2.0
+            pos.x - width / 2.0, minYBox, pos.z - width / 2.0,
+            pos.x + width / 2.0, maxYBox, pos.z + width / 2.0
         ).inflate(0.05)
+        return worldBlocksCollide(level, box, null, box)
+    }
+
+    private fun worldBlocksCollide(level: ServerLevel, box: AABB, launch: RaftLaunch?, at: AABB): Boolean {
         val minX = Mth.floor(box.minX)
         val minY = Mth.floor(box.minY)
         val minZ = Mth.floor(box.minZ)
@@ -795,7 +857,7 @@ object PhysicsSlideTrajectoryBuilder {
         val maxZ = Mth.floor(box.maxZ)
         for (cx in (minX shr 4)..(maxX shr 4)) {
             for (cz in (minZ shr 4)..(maxZ shr 4)) {
-                level.getChunk(cx, cz)
+                if (!level.hasChunk(cx,cz)) return true
             }
         }
         for (x in minX..maxX) {
@@ -807,7 +869,13 @@ object PhysicsSlideTrajectoryBuilder {
                     val shape = state.getCollisionShape(level, bp)
                     if (shape.isEmpty) continue
                     for (aabb in shape.toAabbs()) {
-                        if (aabb.move(bp).intersects(box)) return true
+                        val solid = aabb.move(bp)
+                        if (!solid.intersects(box)) continue
+                        // Only the contact padding may overlap the launching plate.
+                        // Pins, other lanes and any actual penetration still collide.
+                        if (launch != null && state.block is RollerConveyorBlock && launch.isTop(bp, solid) &&
+                            !solid.intersects(at.deflate(1e-6))) continue
+                        return true
                     }
                 }
             }
@@ -822,15 +890,15 @@ object PhysicsSlideTrajectoryBuilder {
         val out = ArrayList<WorldTubeSeg>()
 
         fun addSpace(spaceAccess: SlideSpaceAccess, toWorld: (Vec3) -> Vec3, radiusScale: Double) {
-            for (anchorPos in SlideAnchorIndex.all(level, spaceAccess.space)) {
+            for (anchorPos in ContraptionSlideSpaces.anchorPositions(spaceAccess)) {
                 val be = spaceAccess.getBlockEntity(anchorPos) as? WaterslideAnchorBlockEntity ?: continue
                 for (raw in be.anchorPeerCurvesView.values) {
                     val bc = if (raw.isPrimary) raw else raw.secondary()
                     if (!WaterslideTrackMaterials.isWaterslide(bc)) continue
                     val a = bc.bePositions.getFirst()
                     val b = bc.bePositions.getSecond()
-                    val r0 = SlideCurveGeometry.radiusAt(level, a)
-                    val r1 = SlideCurveGeometry.radiusAt(level, b)
+                    val r0 = SlideCurveGeometry.radiusAt(spaceAccess, a)
+                    val r1 = SlideCurveGeometry.radiusAt(spaceAccess, b)
                     val frames = cachedFrames(spaceAccess, bc, r0, r1)
                     for (i in 0 until frames.size - 1) {
                         val fa = frames[i]
@@ -929,15 +997,15 @@ object PhysicsSlideTrajectoryBuilder {
         val sig = structureSignature(access)
         reentryCache[cacheKey]?.let { if (it.first == sig) return it.second }
         val out = ArrayList<ReentrySegment>()
-        for (anchorPos in SlideAnchorIndex.all(access.level, access.space)) {
+        for (anchorPos in ContraptionSlideSpaces.anchorPositions(access)) {
             val be = access.getBlockEntity(anchorPos) as? WaterslideAnchorBlockEntity ?: continue
             for (raw in be.anchorPeerCurvesView.values) {
                 val bc = if (raw.isPrimary) raw else raw.secondary()
                 if (!WaterslideTrackMaterials.isWaterslide(bc)) continue
                 val a = bc.bePositions.getFirst()
                 val b = bc.bePositions.getSecond()
-                val r0 = SlideCurveGeometry.radiusAt(access.level, a)
-                val r1 = SlideCurveGeometry.radiusAt(access.level, b)
+                val r0 = SlideCurveGeometry.radiusAt(access, a)
+                val r1 = SlideCurveGeometry.radiusAt(access, b)
                 val frames = cachedFrames(access, bc, r0, r1)
                 for (i in 0 until frames.size - 1) {
                     val fa = frames[i]
@@ -957,7 +1025,7 @@ object PhysicsSlideTrajectoryBuilder {
     private fun structureSignature(access: SlideSpaceAccess): String {
         val sb = StringBuilder()
         sb.append(access.space.cacheKey(access.level)).append('|')
-        for (pos in SlideAnchorIndex.all(access.level).sortedBy { it.asLong() }) {
+        for (pos in ContraptionSlideSpaces.anchorPositions(access).sortedBy { it.asLong() }) {
             val be = access.getBlockEntity(pos) as? WaterslideAnchorBlockEntity ?: continue
             sb.append(pos.asLong()).append('|')
             for (e in be.anchorPeerCurvesView.entries.sortedBy { it.key.asLong() }) {
@@ -974,8 +1042,8 @@ object PhysicsSlideTrajectoryBuilder {
                     .append(bc.starts.getSecond().x).append(',')
                     .append(bc.starts.getSecond().y).append(',')
                     .append(bc.starts.getSecond().z).append(',')
-                    .append(SlideCurveGeometry.radiusAt(access.level, a)).append(',')
-                    .append(SlideCurveGeometry.radiusAt(access.level, b))
+                    .append(SlideCurveGeometry.radiusAt(access, a)).append(',')
+                    .append(SlideCurveGeometry.radiusAt(access, b))
                 for (pro in listOf(
                     be.curveProfileFor(b), be.curveProfileFor(a)
                 )) {
@@ -1007,14 +1075,15 @@ object PhysicsSlideTrajectoryBuilder {
         val h1 = bc.starts.getSecond()
         val anchorBe = access.getBlockEntity(a) as? WaterslideAnchorBlockEntity
         val ownSig = anchorBe?.curveProfileFor(b)?.signature()
-        val ownSig2 = anchorBe?.curveProfileFor(a)?.signature()
+        val peer = access.getBlockEntity(b) as? WaterslideAnchorBlockEntity
+        val ownSig2 = peer?.curveProfileFor(a)?.signature()
         var neighborSigs = ""
         anchorBe?.anchorPeerCurvesView?.keys?.sortedBy { it.asLong() }?.forEach { n ->
             anchorBe.curveProfileFor(n)?.let { neighborSigs += it.signature() }
         }
-        val sig = "${access.space.cacheKey(access.level)}|$r0,$r1,${h0.x},${h0.y},${h0.z},${h1.x},${h1.y},${h1.z},${bc.getSegmentCount()},$ownSig,$ownSig2,$neighborSigs"
+        val sig = "${ServerWaterSimulation.spaceKey(access)}|$r0,$r1,$h0,$h1,${bc.axes},${bc.normals},${bc.getSegmentCount()},$ownSig,$ownSig2,$neighborSigs,${anchorBe?.legCount()},${peer?.legCount()},${anchorBe?.openEndExtensionBlocks},${peer?.openEndExtensionBlocks},${flow(access,a,b)?.geometryRev}"
         frameCache[key]?.let { if (it.first == sig) return it.second }
-        val frames = SlideCurveGeometry.sampleFrames(access.level, bc, r0, r1)
+        val frames = SlideCurveGeometry.sampleFrames(access, bc, r0, r1)
         if (frameCache.size > 1024) frameCache.clear()
         frameCache[key] = sig to frames
         return frames
@@ -1031,7 +1100,7 @@ object PhysicsSlideTrajectoryBuilder {
         val a = bc.bePositions.getFirst()
         val b = bc.bePositions.getSecond()
         val frames = cachedFrames(
-            access, bc, SlideCurveGeometry.radiusAt(access.level, a), SlideCurveGeometry.radiusAt(access.level, b)
+            access, bc, SlideCurveGeometry.radiusAt(access, a), SlideCurveGeometry.radiusAt(access, b)
         )
         if (frames.size < 2) return null
         var bestI = 0

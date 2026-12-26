@@ -20,7 +20,6 @@ abstract class SlideBandProvider : SlideAttachmentModelProvider() {
         private const val CACHE_LIMIT = 32
         private const val EDGE_EPS = 1.0E-4
         private const val EDGE_PROBE = 0.05
-        private const val ARC_SAMPLES = 256
 
         private val DEFAULT_CONFIG: WaterslideSectorConfig = WaterslideSectorConfig.defaultConfig()
 
@@ -229,16 +228,16 @@ abstract class SlideBandProvider : SlideAttachmentModelProvider() {
         right: Double
     ): List<Station> {
         val curve = ctx.curve
-        val table = arcTable(curve)
-        val centre = arcAt(table, ctx.t.toDouble())
-        val total = table[table.size - 1]
+        val table = SlideAttachmentGeometry.arcTable(curve)
+        val centre = table.distance(ctx.t.toDouble())
+        val total = table.distance(1.0)
         val back = (centre - left).coerceIn(0.0, total)
         val front = (centre + right).coerceIn(0.0, total)
         val span = front - back
         val count = (Math.ceil(span / STATION_STEP).toInt() + 1).coerceIn(2, MAX_STATIONS)
         val out = ArrayList<Station>(count)
         for (i in 0 until count) {
-            val t = tAtArc(table, back + span * i / (count - 1))
+            val t = table.parameter(back + span * i / (count - 1))
             val at = SlideAttachmentGeometry.contextAt(
                 ctx.level, ctx.sabPos, curve, t.toFloat(), angle, ctx.data,
                 ctx.renderTransform, ctx.sectorConfig
@@ -264,7 +263,7 @@ abstract class SlideBandProvider : SlideAttachmentModelProvider() {
     }
 
     protected fun shapedR(s: Station, angleRad: Double, inset: Double): Double =
-        s.innerBase * sectionMultOf(s, angleRad) - inset
+        (s.innerBase * sectionMultOf(s, angleRad) - .1).coerceAtLeast(.025).let { it - minOf(inset, it * .45) }
 
     protected fun sectionMultOf(s: Station, angleRad: Double): Float =
         if (s.sectionRadii == null) 1f
@@ -307,39 +306,6 @@ abstract class SlideBandProvider : SlideAttachmentModelProvider() {
             e1z * e2x - e1x * e2z,
             e1x * e2y - e1y * e2x
         )
-    }
-
-    private fun arcTable(curve: BezierConnection): DoubleArray {
-        val table = DoubleArray(ARC_SAMPLES + 1)
-        var prev = curve.getPosition(0.0)
-        for (i in 1..ARC_SAMPLES) {
-            val p = curve.getPosition(i.toDouble() / ARC_SAMPLES)
-            table[i] = table[i - 1] + p.distanceTo(prev)
-            prev = p
-        }
-        return table
-    }
-
-    private fun arcAt(table: DoubleArray, t: Double): Double {
-        val steps = table.size - 1
-        val x = t.coerceIn(0.0, 1.0) * steps
-        val i = x.toInt().coerceAtMost(steps - 1)
-        return table[i] + (table[i + 1] - table[i]) * (x - i)
-    }
-
-    private fun tAtArc(table: DoubleArray, arc: Double): Double {
-        val steps = table.size - 1
-        val target = arc.coerceIn(0.0, table[steps])
-        var lo = 0
-        var hi = steps
-        while (lo < hi) {
-            val mid = (lo + hi) / 2
-            if (table[mid] < target) lo = mid + 1 else hi = mid
-        }
-        if (lo == 0) return 0.0
-        val span = table[lo] - table[lo - 1]
-        val f = if (span <= 1.0E-9) 0.0 else (target - table[lo - 1]) / span
-        return (lo - 1 + f) / steps
     }
 
     private fun angleOf(ctx: SlideAttachmentModelContext): Float = Math.toDegrees(

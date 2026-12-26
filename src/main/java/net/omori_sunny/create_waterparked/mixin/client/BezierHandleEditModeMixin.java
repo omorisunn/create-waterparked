@@ -1,7 +1,8 @@
 package net.omori_sunny.create_waterparked.mixin.client;
 
 import dev.silvergold.simulatedcoasters.client.track.BezierHandleEditMode;
-import net.omori_sunny.create_waterparked.client.editor.WaterslideGhostPlacement;
+import com.llamalad7.mixinextras.sugar.Local;
+import net.omori_sunny.create_waterparked.client.editor.pliers.BrassPliersEditor;
 import net.omori_sunny.create_waterparked.client.editor.WaterslideSupportEdit;
 import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeVisual;
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity;
@@ -27,12 +28,8 @@ public abstract class BezierHandleEditModeMixin {
     @Inject(method = "clientTick", at = @At("HEAD"), cancellable = true)
     private static void pliers$keepSessionAlive(Minecraft mc, CallbackInfo ci) {
         if (activeAnchor == null) return;
-        if (!net.omori_sunny.create_waterparked.client.editor.pliers.BrassPliersEditor.holdsPlier(mc)) return;
-        if (mc.player == null || mc.level == null || mc.screen != null) return;
-        if (mc.level.getBlockEntity(activeAnchor) instanceof
-            dev.silvergold.simulatedcoasters.track.anchor.CoasterAnchorpointBlockEntity) {
-            ci.cancel();
-        }
+        if (mc.level == null || !(mc.level.getBlockEntity(activeAnchor) instanceof WaterslideAnchorBlockEntity)) return;
+        if (BrassPliersEditor.isSession(mc)) ci.cancel();
     }
 
     @WrapOperation(
@@ -46,15 +43,15 @@ public abstract class BezierHandleEditModeMixin {
     private static boolean pliers$activateGate(
         com.tterrag.registrate.util.entry.ItemEntry<?> entry,
         net.minecraft.world.item.ItemStack stack,
-        com.llamalad7.mixinextras.injector.wrapoperation.Operation<Boolean> original
+        Operation<Boolean> original,
+        @Local(argsOnly = true) Level level,
+        @Local(argsOnly = true) Player player,
+        @Local(argsOnly = true) BlockPos anchorPos
     ) {
-        return original.call(entry, stack) ||
-            net.omori_sunny.create_waterparked.client.editor.pliers.BrassPliersEditor.isPlierStack(stack);
-    }
-
-    private static boolean waterslide$ghostComboOwnsClick(Player player) {
-        return player != null && WaterslideGhostPlacement.INSTANCE
-            .ghostPlacementStack(player) != null;
+        if (original.call(entry, stack)) return true;
+        if (!(level.getBlockEntity(anchorPos) instanceof WaterslideAnchorBlockEntity)) return false;
+        return player == Minecraft.getInstance().player && stack == player.getMainHandItem()
+            && BrassPliersEditor.holdsPlier(Minecraft.getInstance());
     }
 
     private static boolean waterslide$attachmentEditOwnsClick() {
@@ -63,22 +60,9 @@ public abstract class BezierHandleEditModeMixin {
     }
 
     private static boolean waterslide$supportOwnsClick(Player player, BlockPos anchorPos) {
-        if (player == null) return false;
-        try {
-            WaterslideTubeVisual.SupportPick pick = WaterslideSupportEdit.hoveredPick();
-            if (pick != null && pick.anchorPos.equals(anchorPos)) return true;
-            pick = WaterslideSupportEdit.freshPick();
-            return pick != null && pick.anchorPos.equals(anchorPos);
-        } catch (Throwable t) {
-            try {
-                net.omori_sunny.create_waterparked.CreateWaterparked.INSTANCE.getLOGGER().warn(
-                    "[WaterslideBER] support pick failed in editor gate", t
-                );
-            } catch (Throwable ignored) {
-            }
-            WaterslideTubeVisual.SupportPick cached = WaterslideSupportEdit.hoveredPick();
-            return cached != null && cached.anchorPos.equals(anchorPos);
-        }
+        if (player == null || player != Minecraft.getInstance().player) return false;
+        WaterslideTubeVisual.SupportPick pick = WaterslideSupportEdit.freshPick();
+        return pick != null && pick.anchorPos.equals(anchorPos);
     }
 
     @Inject(
@@ -94,16 +78,12 @@ public abstract class BezierHandleEditModeMixin {
         boolean enforceReach,
         CallbackInfo ci
     ) {
-        if (waterslide$attachmentEditOwnsClick()) {
-            ci.cancel();
-            return;
-        }
         if (!(level.getBlockEntity(anchorPos) instanceof WaterslideAnchorBlockEntity)) return;
-        if (waterslide$ghostComboOwnsClick(player) || waterslide$supportOwnsClick(player, anchorPos)) {
+        if (waterslide$attachmentEditOwnsClick() || waterslide$supportOwnsClick(player, anchorPos)) {
             ci.cancel();
         }
     }
-    
+
     @Inject(
         method = "tryActivateFromInteract(Lnet/minecraft/world/level/Level;"
             + "Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/core/BlockPos;)Z",
@@ -116,12 +96,8 @@ public abstract class BezierHandleEditModeMixin {
         BlockPos anchorPos,
         CallbackInfoReturnable<Boolean> cir
     ) {
-        if (waterslide$attachmentEditOwnsClick()) {
-            cir.setReturnValue(false);
-            return;
-        }
         if (!(level.getBlockEntity(anchorPos) instanceof WaterslideAnchorBlockEntity)) return;
-        if (waterslide$ghostComboOwnsClick(player) || waterslide$supportOwnsClick(player, anchorPos)) {
+        if (waterslide$attachmentEditOwnsClick() || waterslide$supportOwnsClick(player, anchorPos)) {
             cir.setReturnValue(false);
         }
     }
@@ -138,9 +114,8 @@ public abstract class BezierHandleEditModeMixin {
         BlockPos anchorPos,
         CallbackInfo ci
     ) {
-        if (net.omori_sunny.create_waterparked.client.editor.SlideAttachmentEdit
-            .pickHitsAttachment() ||
-            waterslide$attachmentEditOwnsClick()) {
+        if (!(level.getBlockEntity(anchorPos) instanceof WaterslideAnchorBlockEntity)) return;
+        if (waterslide$attachmentEditOwnsClick()) {
             ci.cancel();
         }
     }

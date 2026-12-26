@@ -4,8 +4,13 @@ import com.simibubi.create.foundation.item.ItemDescription
 import com.simibubi.create.foundation.item.TooltipModifier
 import net.createmod.catnip.lang.FontHelper
 import net.minecraft.client.resources.language.I18n
+import net.minecraft.core.registries.BuiltInRegistries
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent
 import net.omori_sunny.create_waterparked.content.registry.ModItems
+import net.omori_sunny.create_waterparked.content.micro.MicroRegistry
+import net.omori_sunny.create_waterparked.content.parkwork.ParkworkRegistry
+import net.omori_sunny.create_waterparked.content.pump.CreativePumpRegistry
+import net.omori_sunny.create_waterparked.content.attachment.ModSlideAttachments
 
 object WaterslideItemTooltips {
 
@@ -13,6 +18,24 @@ object WaterslideItemTooltips {
 
     @JvmStatic
     fun register() {
+        val attachments = with(ModSlideAttachments) {
+            listOf(SLIDE_INJECTOR, SLIDE_EXTRACTOR, CROSS_BLADE, MECHANICAL_DOOR, SLIDE_DETECTOR, SLIDE_ACCELERATOR, GRAB_BAR)
+        }
+        for (item in ParkworkRegistry.orderedCreativeItems() + attachments.map { it.item.get() }) {
+            val name = BuiltInRegistries.ITEM.getKey(item).path
+                .removeSuffix("_medium").removeSuffix("_large").removeSuffix("_jumbo")
+            TooltipModifier.REGISTRY.register(item) { event ->
+                if (I18n.exists("$KEY_PREFIX$name.tooltip.summary") && I18n.exists("$KEY_PREFIX$name.tooltip.condition") &&
+                    I18n.exists("$KEY_PREFIX$name.tooltip.behaviour")) tooltip(event, name)
+            }
+        }
+        val items = with(ModItems) {
+            parkGear + listOf(COKE_TUBE_DRINK, INFLATABLE_BOAT_1X2, INFLATABLE_BOAT_2X2, ROLLER_CONVEYOR, INCOMPLETE_WATERSLIDE_TRACK)
+        }
+        for (item in items + MicroRegistry.orderedCreativeItems()) {
+            val name = BuiltInRegistries.ITEM.getKey(item).path
+            TooltipModifier.REGISTRY.register(item) { event -> tooltip(event, name) }
+        }
         TooltipModifier.REGISTRY.register(ModItems.WATERSLIDE_ANCHOR) { event ->
             tooltip(event, "waterslide_anchor")
         }
@@ -27,6 +50,9 @@ object WaterslideItemTooltips {
         }
         TooltipModifier.REGISTRY.register(ModItems.BRASS_PLIER) { event ->
             tooltip(event, "brass_plier", dialHint = true)
+        }
+        TooltipModifier.REGISTRY.register(CreativePumpRegistry.item.get()) { event ->
+            tooltip(event, "creative_pump")
         }
     }
 

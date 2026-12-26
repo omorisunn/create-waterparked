@@ -4,7 +4,6 @@ import net.createmod.catnip.lang.LangBuilder
 import net.minecraft.ChatFormatting
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.network.chat.Component
-import net.minecraft.util.Mth
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.config.ModConfig
 import net.omori_sunny.create_waterparked.content.attachment.IHaveSlideAttachmentEditor
@@ -15,6 +14,7 @@ import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentKine
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentType
 import net.omori_sunny.create_waterparked.content.attachment.SlideHandleDistance
 import kotlin.math.abs
+import kotlin.math.roundToLong
 
 // adds a one shot velocity pulse along its own 2D direction when a rider crosses the band
 class AcceleratorAttachment(
@@ -33,8 +33,6 @@ class AcceleratorAttachment(
 
         const val TAG_RATE = "AccelRate"
 
-        private const val BAR_LENGTH = 18
-        private const val BAR_FULL_RPM = 64.0
         private const val RATE_EPSILON = 0.05f
 
         fun distL(data: CompoundTag): Float = SlideHandleDistance.read(data, TAG_DIST_L)
@@ -49,16 +47,28 @@ class AcceleratorAttachment(
 
         // blocks per second added at the given rpm, signed by the rotation direction
         fun pulseSpeed(rpm: Float): Double =
-            ModConfig.acceleratorBaseSpeed() * (rpm / ModConfig.acceleratorReferenceRpm())
+            ModConfig.acceleratorReferenceRpm().toDouble().takeIf { it.isFinite() && it > 0.0 }
+                ?.let { ModConfig.acceleratorBaseSpeed() * rpm / it }?.takeIf(Double::isFinite) ?: 0.0
+
+        internal fun updateRate(data: CompoundTag, rate: Float): Boolean {
+            val previous = data.getFloat(TAG_RATE)
+            if (rate == previous) return false
+            // Keep the arrow animation responsive, but never suppress a change visible in goggles.
+            if (rate * previous > 0 && abs(rate - previous) < RATE_EPSILON &&
+                (abs(rate.toDouble()) * 10).roundToLong() == (abs(previous.toDouble()) * 10).roundToLong()) return false
+            data.putFloat(TAG_RATE, rate)
+            return true
+        }
     }
 
     // the client cannot read the server config, so the rate travels in the synced data
     override fun serverTick(level: net.minecraft.server.level.ServerLevel, sab: SlideAttachmentBlockEntity) {
         val rpm = SlideAttachmentKinetics.drivenSpeed(level, sab)
-        val rate = pulseSpeed(rpm).toFloat()
-        if (kotlin.math.abs(rate - data.getFloat(TAG_RATE)) < RATE_EPSILON) return
-        data.putFloat(TAG_RATE, rate)
-        sync(sab)
+        if (updateRate(data, pulseSpeed(rpm).toFloat())) sync(sab)
+    }
+
+    override fun disconnected(sab: SlideAttachmentBlockEntity) {
+        if (updateRate(data, 0f)) sync(sab)
     }
 
     override fun addToGoggleTooltip(
@@ -66,29 +76,14 @@ class AcceleratorAttachment(
         tooltip: MutableList<Component>,
         isPlayerSneaking: Boolean
     ) {
-        val rateValue = data.getFloat(TAG_RATE).toDouble()
-        val rate = abs(rateValue)
-        val filled = Mth.clamp(Math.round(rate / pulseSpeed(BAR_FULL_RPM.toFloat()) * BAR_LENGTH).toInt(), 0, BAR_LENGTH)
-        val colour = when {
-            rateValue == 0.0 -> ChatFormatting.DARK_GRAY
-            rateValue > 0.0 -> ChatFormatting.GREEN
-            else -> ChatFormatting.RED
+        speedGoggles(sab, tooltip)
+        val rate = data.getFloat(TAG_RATE).takeIf(Float::isFinite) ?: 0f
+        val key = when {
+            rate > 0f -> "gui.goggles.accelerator_forward"
+            rate < 0f -> "gui.goggles.accelerator_reverse"
+            else -> "gui.goggles.accelerator_idle"
         }
-        val bar = Component.literal("|".repeat(filled))
-            .withStyle(colour)
-            .append(
-                Component.literal("|".repeat(BAR_LENGTH - filled)).withStyle(ChatFormatting.DARK_GRAY)
-            )
-        LangBuilder(CreateWaterparked.ID)
-            .translate(
-                if (rateValue < 0.0) "gui.goggles.accelerator_reverse"
-                else "gui.goggles.accelerator_forward"
-            )
-            .style(colour)
-            .space()
-            .add(bar)
-            .space()
-            .add(Component.literal("%.1f".format(java.util.Locale.ROOT, rate) + "m/s"))
-            .forGoggles(tooltip)
+        LangBuilder(CreateWaterparked.ID).translate(key).style(ChatFormatting.GRAY).space()
+            .text(ChatFormatting.AQUA, "%.1f m/s".format(java.util.Locale.ROOT, abs(rate))).forGoggles(tooltip, 1)
     }
 }

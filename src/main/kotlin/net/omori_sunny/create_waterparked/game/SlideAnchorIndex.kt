@@ -16,6 +16,12 @@ object SlideAnchorIndex {
     )
 
     private val anchors = HashMap<Key, MutableSet<BlockPos>>()
+    private val registered = java.util.IdentityHashMap<Level,MutableMap<BlockPos,SlideSpace>>()
+
+    fun clear() { registered.clear(); anchors.clear(); snapshots.clear() }
+    // Immutable snapshots: draining may unregister a stale anchor during iteration. Keep
+    // the old section/set order, which also resolves ties at coincident tube joints.
+    private val snapshots = HashMap<ResourceKey<Level>, MutableMap<SlideSpace, Set<BlockPos>>>()
 
     private fun keyOf(level: Level, space: SlideSpace, pos: BlockPos): Key =
         Key(
@@ -30,14 +36,21 @@ object SlideAnchorIndex {
 
     fun register(level: Level, pos: BlockPos) {
         val space = SlideSpace.ofLevelAndSub(level, pos)
-        anchors.getOrPut(keyOf(level, space, pos)) { HashSet() }.add(pos)
+        if (registered[level]?.get(pos)?.let { it != space } == true) unregister(level,pos)
+        registered.getOrPut(level) { HashMap() }[pos.immutable()] = space
+        if (anchors.getOrPut(keyOf(level, space, pos)) { HashSet() }.add(pos.immutable())) {
+            snapshots[level.dimension()]?.remove(space)
+            net.omori_sunny.create_waterparked.game.water.ServerWaterSimulation.markSpaceDirty(level,space)
+        }
     }
 
     fun unregister(level: Level, pos: BlockPos) {
-        val space = SlideSpace.ofLevelAndSub(level, pos)
+        val space = registered[level]?.remove(pos) ?: return
+        if (registered[level]?.isEmpty() == true) registered.remove(level)
+        net.omori_sunny.create_waterparked.game.water.ServerWaterSimulation.markSpaceDirty(level,space)
         val key = keyOf(level, space, pos)
         val set = anchors[key] ?: return
-        set.remove(pos)
+        if (set.remove(pos)) snapshots[level.dimension()]?.remove(space)
         if (set.isEmpty()) anchors.remove(key)
     }
 
@@ -50,11 +63,14 @@ object SlideAnchorIndex {
     }
 
     fun all(level: Level, space: SlideSpace): Set<BlockPos> {
+        val bySpace = snapshots.getOrPut(level.dimension()) { HashMap() }
+        bySpace[space]?.let { return it }
         val out = HashSet<BlockPos>()
         for ((key, set) in anchors) {
             if (key.dim == level.dimension() && key.space == space) out.addAll(set)
         }
-        return out
+        if (out.isEmpty()) return emptySet()
+        return java.util.Collections.unmodifiableSet(out).also { bySpace[space] = it }
     }
 
     fun allInBounds(level: Level, space: SlideSpace, box: AABB): Set<BlockPos> {

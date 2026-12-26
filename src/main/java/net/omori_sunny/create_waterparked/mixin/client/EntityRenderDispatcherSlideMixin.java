@@ -8,6 +8,8 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.omori_sunny.create_waterparked.client.EntitySlideClientSessions;
+import net.omori_sunny.create_waterparked.client.BoatRideClient;
+import net.omori_sunny.create_waterparked.content.raft.InflatableBoat1x2Entity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -34,6 +36,11 @@ public abstract class EntityRenderDispatcherSlideMixin {
             // riders of a sliding boat follow its smoothed pose, their own
             // positions only step at packet rate
             Entity vehicle = entity.getVehicle();
+            if (vehicle instanceof InflatableBoat1x2Entity boat) {
+                Vec3 delta = BoatRideClient.riderDelta(boat, entity, partialTicks);
+                poseStack.translate(delta.x, delta.y, delta.z);
+                return;
+            }
             if (vehicle == null || entity instanceof net.minecraft.client.player.LocalPlayer) return;
             EntitySlideClientSessions.Pose vehiclePose =
                 EntitySlideClientSessions.INSTANCE.poseFor(vehicle, partialTicks);
@@ -57,6 +64,7 @@ public abstract class EntityRenderDispatcherSlideMixin {
         Vec3 current = entity.getPosition(partialTicks);
         poseStack.translate(target.x - current.x, target.y - current.y, target.z - current.z);
 
+        if (entity instanceof InflatableBoat1x2Entity) return;
         // rotate the residual yaw/pitch onto the tangent, about the new anchor
         float targetYaw = EntitySlideClientSessions.INSTANCE.yawOf(pose.getTangent());
         float targetPitch = EntitySlideClientSessions.INSTANCE.pitchOf(pose.getTangent());

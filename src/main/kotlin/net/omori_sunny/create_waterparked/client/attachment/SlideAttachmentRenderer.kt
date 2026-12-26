@@ -21,36 +21,20 @@ import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentGeom
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentModelContext
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentModelProvider
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentTypes
+import net.omori_sunny.create_waterparked.content.attachment.cross_blade.CrossBladeModelProvider
+import net.omori_sunny.create_waterparked.content.registry.CoasterCreativeTabIntegration
 import net.omori_sunny.create_waterparked.content.attachment.door.MechanicalDoorAttachment
 
 @OnlyIn(Dist.CLIENT)
 object SlideAttachmentRenderer {
 
-    private const val CLIP_CACHE_LIMIT = 32
-
-    @JvmStatic
-    fun clear() {
-        clipCaches.clear()
+    @JvmStatic fun clear() {
+        tiledRenderTypes.clear()
+        CrossBladeRenderer.clear()
+        CoasterCreativeTabIntegration.invalidateVisibility()
     }
 
-    private class ClipKey(val level: net.minecraft.world.level.Level, val pos: BlockPos) {
-        override fun equals(other: Any?): Boolean =
-            other is ClipKey && other.level === level && other.pos == pos
-
-        override fun hashCode(): Int = System.identityHashCode(level) * 31 + pos.hashCode()
-    }
-
-    private class ClipCache(
-        val signature: String,
-        val polys: List<net.omori_sunny.create_waterparked.client.render.WaterslideGhostCsg.Polygon>
-    )
-
-    private class ClipCacheMap : LinkedHashMap<ClipKey, ClipCache>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ClipKey, ClipCache>): Boolean =
-            size > CLIP_CACHE_LIMIT
-    }
-
-    private val clipCaches = ClipCacheMap()
+    @JvmStatic fun tickCrossBlades() = CrossBladeRenderer.tick()
 
     private val ATTACH_TRI_CUTOUT: RenderType = RenderType.create(
         "create_waterparked:attachment_tri_cutout",
@@ -82,7 +66,10 @@ object SlideAttachmentRenderer {
 
     fun renderAll(poseStack: PoseStack, buffers: MultiBufferSource, origin: Vec3, partialTick: Float) {
         for (be in SlideAttachmentClientIndex.all()) {
-            if (be.isRemoved) continue
+            if (be.isRemoved || be.level is net.createmod.ponder.api.level.PonderLevel) continue
+            val at = Vec3.atCenterOf(be.blockPos)
+            val world = renderTransform(be.level ?: continue,be.entry?.curveA ?: continue)?.point(at) ?: at
+            if (world.distanceToSqr(origin) > 144.0*144.0) continue
             renderOne(be, poseStack, buffers, origin, partialTick)
         }
     }
@@ -101,9 +88,18 @@ object SlideAttachmentRenderer {
             level, entry.curveA, entry.curveB, entry.t, entry.angle, be.blockPos, entry.data,
             renderTransform(level, entry.curveA)
         ) ?: return
-        val ctx = resolved.context
+        val actual = if (!entry.data.contains(MechanicalDoorAttachment.TAG_OPEN)) resolved.context else {
+            val data = entry.data.copy()
+            data.putFloat(MechanicalDoorAttachment.TAG_OPEN,be.doorOpen(partialTick,data.getFloat(MechanicalDoorAttachment.TAG_OPEN)))
+            resolved.context.copy(data=data)
+        }
         val provider = type.providerFactory()
+        val (x,y,z) = SlideAttachmentGeometry.basis(actual)
+        // Keep CPU clipping, the vertex buffer and normals in one small, right-handed local frame.
+        val ctx = actual.copy(position=Vec3.ZERO,lateral=Vec3(1.0,0.0,0.0),up=Vec3(0.0,1.0,0.0),tangent=Vec3(0.0,0.0,1.0),
+            radialOut=Vec3(actual.radialOut.dot(x),actual.radialOut.dot(y),actual.radialOut.dot(z)))
         val basis = SlideAttachmentGeometry.basis(ctx)
+        val light = LevelRenderer.getLightColor(level,BlockPos.containing(actual.position))
 
         val sprite = try {
             net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeMesh
@@ -116,92 +112,71 @@ object SlideAttachmentRenderer {
             .SlideControlPointEditor.isEditingAt(be.blockPos) ||
             net.omori_sunny.create_waterparked.client.editor.SlideAttachmentEdit.isEditing(be)
         val alpha = if (editing) (0.35f * 255).toInt() else 255
+        val prevAlpha = editAlpha
         editAlpha = alpha
-        lastEditState.put(be.blockPos, editing)
         poseStack.pushPose()
-        poseStack.translate(-origin.x, -origin.y, -origin.z)
-        var polys = ArrayList<net.omori_sunny.create_waterparked.client.render.WaterslideGhostCsg.Polygon>()
-        val manualQuads = ArrayList<SlideAttachmentModelProvider.Quad>()
-        val tiledParts = ArrayList<SlideAttachmentModelProvider.TiledPart>()
-        for (part in provider.parts(ctx)) {
-            when (part) {
-                is SlideAttachmentModelProvider.BoxPart ->
-                    polys.addAll(drawBox(part, ctx, sprite, level))
-                is SlideAttachmentModelProvider.PolygonPart ->
-                    manualQuads.addAll(part.quads)
-                is SlideAttachmentModelProvider.ModelPart ->
-                    drawModel(part, ctx, poseStack, buffers, level)
-                is SlideAttachmentModelProvider.TiledPart -> tiledParts.add(part)
+        try {
+            val relative = actual.position.subtract(origin)
+            poseStack.translate(relative.x,relative.y,relative.z)
+            poseStack.mulPose(rotationTo(x,y,z))
+            if (provider is CrossBladeModelProvider) {
+                CrossBladeRenderer.draw(be, actual, poseStack, buffers, light, partialTick, alpha,
+                    sprite?.takeIf { be.hasCustomMaterial() })
+                return
             }
-        }
-        val csg = net.omori_sunny.create_waterparked.client.render.WaterslideGhostCsg
-        val innerSolid = innerPrismAt(ctx)
-        var clipped: List<net.omori_sunny.create_waterparked.client.render.WaterslideGhostCsg.Polygon> = polys
-        val sig = buildString {
-            append(entry.t).append('|').append(entry.angle).append('|')
-                .append(net.omori_sunny.create_waterparked.content.attachment.door.MechanicalDoorProvider
-                    .smoothedOpen(be.blockPos, entry.data.getFloat(MechanicalDoorAttachment.TAG_OPEN))).append('|')
-                .append(entry.data.getInt(MechanicalDoorAttachment.TAG_MODE)).append('|')
-                .append(entry.data.getFloat(
-                    net.omori_sunny.create_waterparked.content.attachment.grab_bar
-                        .GrabBarAttachment.TAG_HEIGHT
-                )).append('|')
-                .append(ctx.radius).append('|').append(ctx.wallThickness).append('|')
-                .append(
-                    ctx.sectionRadii?.let {
-                        net.omori_sunny.create_waterparked.game.SlideProfile.contentSignature(it)
-                    } ?: "-"
-                ).append('|')
-                .append(be.attachmentMaterial).append('|').append(polys.size)
-                .append('|').append(editing)
-        }
-        val cacheKey = ClipKey(level, be.blockPos)
-        val cached = clipCaches[cacheKey]
-        if (cached != null && cached.signature == sig) {
-            clipped = cached.polys
-        } else if (innerSolid != null) {
-            clipped = try {
-                val kept = ArrayList<net.omori_sunny.create_waterparked.client.render.WaterslideGhostCsg.Polygon>()
-                for (p in polys) {
-                    for (piece in innerSolid.intersectionOf(p)) {
-                        if (piece.vertices.size >= 3) kept.add(piece)
-                    }
+            var polys = ArrayList<net.omori_sunny.create_waterparked.client.render.WaterslideGhostCsg.Polygon>()
+            val manualQuads = ArrayList<SlideAttachmentModelProvider.Quad>()
+            val tiledParts = ArrayList<SlideAttachmentModelProvider.TiledPart>()
+            for (part in provider.parts(actual)) {
+                when (part) {
+                    is SlideAttachmentModelProvider.BoxPart ->
+                        polys.addAll(drawBox(part, ctx, sprite, light))
+                    is SlideAttachmentModelProvider.PolygonPart ->
+                        manualQuads.addAll(part.quads)
+                    is SlideAttachmentModelProvider.ModelPart ->
+                        drawModel(part, ctx, poseStack, buffers, light)
+                    is SlideAttachmentModelProvider.TiledPart -> tiledParts.add(part)
                 }
-                kept + csg.cutFace(polys, listOf(innerSolid))
-            } catch (t: Throwable) {
-                polys
             }
-            clipCaches[cacheKey] = ClipCache(sig, clipped)
-        }
-        if (be.isRemoved) clipCaches.remove(cacheKey)
-        if (manualQuads.isNotEmpty()) {
-            val consumer2 = buffers.getBuffer(if (editing) ATTACH_TRI_TRANSLUCENT else ATTACH_TRI_CUTOUT)
-            for (q in manualQuads) {
-                emitManualQuad(q, sprite, basis, ctx.position, level, poseStack.last(), consumer2)
+            val csg = net.omori_sunny.create_waterparked.client.render.WaterslideGhostCsg
+            val innerSolid = if (polys.isEmpty()) null else innerPrismAt(ctx)
+            var clipped: List<net.omori_sunny.create_waterparked.client.render.WaterslideGhostCsg.Polygon> = polys
+            if (innerSolid != null) {
+                clipped = try {
+                    val kept = ArrayList<net.omori_sunny.create_waterparked.client.render.WaterslideGhostCsg.Polygon>()
+                    for (p in polys) {
+                        for (piece in innerSolid.intersectionOf(p)) {
+                            if (piece.vertices.size >= 3) kept.add(piece)
+                        }
+                    }
+                    kept + csg.cutFace(polys, listOf(innerSolid))
+                } catch (t: Exception) {
+                    polys
+                }
             }
-        }
-        val consumer = buffers.getBuffer(if (editing) ATTACH_TRI_TRANSLUCENT else ATTACH_TRI_CUTOUT)
-        for (poly in clipped) {
-            val vs = poly.vertices
-            if (vs.size < 3) continue
-            for (i in 1 until vs.size - 1) {
-                emitTri(consumer, poseStack.last(), vs[0], vs[i], vs[i + 1])
+            if (manualQuads.isNotEmpty()) {
+                val consumer2 = buffers.getBuffer(if (editing) ATTACH_TRI_TRANSLUCENT else ATTACH_TRI_CUTOUT)
+                for (q in manualQuads) {
+                    emitManualQuad(q, sprite, basis, ctx.position, light, poseStack.last(), consumer2)
+                }
             }
-        }
-        if (buffers is MultiBufferSource.BufferSource) {
-            buffers.endBatch(ATTACH_TRI_CUTOUT)
-            buffers.endBatch(ATTACH_TRI_TRANSLUCENT)
-        }
-        for (part in tiledParts) {
-            val type = tiledRenderType(part.texture)
-            val consumer3 = buffers.getBuffer(type)
-            val scroll = part.scroll * ((level.gameTime + partialTick) / 20.0f)
-            for (q in part.quads) {
-                emitTiledQuad(q, basis, ctx.position, level, poseStack.last(), consumer3, scroll)
+            val consumer = buffers.getBuffer(if (editing) ATTACH_TRI_TRANSLUCENT else ATTACH_TRI_CUTOUT)
+            for (poly in clipped) {
+                val vs = poly.vertices
+                if (vs.size < 3) continue
+                for (i in 1 until vs.size - 1) {
+                    emitTri(consumer, poseStack.last(), vs[0], vs[i], vs[i + 1])
+                }
             }
-            if (buffers is MultiBufferSource.BufferSource) buffers.endBatch(type)
-        }
-        poseStack.popPose()
+            for (part in tiledParts) {
+                val type = tiledRenderType(part.texture)
+                val consumer3 = buffers.getBuffer(type)
+                val scroll = part.scroll * ((level.gameTime + partialTick) / 20.0f)
+                for (q in part.quads) {
+                    emitTiledQuad(q, basis, ctx.position, light, poseStack.last(), consumer3, scroll)
+                }
+            }
+        } finally { poseStack.popPose(); editAlpha = prevAlpha }
     }
 
     private val tiledRenderTypes =
@@ -315,7 +290,6 @@ object SlideAttachmentRenderer {
 
     private var editAlpha: Int = 255
 
-    private val lastEditState = HashMap<BlockPos, Boolean>()
 
     private fun withEditAlpha(argb: Int): Int =
         if (editAlpha >= 255) argb else (argb and 0x00FFFFFF) or (editAlpha shl 24)
@@ -325,7 +299,7 @@ object SlideAttachmentRenderer {
         sprite: TextureAtlasSprite?,
         basis: Triple<Vec3, Vec3, Vec3>,
         origin: Vec3,
-        level: net.minecraft.world.level.Level,
+        light: Int,
         pose: com.mojang.blaze3d.vertex.PoseStack.Pose,
         consumer: VertexConsumer
     ) {
@@ -337,14 +311,14 @@ object SlideAttachmentRenderer {
         val v2 = if (sprite != null) borderV(sprite, q.v2) else 0.5f
         val u3 = if (sprite != null) borderU(sprite, q.u3) else 0.5f
         val v3 = if (sprite != null) borderV(sprite, q.v3) else 0.5f
-        emitQuad(q, u0, v0, u1, v1, u2, v2, u3, v3, basis, origin, level, pose, consumer, false)
+        emitQuad(q, u0, v0, u1, v1, u2, v2, u3, v3, basis, origin, light, pose, consumer)
     }
 
     private fun emitTiledQuad(
         q: SlideAttachmentModelProvider.Quad,
         basis: Triple<Vec3, Vec3, Vec3>,
         origin: Vec3,
-        level: net.minecraft.world.level.Level,
+        light: Int,
         pose: com.mojang.blaze3d.vertex.PoseStack.Pose,
         consumer: VertexConsumer,
         scroll: Float
@@ -352,7 +326,7 @@ object SlideAttachmentRenderer {
         emitQuad(
             q, q.u0 + scroll, q.v0, q.u1 + scroll, q.v1,
             q.u2 + scroll, q.v2, q.u3 + scroll, q.v3,
-            basis, origin, level, pose, consumer, true
+            basis, origin, light, pose, consumer
         )
     }
 
@@ -362,10 +336,9 @@ object SlideAttachmentRenderer {
         u2: Float, v2: Float, u3: Float, v3: Float,
         basis: Triple<Vec3, Vec3, Vec3>,
         origin: Vec3,
-        level: net.minecraft.world.level.Level,
+        light: Int,
         pose: com.mojang.blaze3d.vertex.PoseStack.Pose,
         consumer: VertexConsumer,
-        fullBright: Boolean
     ) {
         val (lat, up, tan) = basis
         fun vx(i: Int): Double = when (i) {
@@ -403,12 +376,6 @@ object SlideAttachmentRenderer {
             else -> v3
         }
 
-        val anchor = origin.add(lat.scale(vx(0))).add(up.scale(vy(0))).add(tan.scale(vz(0)))
-        val light = if (fullBright) {
-            LightTexture.FULL_BRIGHT
-        } else {
-            LevelRenderer.getLightColor(level, BlockPos.containing(anchor))
-        }
         for (i in QUAD_INDICES) {
             val p = origin.add(lat.scale(vx(i))).add(up.scale(vy(i))).add(tan.scale(vz(i)))
             consumer.addVertex(pose, p.x.toFloat(), p.y.toFloat(), p.z.toFloat())
@@ -466,15 +433,13 @@ object SlideAttachmentRenderer {
         part: SlideAttachmentModelProvider.BoxPart,
         ctx: SlideAttachmentModelContext,
         sprite: TextureAtlasSprite?,
-        level: net.minecraft.world.level.Level
+        light: Int
     ): List<net.omori_sunny.create_waterparked.client.render.WaterslideGhostCsg.Polygon> {
         val hx = part.sizeX / 2.0
         val hy = part.sizeY / 2.0
         val hz = part.sizeZ / 2.0
         val (lat, up, tan) = SlideAttachmentGeometry.basis(ctx)
 
-        val center = localToWorld(ctx, part.cx, part.cy, part.cz)
-        val light = LevelRenderer.getLightColor(level, BlockPos.containing(center))
 
         val out = ArrayList<net.omori_sunny.create_waterparked.client.render.WaterslideGhostCsg.Polygon>()
         for (face in Direction.entries) {
@@ -665,7 +630,7 @@ object SlideAttachmentRenderer {
         ctx: SlideAttachmentModelContext,
         poseStack: PoseStack,
         buffers: MultiBufferSource,
-        level: net.minecraft.world.level.Level
+        light: Int
     ) {
         val mc = Minecraft.getInstance()
         val model = try {
@@ -676,28 +641,29 @@ object SlideAttachmentRenderer {
         val (lat, up, tan) = SlideAttachmentGeometry.basis(ctx)
         val anchor = localToWorld(ctx, part.offsetX, part.offsetY, part.offsetZ)
         poseStack.pushPose()
-        poseStack.translate(anchor.x, anchor.y, anchor.z)
-        poseStack.mulPose(rotationTo(lat, up, tan))
-        if (part.rollDeg != 0.0) poseStack.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(part.rollDeg.toFloat()))
-        if (part.pitchDeg != 0.0) poseStack.mulPose(com.mojang.math.Axis.XP.rotationDegrees(part.pitchDeg.toFloat()))
-        poseStack.scale(part.scale.toFloat(), part.scale.toFloat(), part.scale.toFloat())
-        val consumer = buffers.getBuffer(RenderType.cutout())
-        val random = RandomSource.create(42L)
-        val quads = ArrayList<net.minecraft.client.renderer.block.model.BakedQuad>(24)
-        quads.addAll(model.getQuads(null, null, random))
-        for (dir in Direction.entries) quads.addAll(model.getQuads(null, dir, random))
-        val pose = poseStack.last()
-        for (quad in quads) {
-            consumer.putBulkData(pose, quad, 1f, 1f, 1f, 1f, LevelRenderer.getLightColor(level, BlockPos.containing(anchor)), OverlayTexture.NO_OVERLAY, false)
-        }
-        poseStack.popPose()
+        try {
+            poseStack.translate(anchor.x, anchor.y, anchor.z)
+            poseStack.mulPose(rotationTo(lat, up, tan))
+            if (part.rollDeg != 0.0) poseStack.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(part.rollDeg.toFloat()))
+            if (part.pitchDeg != 0.0) poseStack.mulPose(com.mojang.math.Axis.XP.rotationDegrees(part.pitchDeg.toFloat()))
+            poseStack.scale(part.scale.toFloat(), part.scale.toFloat(), part.scale.toFloat())
+            val consumer = buffers.getBuffer(RenderType.cutout())
+            val random = RandomSource.create(42L)
+            val quads = ArrayList<net.minecraft.client.renderer.block.model.BakedQuad>(24)
+            quads.addAll(model.getQuads(null, null, random))
+            for (dir in Direction.entries) quads.addAll(model.getQuads(null, dir, random))
+            val pose = poseStack.last()
+            for (quad in quads) {
+                consumer.putBulkData(pose, quad, 1f, 1f, 1f, editAlpha / 255f, light, OverlayTexture.NO_OVERLAY, false)
+            }
+        } finally { poseStack.popPose() }
     }
 
     private fun rotationTo(lat: Vec3, up: Vec3, tan: Vec3): org.joml.Quaternionf {
         val m = org.joml.Matrix3f(
-            lat.x.toFloat(), up.x.toFloat(), tan.x.toFloat(),
-            lat.y.toFloat(), up.y.toFloat(), tan.y.toFloat(),
-            lat.z.toFloat(), up.z.toFloat(), tan.z.toFloat()
+            lat.x.toFloat(), lat.y.toFloat(), lat.z.toFloat(),
+            up.x.toFloat(), up.y.toFloat(), up.z.toFloat(),
+            tan.x.toFloat(), tan.y.toFloat(), tan.z.toFloat()
         )
         return org.joml.Quaternionf().setFromUnnormalized(m)
     }

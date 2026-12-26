@@ -18,6 +18,7 @@ object GrabBarTrajectoryBuilder {
         Thread(r, "Create-Waterparked-GrabBarTraj").apply { isDaemon = true }
     }
     private val trajectoryRunning = ConcurrentHashMap<String, Long>()
+    fun clear() = trajectoryRunning.clear()
 
     private fun keyOf(level: ServerLevel, sabPos: BlockPos): String =
         level.dimension().location().toString() + "|" + sabPos.asLong()
@@ -30,8 +31,16 @@ object GrabBarTrajectoryBuilder {
         step: () -> SlideTrajectory?
     ): Boolean {
         val key = keyOf(level, sabPos)
+        val host = level.getBlockEntity(sabPos) as? SlideAttachmentBlockEntity ?: return false
+        val rev = host.bindingRev
         val started = System.nanoTime()
         if (!acquire(key, started)) return false
+        fun finish(result: SlideTrajectory?) {
+            if (trajectoryRunning[key] != started || !level.isLoaded(sabPos) || host.isRemoved ||
+                level.getBlockEntity(sabPos) !== host || host.bindingRev != rev) return
+            val bar = host.attachment() as? GrabBarAttachment ?: return
+            bar.workerFinished(level, host, signature, result?.takeIf { System.nanoTime() - started < RUNNING_TIMEOUT_NANOS })
+        }
 
         trajectoryExecutor.execute {
             try {
@@ -42,7 +51,7 @@ object GrabBarTrajectoryBuilder {
                 )
                 level.server.execute {
                     try {
-                        finishBuild(level, sabPos, signature)
+                        finish(trajectory)
                     } catch (e: Exception) {
                         CreateWaterparked.LOGGER.error("Grab bar warm up failed at {}", sabPos, e)
                     } finally {
@@ -53,7 +62,7 @@ object GrabBarTrajectoryBuilder {
                 CreateWaterparked.LOGGER.error("Grab bar trajectory worker failed at {}", sabPos, e)
                 level.server.execute {
                     try {
-                        finishBuild(level, sabPos, signature)
+                        finish(null)
                     } finally {
                         trajectoryRunning.remove(key, started)
                     }
@@ -76,12 +85,4 @@ object GrabBarTrajectoryBuilder {
         }
     }
 
-    // the off thread result stays here: the synchronous build is the cache of record
-    private fun finishBuild(level: ServerLevel, sabPos: BlockPos, signature: String) {
-        if (!level.isLoaded(sabPos)) return
-        val be = level.getBlockEntity(sabPos) as? SlideAttachmentBlockEntity ?: return
-        if (be.isRemoved) return
-        val attachment = be.attachment() as? GrabBarAttachment ?: return
-        attachment.workerFinished(signature)
-    }
 }

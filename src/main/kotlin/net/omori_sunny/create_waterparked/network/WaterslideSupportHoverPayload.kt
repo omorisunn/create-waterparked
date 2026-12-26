@@ -17,13 +17,7 @@ class WaterslideSupportHoverPayload(val anchor: BlockPos, val partId: Byte) : Cu
 
     override fun type(): CustomPacketPayload.Type<out CustomPacketPayload> = TYPE
 
-    fun handleOnServer(ctx: IPayloadContext) {
-        ctx.enqueueWork {
-            val player = ctx.player() as? ServerPlayer ?: return@enqueueWork
-            val part = WaterslideSupportPart.entries.getOrNull(partId.toInt())
-            WaterslideSupportInteraction.setHover(player, anchor, part, player.serverLevel().gameTime)
-        }
-    }
+    fun handleOnServer(ctx: IPayloadContext) = Unit
 
     companion object {
         val TYPE: CustomPacketPayload.Type<WaterslideSupportHoverPayload> = CustomPacketPayload.Type(

@@ -76,11 +76,13 @@ object WaterslidePlacementPreview {
         }
 
         // Clear stale selection.
+        if (!level.hasChunkAt(first)) return clearAll()
         val firstState = level.getBlockState(first)
         val firstBe = level.getBlockEntity(first) as? WaterslideAnchorBlockEntity
         if (firstState.block !is WaterslideAnchorBlock || firstBe == null || firstBe.legCount() >= 2) {
+            val clear = WaterslideAnchorClearPayload.forSlot(player.inventory.selected,stack)
             WaterslideTrackPlacement.clearPendingConnection(stack)
-            PacketDistributor.sendToServer(WaterslideAnchorClearPayload())
+            PacketDistributor.sendToServer(clear)
             return clearAll()
         }
 

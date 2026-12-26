@@ -106,8 +106,6 @@ class GrabBarHeightEditor(private val bePos: BlockPos) :
             GrabBarAttachment.MIN_HEIGHT.toDouble(), GrabBarAttachment.MAX_HEIGHT.toDouble()
         )
         preview = clamped
-        // client only peek so the bar follows the drag, the commit still comes from the server
-        clientBe()?.entry?.data?.putFloat(GrabBarAttachment.TAG_HEIGHT, clamped.toFloat())
     }
 
     override fun currentValue(point: ControlPoint): Double = value()
@@ -118,7 +116,7 @@ class GrabBarHeightEditor(private val bePos: BlockPos) :
 
     override fun commit(point: ControlPoint) {
         PacketDistributor.sendToServer(
-            SlideAttachmentEditPayload(bePos, "grabHeight", currentValue(point).toFloat())
+            SlideAttachmentEditPayload(bePos, "grabHeight", currentValue(point).toFloat(), clientBe()?.bindingRev ?: return)
         )
     }
 

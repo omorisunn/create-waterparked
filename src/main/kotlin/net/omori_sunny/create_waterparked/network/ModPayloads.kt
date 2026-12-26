@@ -7,14 +7,21 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent
 import net.neoforged.neoforge.network.handling.IPayloadHandler
 import net.neoforged.neoforge.network.registration.PayloadRegistrar
 import net.omori_sunny.create_waterparked.CreateWaterparked
+import net.omori_sunny.create_waterparked.network.flow.FlowNetwork
 
 object ModPayloads {
     fun register(event: RegisterPayloadHandlersEvent) {
-        val registrar = event.registrar(CreateWaterparked.ID)
+        val registrar = event.registrar(CreateWaterparked.ID).versioned("13")
+        FlowNetwork.register(registrar)
+        SlideCargoPayloads.register(registrar)
+        MicroStatePayload.register(registrar)
+        ParkworkPayloads.register(registrar)
+        SpillwaySlicePayload.register(registrar)
         registrar.server(WaterslideConnectPayload.TYPE, WaterslideConnectPayload.STREAM_CODEC, WaterslideConnectPayload::handleOnServer)
         registrar.server(WaterslideAnchorFirstPayload.TYPE, WaterslideAnchorFirstPayload.STREAM_CODEC, WaterslideAnchorFirstPayload::handleOnServer)
         registrar.server(WaterslideAnchorClearPayload.TYPE, WaterslideAnchorClearPayload.STREAM_CODEC, WaterslideAnchorClearPayload::handleOnServer)
         registrar.server(WaterslideRadiusEditPayload.TYPE, WaterslideRadiusEditPayload.STREAM_CODEC, WaterslideRadiusEditPayload::handleOnServer)
+        registrar.server(WaterslideHandleEditPayload.TYPE, WaterslideHandleEditPayload.STREAM_CODEC, WaterslideHandleEditPayload::handleOnServer)
         registrar.server(WaterslideSectorEditPayload.TYPE, WaterslideSectorEditPayload.STREAM_CODEC, WaterslideSectorEditPayload::handleOnServer)
         registrar.server(WaterslideSectorBlockEditPayload.TYPE, WaterslideSectorBlockEditPayload.STREAM_CODEC, WaterslideSectorBlockEditPayload::handleOnServer)
         registrar.server(WaterslideGhostPlacePayload.TYPE, WaterslideGhostPlacePayload.STREAM_CODEC, WaterslideGhostPlacePayload::handleOnServer)
