@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "create_waterparked:block/parkwork/tipping_bucket_medium",
+      "y": 0
+    },
+    "facing=east": {
+      "model": "create_waterparked:block/parkwork/tipping_bucket_medium",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "create_waterparked:block/parkwork/tipping_bucket_medium",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "create_waterparked:block/parkwork/tipping_bucket_medium",
+      "y": 270
+    }
+  }
+}

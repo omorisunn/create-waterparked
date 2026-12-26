@@ -1,0 +1,9 @@
+{
+  "textures": {
+    "particle": "create_waterparked:block/micro/spillway",
+    "spillway": "create_waterparked:block/micro/spillway"
+  },
+  "elements": [
+    {"name":"enamel","from":[2,0,14],"to":[14,2,16],"faces":{"down":{"texture":"#spillway","uv":[1.0,0.0,7.0,1.0]},"up":{"texture":"#spillway","uv":[1.0,7.0,7.0,8.0]},"south":{"texture":"#spillway","uv":[1.0,7.0,7.0,8.0]}}}
+  ]
+}

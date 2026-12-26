@@ -2,6 +2,8 @@
   "replace": false,
   "values": [
     "create_waterparked:waterslide_track_block",
-    "create_waterparked:waterslide_anchor"
+    "create_waterparked:waterslide_anchor",
+    "create_waterparked:creative_pump",
+    "create_waterparked:spillway_cell"
   ]
 }

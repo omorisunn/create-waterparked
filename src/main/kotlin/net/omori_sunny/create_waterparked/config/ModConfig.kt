@@ -4,6 +4,7 @@ package net.omori_sunny.create_waterparked.config
 import net.neoforged.fml.ModLoadingContext
 import net.neoforged.fml.config.ModConfig
 import net.neoforged.neoforge.common.ModConfigSpec
+import net.omori_sunny.create_waterparked.game.water.micro.MicroExternalFluidAdapter
 import java.util.function.Predicate
 
 object ModConfig {
@@ -38,6 +39,8 @@ object ModConfig {
     lateinit var SLIDE_MAX_TRAJECTORY_BLOCKS: ModConfigSpec.DoubleValue
     lateinit var SLIDE_CANCEL_COOLDOWN_TICKS: ModConfigSpec.IntValue
     lateinit var SUB_LEVEL_SLIDE: ModConfigSpec.BooleanValue
+    val ENABLE_RAGDOLL_REACTIONS_COMPAT: ModConfigSpec.BooleanValue
+    val RAGDOLL_MAX_ACTIVE: ModConfigSpec.IntValue
     lateinit var WALL_THICKNESS: ModConfigSpec.DoubleValue
     lateinit var ACCELERATOR_STRESS_IMPACT: ModConfigSpec.DoubleValue
     lateinit var ACCELERATOR_BASE_SPEED: ModConfigSpec.DoubleValue
@@ -54,6 +57,21 @@ object ModConfig {
     lateinit var ROLLER_DECK_CORRECTION_SPEED: ModConfigSpec.DoubleValue
     lateinit var GRAB_DISTANCE: ModConfigSpec.DoubleValue
     lateinit var GRAB_CHARGE_TICKS: ModConfigSpec.IntValue
+
+    val MULTI_FLUID_SLIDES: ModConfigSpec.BooleanValue
+    val SLIDE_IMMERSION: ModConfigSpec.BooleanValue
+    val SLIDE_FLUID_DAMAGE: ModConfigSpec.BooleanValue
+    val SLIDE_POTION_EFFECTS: ModConfigSpec.BooleanValue
+    val FLOW_RESPONSE: ModConfigSpec.DoubleValue
+    val FLOW_MAX_RESPONSE: ModConfigSpec.DoubleValue
+    val FLOW_MAX_ACCELERATION: ModConfigSpec.DoubleValue
+    val FLOW_TARGET_SPEED_LIMIT: ModConfigSpec.DoubleValue
+    val FLOW_SAFETY_SPEED_LIMIT: ModConfigSpec.DoubleValue
+    val SLIDE_CARGO: ModConfigSpec.BooleanValue
+    val CARGO_MAX_PER_EDGE: ModConfigSpec.IntValue
+    val CARGO_MAX_PER_DIMENSION: ModConfigSpec.IntValue
+    val CARGO_TRANSFER_INTERVAL: ModConfigSpec.IntValue
+    val MICRO_SOURCE_MODE: ModConfigSpec.EnumValue<MicroExternalFluidAdapter.SourceMode>
 
     lateinit var SERVER_SPEC: ModConfigSpec
 
@@ -140,6 +158,36 @@ object ModConfig {
         WALL_THICKNESS = SERVER_BUILDER
             .comment("Pipe wall thickness in blocks. Server authoritative, synced to clients.")
             .defineInRange("wallThickness", 0.5, 0.1, 0.5)
+        MULTI_FLUID_SLIDES = SERVER_BUILDER
+            .comment("Allow new non-water supplies. Disabling must not discard stored fluids.")
+            .define("multiFluidSlides", true)
+        SLIDE_IMMERSION = SERVER_BUILDER.define("slideImmersion", true)
+        SLIDE_FLUID_DAMAGE = SERVER_BUILDER.define("slideFluidDamage", true)
+        SLIDE_POTION_EFFECTS = SERVER_BUILDER.define("slidePotionEffects", true)
+        FLOW_RESPONSE = SERVER_BUILDER
+            .comment("Full-contact water response rate in 1/s. Zero disables relative flow impulse.")
+            .defineInRange("flowResponse", 4.0, 0.0, 12.0)
+        FLOW_MAX_RESPONSE = SERVER_BUILDER
+            .comment("Maximum response rate after immersion and viscosity scaling, in 1/s.")
+            .defineInRange("flowMaxResponse", 12.0, 0.0, 64.0)
+        FLOW_MAX_ACCELERATION = SERVER_BUILDER
+            .comment("Maximum absolute flow acceleration in blocks/s^2, excluding gravity and boosters.")
+            .defineInRange("flowMaxAcceleration", 40.0, 0.0, 256.0)
+        FLOW_TARGET_SPEED_LIMIT = SERVER_BUILDER
+            .comment("Absolute target speed for flow exchange in blocks/s, not a rider speed cap.")
+            .defineInRange("flowTargetSpeedLimit", 30.0, 1.0, 128.0)
+        FLOW_SAFETY_SPEED_LIMIT = SERVER_BUILDER
+            .comment("Solver safety speed in blocks/s.")
+            .defineInRange("flowSafetySpeedLimit", 64.0, 1.0, 256.0)
+        SERVER_BUILDER.pop()
+
+        SERVER_BUILDER.push("slide_cargo")
+        SLIDE_CARGO = SERVER_BUILDER
+            .comment("Enable slide logistics. Retain existing parcels and inventories when disabled.")
+            .define("slideCargo", true)
+        CARGO_MAX_PER_EDGE = SERVER_BUILDER.defineInRange("cargoMaxPerEdge", 32, 1, 256)
+        CARGO_MAX_PER_DIMENSION = SERVER_BUILDER.defineInRange("cargoMaxPerDimension", 2048, 1, 16384)
+        CARGO_TRANSFER_INTERVAL = SERVER_BUILDER.defineInRange("cargoTransferIntervalTicks", 4, 1, 200)
         SERVER_BUILDER.pop()
 
         SERVER_BUILDER.push("slide")
@@ -149,6 +197,15 @@ object ModConfig {
         SLIDE_CANCEL_COOLDOWN_TICKS = SERVER_BUILDER
             .comment("Cooldown in ticks before a player can start a new slide after cancelling with Shift.")
             .defineInRange("slideCancelCooldownTicks", 20, 0, 200)
+        ENABLE_RAGDOLL_REACTIONS_COMPAT = SERVER_BUILDER
+            .comment("Enable Ragdoll Reactions Compat (Beta). Requires compatible Ragdoll Reactions and Sable Player Ragdoll.",
+                "Applies to eligible players entering naturally or launching from a grab bar. May increase physics load.")
+            .translation("create_waterparked.configuration.enableRagdollReactionsCompat")
+            .define("enableRagdollReactionsCompat", false)
+        RAGDOLL_MAX_ACTIVE = SERVER_BUILDER
+            .comment("Server-wide limit including ragdolls waiting for a seat. At most one new launch per tick. Extra players slide normally.")
+            .translation("create_waterparked.configuration.ragdollMaxActive")
+            .defineInRange("ragdollMaxActive", 8, 1, 8)
         // heavy feature: on for singleplayer, off for dedicated servers
         SUB_LEVEL_SLIDE = SERVER_BUILDER
             .comment(
@@ -217,6 +274,15 @@ object ModConfig {
             .defineInRange("grabChargeTicks", 20, 5, 200)
         SERVER_BUILDER.pop()
 
+        SERVER_BUILDER.push("micro")
+        MICRO_SOURCE_MODE = SERVER_BUILDER
+            .comment(
+                "RENEWABLE samples renewable vanilla pools without changing blocks.",
+                "ALLOW_BUCKET_PICKUP also permits removing finite vanilla sources in whole buckets."
+            )
+            .defineEnum("microSourceMode", MicroExternalFluidAdapter.SourceMode.RENEWABLE)
+        SERVER_BUILDER.pop()
+
         SERVER_SPEC = SERVER_BUILDER.build()
     }
 
@@ -277,11 +343,27 @@ object ModConfig {
 
     fun anchorFluidCapacity(): Int = ANCHOR_FLUID_CAPACITY.safeGet(SERVER_SPEC).coerceIn(1, 10000)
 
+    fun multiFluidSlides(): Boolean = MULTI_FLUID_SLIDES.safeGet(SERVER_SPEC)
+    fun slideImmersion(): Boolean = SLIDE_IMMERSION.safeGet(SERVER_SPEC)
+    fun slideFluidDamage(): Boolean = SLIDE_FLUID_DAMAGE.safeGet(SERVER_SPEC)
+    fun slidePotionEffects(): Boolean = SLIDE_POTION_EFFECTS.safeGet(SERVER_SPEC)
+    fun flowResponse(): Double = FLOW_RESPONSE.safeGet(SERVER_SPEC)
+    fun flowMaxResponse(): Double = FLOW_MAX_RESPONSE.safeGet(SERVER_SPEC)
+    fun flowMaxAcceleration(): Double = FLOW_MAX_ACCELERATION.safeGet(SERVER_SPEC)
+    fun flowTargetSpeedLimit(): Double = FLOW_TARGET_SPEED_LIMIT.safeGet(SERVER_SPEC)
+    fun flowSafetySpeedLimit(): Double = FLOW_SAFETY_SPEED_LIMIT.safeGet(SERVER_SPEC)
+    fun slideCargo(): Boolean = SLIDE_CARGO.safeGet(SERVER_SPEC)
+    fun cargoMaxPerEdge(): Int = CARGO_MAX_PER_EDGE.safeGet(SERVER_SPEC)
+    fun cargoMaxPerDimension(): Int = CARGO_MAX_PER_DIMENSION.safeGet(SERVER_SPEC)
+    fun cargoTransferIntervalTicks(): Int = CARGO_TRANSFER_INTERVAL.safeGet(SERVER_SPEC)
+
     fun slideMaxTrajectoryBlocks(): Double = SLIDE_MAX_TRAJECTORY_BLOCKS.safeGet(SERVER_SPEC).coerceIn(50.0, 10000.0)
 
     fun slideCancelCooldownTicks(): Int = SLIDE_CANCEL_COOLDOWN_TICKS.safeGet(SERVER_SPEC).coerceIn(0, 200)
 
     fun subLevelSlideRiding(): Boolean = SUB_LEVEL_SLIDE.safeGet(SERVER_SPEC)
+    fun enableRagdollReactionsCompat(): Boolean = ENABLE_RAGDOLL_REACTIONS_COMPAT.safeGet(SERVER_SPEC)
+    fun ragdollMaxActive(): Int = RAGDOLL_MAX_ACTIVE.safeGet(SERVER_SPEC).coerceIn(1, 8)
 
     fun wallThickness(): Float = WALL_THICKNESS.safeGet(SERVER_SPEC).toFloat().coerceIn(0.1f, 0.5f)
 
@@ -330,6 +412,9 @@ object ModConfig {
     fun grabDistance(): Double = GRAB_DISTANCE.safeGet(SERVER_SPEC).coerceIn(0.5, 8.0)
 
     fun grabChargeTicks(): Int = GRAB_CHARGE_TICKS.safeGet(SERVER_SPEC).coerceIn(5, 200)
+
+    fun microSourceMode(): MicroExternalFluidAdapter.SourceMode =
+        if (SERVER_SPEC.isLoaded) MICRO_SOURCE_MODE.get() else MicroExternalFluidAdapter.SourceMode.CAPABILITY_ONLY
 
     @Suppress("DEPRECATION")
     fun register() {

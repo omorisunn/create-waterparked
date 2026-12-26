@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    " C ",
+    "PMP",
+    " B "
+  ],
+  "key": {
+    "M": {
+      "item": "create_waterparked:micro_fountain_nozzle"
+    },
+    "P": {
+      "item": "create:fluid_pipe"
+    },
+    "C": {
+      "item": "minecraft:copper_ingot"
+    },
+    "B": {
+      "item": "create:brass_ingot"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:fountain_nozzle_medium",
+    "count": 1
+  }
+}

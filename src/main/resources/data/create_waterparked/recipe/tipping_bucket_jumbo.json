@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "BCB",
+    "CMC",
+    "BPB"
+  ],
+  "key": {
+    "M": {
+      "item": "create_waterparked:tipping_bucket_large"
+    },
+    "P": {
+      "item": "create:fluid_pipe"
+    },
+    "C": {
+      "item": "minecraft:copper_block"
+    },
+    "B": {
+      "item": "create:brass_casing"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:tipping_bucket_jumbo",
+    "count": 1
+  }
+}

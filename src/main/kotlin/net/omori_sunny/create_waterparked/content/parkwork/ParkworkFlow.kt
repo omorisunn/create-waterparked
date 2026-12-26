@@ -1,0 +1,120 @@
+package net.omori_sunny.create_waterparked.content.parkwork
+
+import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.entity.LivingEntity
+import net.minecraft.world.level.BlockGetter
+import net.minecraft.world.level.ClipContext
+import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING
+import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.BlockHitResult
+import net.minecraft.world.phys.HitResult
+import net.minecraft.world.phys.Vec3
+import net.minecraft.world.phys.shapes.CollisionContext
+import net.minecraft.world.phys.shapes.Shapes
+import net.omori_sunny.create_waterparked.game.water.micro.MicroWaterWorld
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+object ParkworkFlow {
+    const val STEPS = 1024.0
+    fun point(jet: Jet, t: Double, face: Direction): Vec3 {
+        val x = (jet.x+jet.dx*t)/16
+        val z = (jet.z+jet.dz*t)/16
+        return Vec3(.5-x*face.stepZ-z*face.stepX,jet.height(t)/16,.5+x*face.stepX-z*face.stepZ)
+    }
+
+    /** Strips on the same lip share one forward trajectory. Only the longest extends the cell bounds. */
+    internal fun curtainBounds(origin: BlockPos, face: Direction, jet: Jet, stop: Int): AABB {
+        val t = abs(stop) / STEPS
+        val forward = maxOf(0.0, -(jet.z + jet.dz * t) / 16 - .5)
+        return AABB(origin).expandTowards(face.stepX * forward, minOf(0.0, jet.height(t) / 16), face.stepZ * forward)
+            .inflate(.3)
+    }
+
+    internal data class Path(val stop: Int,val hit: BlockHitResult?=null)
+    internal fun trace(world: ServerLevel, origin: BlockPos, face: Direction, jet: Jet, row: Set<BlockPos> = emptySet()): Path {
+        val base = Vec3.atLowerCornerOf(origin)
+        var time = 0.0
+        var from = base.add(point(jet,0.0,face))
+        val vertical = jet.dy <= 0 && jet.dx == 0.0 && jet.dz == 0.0
+        val limit = if (origin.y - jet.drop < world.minBuildHeight)
+            jet.fallingTime((world.minBuildHeight - origin.y) * 16.0) else jet.end
+        while (time < limit) {
+            // A vertical rain line needs just one clip even at full drop height.
+            val next = if (vertical) limit else minOf(limit,time+if (jet.dy>0) 1.0 else 2.0)
+            val to = base.add(point(jet,next,face))
+            val box = AABB(from,to)
+            if (!world.hasChunksAt(BlockPos.containing(box.minX,box.minY,box.minZ),BlockPos.containing(box.maxX,box.maxY,box.maxZ)))
+                return Path((time*STEPS).roundToInt())
+            val hit = world.clip(object : ClipContext(from,to,Block.COLLIDER,Fluid.ANY,CollisionContext.empty()) {
+                override fun getBlockShape(state: BlockState, reader: BlockGetter, p: BlockPos) =
+                    if (p == origin || p in row || (state.block as? ParkworkProxyBlock)?.anchor(p,state) == origin) Shapes.empty()
+                    else super.getBlockShape(state,reader,p)
+            })
+            if (hit.type == HitResult.Type.BLOCK) {
+                val end = if (vertical) jet.fallingTime((hit.location.y-base.y)*16) else {
+                    val fraction = (from.distanceTo(hit.location)/from.distanceTo(to).coerceAtLeast(1e-9)).coerceIn(0.0,1.0)
+                    time+(next-time)*fraction
+                }
+                return Path(-maxOf(1,(end*STEPS).roundToInt()),hit)
+            }
+            time = next; from = to
+        }
+        return Path((time*STEPS).roundToInt())
+    }
+    internal fun deliver(world: ServerLevel,path: Path,amount: Int): Int {
+        val hit=path.hit ?: return 0
+        val p=hit.blockPos
+        if (amount<=0 || !world.isLoaded(p)) return 0
+        val state=world.getBlockState(p)
+        val block=state.block
+        if (block is WorkPart) {
+            val root=if (block.isSpillway) world.spillAt(p)?.root()?.pos ?: return 0 else block.anchor(p,state)
+            return if (world.isLoaded(root)) world.machine(root)?.collectFall(amount) ?: 0 else 0
+        }
+        return if (state.hasBlockEntity()) MicroWaterWorld.offerExternalSplash(world,hit,amount) else 0
+    }
+    fun discharge(world: ServerLevel, origin: BlockPos, state: BlockState, spec: WorkSpec, amount: Int): IntArray {
+        val face = state.getValue(HORIZONTAL_FACING)
+        val jets = spec.jets
+        val ends = IntArray(jets.size) { i ->
+            val share=portion(amount,i,jets.size)
+            if (share==0) 0 else trace(world,origin,face,jets[i]).also { deliver(world,it,share) }.stop
+        }
+        extinguish(world,origin,face,jets,ends,spec.kind == WorkKind.TIPPING_BUCKET)
+        return ends
+    }
+    internal fun extinguish(world: ServerLevel,origin: BlockPos,face: Direction,jets: List<Jet>,ends: IntArray,
+                            bucket: Boolean=false, spillway: Boolean=false) {
+        if (world.gameTime%4L == 0L) {
+            val base = Vec3.atLowerCornerOf(origin)
+            val area = if (spillway) curtainBounds(origin, face, jets.first(), ends.maxOf { abs(it) })
+                else AABB(origin).inflate(6.0,13.0,6.0)
+            val wet = world.getEntitiesOfClass(LivingEntity::class.java,area) { !it.isSpectator && (bucket || it.isOnFire) }
+            for (entity in wet) {
+                val bounds = entity.boundingBox.move(base.reverse())
+                for ((i,jet) in jets.withIndex()) {
+                    val end = abs(ends[i])/STEPS
+                    val radius = jet.width/32
+                    val target = bounds.inflate(radius)
+                    var t = 0.0
+                    var hit = false
+                    while (t < end) {
+                        val next = minOf(end,t+1.0)
+                        val p = point(jet,t,face)
+                        if (target.contains(p) || target.clip(p,point(jet,next,face)).isPresent) { hit=true; break }
+                        t = next
+                    }
+                    if (hit) {
+                        entity.clearFire()
+                        if (bucket && !entity.isPassenger) entity.fallDistance = 0f
+                        break
+                    }
+                }
+            }
+        }
+    }
+}

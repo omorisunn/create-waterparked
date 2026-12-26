@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "minecraft:bucket"
+    },
+    {
+      "item": "minecraft:barrel"
+    },
+    {
+      "item": "create:shaft"
+    },
+    {
+      "item": "create:brass_nugget"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:micro_tipping_bucket",
+    "count": 2
+  }
+}

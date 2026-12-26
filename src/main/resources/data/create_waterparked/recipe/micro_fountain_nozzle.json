@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "create_waterparked:micro_copper_pipe"
+    },
+    {
+      "item": "create:copper_sheet"
+    },
+    {
+      "item": "create:brass_nugget"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:micro_fountain_nozzle",
+    "count": 2
+  }
+}

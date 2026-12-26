@@ -1,0 +1,14 @@
+{
+  "textures": {
+    "particle": "create_waterparked:block/micro/spillway",
+    "spillway": "create_waterparked:block/micro/spillway"
+  },
+  "elements": [
+    {"name":"brass","from":[14,0,0],"to":[16,1,3],"faces":{"down":{"texture":"#spillway","uv":[7.0,14.5,8.0,16.0]},"north":{"texture":"#spillway","uv":[0.0,15.5,1.0,16.0]},"up":{"texture":"#spillway","uv":[7.0,8.0,8.0,9.5]}}},
+    {"name":"enamel","from":[14,0,3],"to":[16,1,14],"faces":{"down":{"texture":"#spillway","uv":[7.0,1.0,8.0,6.5]}}},
+    {"name":"enamel","from":[14,1,3],"to":[16,2,14],"faces":{"north":{"texture":"#spillway","uv":[0.0,7.0,1.0,7.5]},"up":{"texture":"#spillway","uv":[7.0,1.5,8.0,7.0]}}},
+    {"name":"copper","from":[14,0,14],"to":[16,2,16],"faces":{"down":{"texture":"#spillway","uv":[15.0,0.0,16.0,1.0]},"south":{"texture":"#spillway","uv":[15.0,7.0,16.0,8.0]}}},
+    {"name":"copper","from":[14,2,14],"to":[16,7,16],"faces":{"west":{"texture":"#spillway","uv":[15.0,4.5,16.0,7.0]},"north":{"texture":"#spillway","uv":[8.0,4.5,9.0,7.0]},"south":{"texture":"#spillway","uv":[15.0,4.5,16.0,7.0]}}},
+    {"name":"brass","from":[14,7,14],"to":[16,8,16],"faces":{"west":{"texture":"#spillway","uv":[7.0,12.0,8.0,12.5]},"north":{"texture":"#spillway","uv":[0.0,12.0,1.0,12.5]},"up":{"texture":"#spillway","uv":[7.0,15.0,8.0,16.0]},"south":{"texture":"#spillway","uv":[7.0,12.0,8.0,12.5]}}}
+  ]
+}

@@ -1,0 +1,722 @@
+{
+  "textures": {
+    "brass": "create_waterparked:block/micro/brass",
+    "copper": "create_waterparked:block/micro/copper",
+    "particle": "create_waterparked:block/micro/copper"
+  },
+  "elements": [
+    {
+      "name": "inlet",
+      "from": [
+        5,
+        0,
+        5
+      ],
+      "to": [
+        11,
+        3,
+        11
+      ],
+      "faces": {
+        "north": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            3.0,
+            5.5
+          ]
+        },
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            3.0,
+            5.5
+          ]
+        },
+        "south": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            3.0,
+            5.5
+          ]
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            3.0,
+            5.5
+          ]
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            13.0,
+            11.0,
+            16.0,
+            14.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "cast plate",
+      "from": [
+        2,
+        3,
+        4
+      ],
+      "to": [
+        14,
+        5,
+        12
+      ],
+      "faces": {
+        "north": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            13.0,
+            6.0,
+            14.0
+          ]
+        },
+        "east": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            13.0,
+            4.0,
+            14.0
+          ]
+        },
+        "south": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            13.0,
+            6.0,
+            14.0
+          ]
+        },
+        "west": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            13.0,
+            4.0,
+            14.0
+          ]
+        },
+        "up": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            1.0,
+            6.0,
+            5.0
+          ]
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            8.0,
+            6.0,
+            12.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "cast plate",
+      "from": [
+        4,
+        3,
+        2
+      ],
+      "to": [
+        12,
+        5,
+        4
+      ],
+      "faces": {
+        "north": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            13.0,
+            4.0,
+            14.0
+          ]
+        },
+        "east": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            13.0,
+            1.0,
+            14.0
+          ]
+        },
+        "west": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            13.0,
+            1.0,
+            14.0
+          ]
+        },
+        "up": {
+          "texture": "#brass",
+          "uv": [
+            1.0,
+            0.0,
+            5.0,
+            1.0
+          ]
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            8.0,
+            4.0,
+            9.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "cast plate",
+      "from": [
+        4,
+        3,
+        12
+      ],
+      "to": [
+        12,
+        5,
+        14
+      ],
+      "faces": {
+        "east": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            13.0,
+            1.0,
+            14.0
+          ]
+        },
+        "south": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            13.0,
+            4.0,
+            14.0
+          ]
+        },
+        "west": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            13.0,
+            1.0,
+            14.0
+          ]
+        },
+        "up": {
+          "texture": "#brass",
+          "uv": [
+            1.0,
+            5.0,
+            5.0,
+            6.0
+          ]
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            8.0,
+            4.0,
+            9.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "cast plate",
+      "from": [
+        3,
+        5,
+        5
+      ],
+      "to": [
+        13,
+        7,
+        11
+      ],
+      "faces": {
+        "north": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            5.0,
+            5.0
+          ]
+        },
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            3.0,
+            5.0
+          ]
+        },
+        "south": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            5.0,
+            5.0
+          ]
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            3.0,
+            5.0
+          ]
+        },
+        "up": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            1.0,
+            5.0,
+            4.0
+          ]
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            8.0,
+            5.0,
+            11.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "cast plate",
+      "from": [
+        5,
+        5,
+        3
+      ],
+      "to": [
+        11,
+        7,
+        5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            3.0,
+            5.0
+          ]
+        },
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            1.0,
+            5.0
+          ]
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            1.0,
+            5.0
+          ]
+        },
+        "up": {
+          "texture": "#brass",
+          "uv": [
+            1.0,
+            0.0,
+            4.0,
+            1.0
+          ]
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            8.0,
+            3.0,
+            9.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "cast plate",
+      "from": [
+        5,
+        5,
+        11
+      ],
+      "to": [
+        11,
+        7,
+        13
+      ],
+      "faces": {
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            1.0,
+            5.0
+          ]
+        },
+        "south": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            3.0,
+            5.0
+          ]
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            1.0,
+            5.0
+          ]
+        },
+        "up": {
+          "texture": "#brass",
+          "uv": [
+            1.0,
+            4.0,
+            4.0,
+            5.0
+          ]
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            8.0,
+            3.0,
+            9.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "barrel",
+      "from": [
+        5,
+        7,
+        5
+      ],
+      "to": [
+        11,
+        10,
+        11
+      ],
+      "faces": {
+        "north": {
+          "texture": "#copper",
+          "uv": [
+            8.0,
+            13.0,
+            11.0,
+            14.5
+          ]
+        },
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            8.0,
+            13.0,
+            11.0,
+            14.5
+          ]
+        },
+        "south": {
+          "texture": "#copper",
+          "uv": [
+            8.0,
+            13.0,
+            11.0,
+            14.5
+          ]
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            8.0,
+            13.0,
+            11.0,
+            14.5
+          ]
+        },
+        "up": {
+          "texture": "#copper",
+          "uv": [
+            13.0,
+            11.0,
+            16.0,
+            14.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "back lip",
+      "from": [
+        6,
+        10,
+        9
+      ],
+      "to": [
+        10,
+        12,
+        10
+      ],
+      "faces": {
+        "north": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            0.0,
+            2.0,
+            1.0
+          ]
+        },
+        "east": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            0.0,
+            0.5,
+            1.0
+          ]
+        },
+        "south": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            0.0,
+            2.0,
+            1.0
+          ]
+        },
+        "west": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            0.0,
+            0.5,
+            1.0
+          ]
+        },
+        "up": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            13.0,
+            2.0,
+            13.5
+          ]
+        },
+        "down": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            0.0,
+            2.0,
+            0.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "guide",
+      "from": [
+        6,
+        10,
+        6
+      ],
+      "to": [
+        7,
+        12,
+        9
+      ],
+      "faces": {
+        "north": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            0.0,
+            0.5,
+            1.0
+          ]
+        },
+        "east": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            0.0,
+            1.5,
+            1.0
+          ]
+        },
+        "west": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            0.0,
+            1.5,
+            1.0
+          ]
+        },
+        "up": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            13.0,
+            1.5,
+            13.5
+          ],
+          "rotation": 90
+        }
+      }
+    },
+    {
+      "name": "guide",
+      "from": [
+        9,
+        10,
+        6
+      ],
+      "to": [
+        10,
+        12,
+        9
+      ],
+      "faces": {
+        "north": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            0.0,
+            0.5,
+            1.0
+          ]
+        },
+        "east": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            0.0,
+            1.5,
+            1.0
+          ]
+        },
+        "west": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            0.0,
+            1.5,
+            1.0
+          ]
+        },
+        "up": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            13.0,
+            1.5,
+            13.5
+          ],
+          "rotation": 90
+        }
+      }
+    },
+    {
+      "name": "notch",
+      "from": [
+        7,
+        10,
+        6
+      ],
+      "to": [
+        9,
+        11,
+        7
+      ],
+      "faces": {
+        "north": {
+          "texture": "#brass",
+          "uv": [
+            8.0,
+            4.0,
+            9.0,
+            4.5
+          ]
+        },
+        "south": {
+          "texture": "#brass",
+          "uv": [
+            8.0,
+            4.0,
+            9.0,
+            4.5
+          ]
+        },
+        "up": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            13.0,
+            1.0,
+            13.5
+          ]
+        }
+      }
+    }
+  ]
+}

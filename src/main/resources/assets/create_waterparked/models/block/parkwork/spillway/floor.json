@@ -1,0 +1,13 @@
+{
+  "textures": {
+    "particle": "create_waterparked:block/parkwork/spillway/copper",
+    "iron": "create_waterparked:block/parkwork/spillway/iron",
+    "copper": "create_waterparked:block/parkwork/spillway/copper",
+    "enamel": "create_waterparked:block/parkwork/spillway/enamel"
+  },
+  "elements": [
+    {"name":"iron","from":[0,2,0],"to":[8,6,8],"faces":{"west":{"texture":"#iron","uv":[0.0,10.0,8.0,14.0]},"down":{"texture":"#iron","uv":[0.0,8.0,8.0,16.0]},"north":{"texture":"#iron","uv":[8.0,10.0,16.0,14.0]},"east":{"texture":"#iron","uv":[8.0,10.0,16.0,14.0]},"south":{"texture":"#iron","uv":[0.0,10.0,8.0,14.0]}}},
+    {"name":"copper","from":[0,6,0],"to":[8,8,8],"faces":{"west":{"texture":"#copper","uv":[0.0,8.0,8.0,10.0]},"north":{"texture":"#copper","uv":[8.0,8.0,16.0,10.0]},"east":{"texture":"#copper","uv":[8.0,8.0,16.0,10.0]},"south":{"texture":"#copper","uv":[0.0,8.0,8.0,10.0]}}},
+    {"name":"enamel","from":[0,8,0],"to":[8,9,8],"faces":{"west":{"texture":"#enamel","uv":[0.0,7.0,8.0,8.0]},"north":{"texture":"#enamel","uv":[8.0,7.0,16.0,8.0]},"east":{"texture":"#enamel","uv":[8.0,7.0,16.0,8.0]},"up":{"texture":"#enamel","uv":[0.0,0.0,8.0,8.0]},"south":{"texture":"#enamel","uv":[0.0,7.0,8.0,8.0]}}}
+  ]
+}

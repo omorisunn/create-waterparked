@@ -1,0 +1,20 @@
+{
+  "textures": {
+    "particle": "create_waterparked:block/parkwork/spillway/copper",
+    "copper": "create_waterparked:block/parkwork/spillway/copper",
+    "socket": "create_waterparked:block/parkwork/spillway/socket"
+  },
+  "elements": [
+    {"name":"portnorth","from":[3,5,0],"to":[4,11,2],"faces":{"west":{"texture":"#copper","uv":[0.0,5.0,2.0,11.0]},"down":{"texture":"#copper","uv":[3.0,14.0,4.0,16.0]},"north":{"texture":"#socket","uv":[6.0,2.5,6.5,5.5]},"up":{"texture":"#copper","uv":[3.0,0.0,4.0,2.0]},"south":{"texture":"#copper","uv":[3.0,5.0,4.0,11.0]}}},
+    {"name":"portnorth","from":[12,5,0],"to":[13,11,2],"faces":{"down":{"texture":"#copper","uv":[12.0,14.0,13.0,16.0]},"north":{"texture":"#socket","uv":[1.5,2.5,2.0,5.5]},"east":{"texture":"#copper","uv":[14.0,5.0,16.0,11.0]},"up":{"texture":"#copper","uv":[12.0,0.0,13.0,2.0]},"south":{"texture":"#copper","uv":[12.0,5.0,13.0,11.0]}}},
+    {"name":"portnorth","from":[4,4,0],"to":[5,5,2],"faces":{"west":{"texture":"#copper","uv":[0.0,11.0,2.0,12.0]},"down":{"texture":"#copper","uv":[4.0,14.0,5.0,16.0]},"north":{"texture":"#socket","uv":[5.5,5.5,6.0,6.0]},"south":{"texture":"#copper","uv":[4.0,11.0,5.0,12.0]}}},
+    {"name":"portnorth","from":[11,4,0],"to":[12,5,2],"faces":{"down":{"texture":"#copper","uv":[11.0,14.0,12.0,16.0]},"north":{"texture":"#socket","uv":[2.0,5.5,2.5,6.0]},"east":{"texture":"#copper","uv":[14.0,11.0,16.0,12.0]},"south":{"texture":"#copper","uv":[11.0,11.0,12.0,12.0]}}},
+    {"name":"portnorth","from":[4,11,0],"to":[5,12,2],"faces":{"west":{"texture":"#copper","uv":[0.0,4.0,2.0,5.0]},"north":{"texture":"#socket","uv":[5.5,2.0,6.0,2.5]},"up":{"texture":"#copper","uv":[4.0,0.0,5.0,2.0]},"south":{"texture":"#copper","uv":[4.0,4.0,5.0,5.0]}}},
+    {"name":"portnorth","from":[11,11,0],"to":[12,12,2],"faces":{"north":{"texture":"#socket","uv":[2.0,2.0,2.5,2.5]},"east":{"texture":"#copper","uv":[14.0,4.0,16.0,5.0]},"up":{"texture":"#copper","uv":[11.0,0.0,12.0,2.0]},"south":{"texture":"#copper","uv":[11.0,4.0,12.0,5.0]}}},
+    {"name":"portnorth","from":[4,5,0],"to":[12,11,2],"faces":{"north":{"texture":"#socket","uv":[2.0,2.5,6.0,5.5]},"south":{"texture":"#copper","uv":[4.0,5.0,12.0,11.0]}}},
+    {"name":"portnorth","from":[5,3,0],"to":[11,4,2],"faces":{"west":{"texture":"#copper","uv":[0.0,12.0,2.0,13.0]},"down":{"texture":"#copper","uv":[5.0,14.0,11.0,16.0]},"north":{"texture":"#socket","uv":[2.5,6.0,5.5,6.5]},"east":{"texture":"#copper","uv":[14.0,12.0,16.0,13.0]},"south":{"texture":"#copper","uv":[5.0,12.0,11.0,13.0]}}},
+    {"name":"portnorth","from":[5,12,0],"to":[11,13,2],"faces":{"west":{"texture":"#copper","uv":[0.0,3.0,2.0,4.0]},"north":{"texture":"#socket","uv":[2.5,1.5,5.5,2.0]},"east":{"texture":"#copper","uv":[14.0,3.0,16.0,4.0]},"up":{"texture":"#copper","uv":[5.0,0.0,11.0,2.0]},"south":{"texture":"#copper","uv":[5.0,3.0,11.0,4.0]}}},
+    {"name":"portnorth","from":[5,4,0],"to":[11,5,2],"faces":{"north":{"texture":"#socket","uv":[2.5,5.5,5.5,6.0]},"south":{"texture":"#copper","uv":[5.0,11.0,11.0,12.0]}}},
+    {"name":"portnorth","from":[5,11,0],"to":[11,12,2],"faces":{"north":{"texture":"#socket","uv":[2.5,2.0,5.5,2.5]},"south":{"texture":"#copper","uv":[5.0,4.0,11.0,5.0]}}}
+  ]
+}

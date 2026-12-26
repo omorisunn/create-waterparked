@@ -1,0 +1,631 @@
+{
+  "textures": {
+    "copper": "create_waterparked:block/micro/copper",
+    "flume": "create_waterparked:block/micro/flume",
+    "particle": "create_waterparked:block/micro/flume"
+  },
+  "elements": [
+    {
+      "name": "enamel floor",
+      "from": [
+        2,
+        0,
+        2
+      ],
+      "to": [
+        14,
+        2,
+        14
+      ],
+      "faces": {
+        "up": {
+          "texture": "#flume",
+          "uv": [
+            1.0,
+            1.0,
+            7.0,
+            7.0
+          ]
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            8.0,
+            0.0,
+            14.0,
+            6.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "corner post",
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        2,
+        8,
+        2
+      ],
+      "faces": {
+        "north": {
+          "texture": "#flume",
+          "uv": [
+            8.0,
+            0.0,
+            9.0,
+            4.0
+          ]
+        },
+        "east": {
+          "texture": "#flume",
+          "uv": [
+            8.0,
+            0.0,
+            9.0,
+            4.0
+          ]
+        },
+        "south": {
+          "texture": "#flume",
+          "uv": [
+            8.0,
+            0.0,
+            9.0,
+            4.0
+          ]
+        },
+        "west": {
+          "texture": "#flume",
+          "uv": [
+            8.0,
+            0.0,
+            9.0,
+            4.0
+          ]
+        },
+        "up": {
+          "texture": "#flume",
+          "uv": [
+            0.0,
+            12.0,
+            1.0,
+            13.0
+          ]
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            8.0,
+            0.0,
+            9.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "corner post",
+      "from": [
+        0,
+        0,
+        14
+      ],
+      "to": [
+        2,
+        8,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#flume",
+          "uv": [
+            8.0,
+            0.0,
+            9.0,
+            4.0
+          ]
+        },
+        "east": {
+          "texture": "#flume",
+          "uv": [
+            8.0,
+            0.0,
+            9.0,
+            4.0
+          ]
+        },
+        "south": {
+          "texture": "#flume",
+          "uv": [
+            8.0,
+            0.0,
+            9.0,
+            4.0
+          ]
+        },
+        "west": {
+          "texture": "#flume",
+          "uv": [
+            8.0,
+            0.0,
+            9.0,
+            4.0
+          ]
+        },
+        "up": {
+          "texture": "#flume",
+          "uv": [
+            0.0,
+            12.0,
+            1.0,
+            13.0
+          ]
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            8.0,
+            0.0,
+            9.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "corner post",
+      "from": [
+        14,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        8,
+        2
+      ],
+      "faces": {
+        "north": {
+          "texture": "#flume",
+          "uv": [
+            15.0,
+            0.0,
+            16.0,
+            4.0
+          ]
+        },
+        "east": {
+          "texture": "#flume",
+          "uv": [
+            15.0,
+            0.0,
+            16.0,
+            4.0
+          ]
+        },
+        "south": {
+          "texture": "#flume",
+          "uv": [
+            15.0,
+            0.0,
+            16.0,
+            4.0
+          ]
+        },
+        "west": {
+          "texture": "#flume",
+          "uv": [
+            15.0,
+            0.0,
+            16.0,
+            4.0
+          ]
+        },
+        "up": {
+          "texture": "#flume",
+          "uv": [
+            0.0,
+            12.0,
+            1.0,
+            13.0
+          ]
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            8.0,
+            0.0,
+            9.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "corner post",
+      "from": [
+        14,
+        0,
+        14
+      ],
+      "to": [
+        16,
+        8,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#flume",
+          "uv": [
+            15.0,
+            0.0,
+            16.0,
+            4.0
+          ]
+        },
+        "east": {
+          "texture": "#flume",
+          "uv": [
+            15.0,
+            0.0,
+            16.0,
+            4.0
+          ]
+        },
+        "south": {
+          "texture": "#flume",
+          "uv": [
+            15.0,
+            0.0,
+            16.0,
+            4.0
+          ]
+        },
+        "west": {
+          "texture": "#flume",
+          "uv": [
+            15.0,
+            0.0,
+            16.0,
+            4.0
+          ]
+        },
+        "up": {
+          "texture": "#flume",
+          "uv": [
+            0.0,
+            12.0,
+            1.0,
+            13.0
+          ]
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            8.0,
+            0.0,
+            9.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "open sill",
+      "from": [
+        2,
+        0,
+        0
+      ],
+      "to": [
+        14,
+        2,
+        2
+      ],
+      "faces": {
+        "north": {
+          "texture": "#flume",
+          "uv": [
+            0.0,
+            8.0,
+            6.0,
+            9.0
+          ]
+        },
+        "up": {
+          "texture": "#flume",
+          "uv": [
+            1.0,
+            0.0,
+            7.0,
+            1.0
+          ]
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            8.0,
+            0.0,
+            14.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "open sill",
+      "from": [
+        14,
+        0,
+        2
+      ],
+      "to": [
+        16,
+        2,
+        14
+      ],
+      "faces": {
+        "east": {
+          "texture": "#flume",
+          "uv": [
+            0.0,
+            8.0,
+            6.0,
+            9.0
+          ]
+        },
+        "up": {
+          "texture": "#flume",
+          "uv": [
+            1.0,
+            0.0,
+            7.0,
+            1.0
+          ],
+          "rotation": 90
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            8.0,
+            0.0,
+            14.0,
+            1.0
+          ],
+          "rotation": 270
+        }
+      }
+    },
+    {
+      "name": "channel side",
+      "from": [
+        2,
+        0,
+        14
+      ],
+      "to": [
+        14,
+        8,
+        16
+      ],
+      "faces": {
+        "south": {
+          "texture": "#flume",
+          "uv": [
+            9.0,
+            0.0,
+            15.0,
+            4.0
+          ]
+        },
+        "north": {
+          "texture": "#flume",
+          "uv": [
+            9.0,
+            4.0,
+            15.0,
+            8.0
+          ]
+        },
+        "up": {
+          "texture": "#flume",
+          "uv": [
+            1.0,
+            12.0,
+            7.0,
+            13.0
+          ],
+          "rotation": 180
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            8.0,
+            0.0,
+            14.0,
+            1.0
+          ],
+          "rotation": 180
+        }
+      }
+    },
+    {
+      "name": "channel side",
+      "from": [
+        0,
+        0,
+        2
+      ],
+      "to": [
+        2,
+        8,
+        14
+      ],
+      "faces": {
+        "east": {
+          "texture": "#flume",
+          "uv": [
+            9.0,
+            4.0,
+            15.0,
+            8.0
+          ]
+        },
+        "west": {
+          "texture": "#flume",
+          "uv": [
+            9.0,
+            0.0,
+            15.0,
+            4.0
+          ]
+        },
+        "up": {
+          "texture": "#flume",
+          "uv": [
+            1.0,
+            12.0,
+            7.0,
+            13.0
+          ],
+          "rotation": 270
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            8.0,
+            0.0,
+            14.0,
+            1.0
+          ],
+          "rotation": 90
+        }
+      }
+    }
+  ],
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.68,
+        0.68,
+        0.68
+      ]
+    },
+    "ground": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        2,
+        0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    },
+    "fixed": {
+      "rotation": [
+        0,
+        180,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.75,
+        0.75,
+        0.75
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        12,
+        25,
+        0
+      ],
+      "translation": [
+        0,
+        1,
+        0
+      ],
+      "scale": [
+        0.52,
+        0.52,
+        0.52
+      ]
+    },
+    "thirdperson_righthand": {
+      "rotation": [
+        25,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        2,
+        0
+      ],
+      "scale": [
+        0.6,
+        0.6,
+        0.6
+      ]
+    },
+    "firstperson_lefthand": {
+      "rotation": [
+        12,
+        25,
+        0
+      ],
+      "translation": [
+        0,
+        1,
+        0
+      ],
+      "scale": [
+        0.52,
+        0.52,
+        0.52
+      ]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [
+        25,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        2,
+        0
+      ],
+      "scale": [
+        0.6,
+        0.6,
+        0.6
+      ]
+    }
+  }
+}

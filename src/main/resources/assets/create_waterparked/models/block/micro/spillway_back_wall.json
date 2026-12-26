@@ -1,0 +1,14 @@
+{
+  "textures": {
+    "particle": "create_waterparked:block/micro/spillway",
+    "spillway": "create_waterparked:block/micro/spillway"
+  },
+  "elements": [
+    {"name":"enamel","from":[2,0,14],"to":[14,1,16],"faces":{"down":{"texture":"#spillway","uv":[1.0,0.0,7.0,1.0]},"south":{"texture":"#spillway","uv":[1.0,7.5,7.0,8.0]}}},
+    {"name":"enamel","from":[2,1,14],"to":[2.0625,2,16],"faces":{"up":{"texture":"#spillway","uv":[1.0,7.0,1.03125,8.0]},"south":{"texture":"#spillway","uv":[1.0,7.0,1.03125,7.5]}}},
+    {"name":"enamel","from":[13.9375,1,14],"to":[14,2,16],"faces":{"up":{"texture":"#spillway","uv":[6.96875,7.0,7.0,8.0]},"south":{"texture":"#spillway","uv":[6.96875,7.0,7.0,7.5]}}},
+    {"name":"enamel","from":[2.0625,1,14],"to":[13.9375,2,16],"faces":{"south":{"texture":"#spillway","uv":[1.03125,7.0,6.96875,7.5]}}},
+    {"name":"copper","from":[2.0625,2,14],"to":[13.9375,7,16],"faces":{"west":{"texture":"#spillway","uv":[15.0,4.5,16.0,7.0]},"north":{"texture":"#spillway","uv":[9.03125,4.5,14.96875,7.0]},"east":{"texture":"#spillway","uv":[8.0,4.5,9.0,7.0]},"south":{"texture":"#spillway","uv":[9.03125,4.5,14.96875,7.0]}}},
+    {"name":"brass","from":[2.0625,7,14],"to":[13.9375,8,16],"faces":{"west":{"texture":"#spillway","uv":[7.0,12.0,8.0,12.5]},"north":{"texture":"#spillway","uv":[1.03125,12.0,6.96875,12.5]},"east":{"texture":"#spillway","uv":[0.0,12.0,1.0,12.5]},"up":{"texture":"#spillway","uv":[1.03125,15.0,6.96875,16.0]},"south":{"texture":"#spillway","uv":[1.03125,12.0,6.96875,12.5]}}}
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "BCB",
+    "PMP",
+    "BCB"
+  ],
+  "key": {
+    "M": {
+      "item": "create_waterparked:splash_wheel_medium"
+    },
+    "P": {
+      "item": "create:fluid_pipe"
+    },
+    "C": {
+      "item": "minecraft:copper_ingot"
+    },
+    "B": {
+      "item": "create:brass_ingot"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:splash_wheel_large",
+    "count": 1
+  }
+}

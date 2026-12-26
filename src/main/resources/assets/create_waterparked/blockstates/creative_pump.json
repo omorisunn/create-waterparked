@@ -1,0 +1,28 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "create_waterparked:block/creative_pump/body",
+      "y": 0
+    },
+    "facing=east": {
+      "model": "create_waterparked:block/creative_pump/body",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "create_waterparked:block/creative_pump/body",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "create_waterparked:block/creative_pump/body",
+      "y": 270
+    },
+    "facing=up": {
+      "model": "create_waterparked:block/creative_pump/body",
+      "x": 270
+    },
+    "facing=down": {
+      "model": "create_waterparked:block/creative_pump/body",
+      "x": 90
+    }
+  }
+}

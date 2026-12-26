@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "revision_bit=false": {
+      "model": "create_waterparked:block/micro_waterpark"
+    },
+    "revision_bit=true": {
+      "model": "create_waterparked:block/micro_waterpark"
+    }
+  }
+}

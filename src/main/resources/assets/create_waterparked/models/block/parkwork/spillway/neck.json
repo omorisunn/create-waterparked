@@ -1,0 +1,9 @@
+{
+  "textures": {
+    "particle": "create_waterparked:block/parkwork/spillway/copper",
+    "copper": "create_waterparked:block/parkwork/spillway/copper"
+  },
+  "elements": [
+    {"name":"copper","from":[4,4,2],"to":[12,12,4],"faces":{"west":{"texture":"#copper","uv":[2.0,4.0,4.0,12.0]},"down":{"texture":"#copper","uv":[4.0,12.0,12.0,14.0]},"north":{"texture":"#copper","uv":[4.0,4.0,12.0,12.0]},"east":{"texture":"#copper","uv":[12.0,4.0,14.0,12.0]},"up":{"texture":"#copper","uv":[4.0,2.0,12.0,4.0]},"south":{"texture":"#copper","uv":[4.0,4.0,12.0,12.0]}}}
+  ]
+}

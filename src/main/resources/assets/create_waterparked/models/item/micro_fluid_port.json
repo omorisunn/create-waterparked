@@ -1,0 +1,1338 @@
+{
+  "textures": {
+    "brass": "create_waterparked:block/micro/brass",
+    "copper": "create_waterparked:block/micro/copper",
+    "particle": "create_waterparked:block/micro/copper"
+  },
+  "elements": [
+    {
+      "name": "rolled edge",
+      "from": [
+        1,
+        1,
+        0.5
+      ],
+      "to": [
+        15,
+        4,
+        3
+      ],
+      "faces": {
+        "north": {
+          "texture": "#copper",
+          "uv": [
+            1.0,
+            4.0,
+            8.0,
+            5.5
+          ]
+        },
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            1.25,
+            5.5
+          ]
+        },
+        "south": {
+          "texture": "#copper",
+          "uv": [
+            1.0,
+            5.5,
+            8.0,
+            7.0
+          ]
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            1.25,
+            5.5
+          ]
+        },
+        "up": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            7.0,
+            5.25
+          ]
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            7.0,
+            5.25
+          ]
+        }
+      }
+    },
+    {
+      "name": "rolled edge",
+      "from": [
+        1,
+        12,
+        0.5
+      ],
+      "to": [
+        15,
+        15,
+        3
+      ],
+      "faces": {
+        "north": {
+          "texture": "#copper",
+          "uv": [
+            1.0,
+            4.0,
+            8.0,
+            5.5
+          ]
+        },
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            1.25,
+            5.5
+          ]
+        },
+        "south": {
+          "texture": "#copper",
+          "uv": [
+            1.0,
+            5.5,
+            8.0,
+            7.0
+          ]
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            1.25,
+            5.5
+          ]
+        },
+        "up": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            7.0,
+            5.25
+          ]
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            7.0,
+            5.25
+          ]
+        }
+      }
+    },
+    {
+      "name": "cheek",
+      "from": [
+        1,
+        4,
+        0.5
+      ],
+      "to": [
+        4,
+        12,
+        3
+      ],
+      "faces": {
+        "north": {
+          "texture": "#copper",
+          "uv": [
+            2.0,
+            4.0,
+            6.0,
+            5.5
+          ],
+          "rotation": 90
+        },
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            1.25,
+            8.0
+          ]
+        },
+        "south": {
+          "texture": "#copper",
+          "uv": [
+            1.5,
+            5.0,
+            5.5,
+            6.5
+          ],
+          "rotation": 90
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            1.25,
+            8.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "cheek",
+      "from": [
+        12,
+        4,
+        0.5
+      ],
+      "to": [
+        15,
+        12,
+        3
+      ],
+      "faces": {
+        "north": {
+          "texture": "#copper",
+          "uv": [
+            2.0,
+            4.0,
+            6.0,
+            5.5
+          ],
+          "rotation": 90
+        },
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            1.25,
+            8.0
+          ]
+        },
+        "south": {
+          "texture": "#copper",
+          "uv": [
+            1.5,
+            5.0,
+            5.5,
+            6.5
+          ],
+          "rotation": 90
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            1.25,
+            8.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "bolted corner",
+      "from": [
+        1.5,
+        1.5,
+        0
+      ],
+      "to": [
+        3.5,
+        3.5,
+        0.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            13.0,
+            1.0,
+            14.0
+          ]
+        },
+        "east": {
+          "texture": "#brass",
+          "uv": [
+            8.0,
+            4.0,
+            8.25,
+            5.0
+          ]
+        },
+        "west": {
+          "texture": "#brass",
+          "uv": [
+            8.0,
+            4.0,
+            8.25,
+            5.0
+          ]
+        },
+        "up": {
+          "texture": "#brass",
+          "uv": [
+            8.0,
+            4.0,
+            9.0,
+            4.25
+          ]
+        },
+        "down": {
+          "texture": "#brass",
+          "uv": [
+            8.0,
+            4.0,
+            9.0,
+            4.25
+          ]
+        }
+      }
+    },
+    {
+      "name": "bolted corner",
+      "from": [
+        1.5,
+        12.5,
+        0
+      ],
+      "to": [
+        3.5,
+        14.5,
+        0.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            13.0,
+            1.0,
+            14.0
+          ]
+        },
+        "east": {
+          "texture": "#brass",
+          "uv": [
+            8.0,
+            4.0,
+            8.25,
+            5.0
+          ]
+        },
+        "west": {
+          "texture": "#brass",
+          "uv": [
+            8.0,
+            4.0,
+            8.25,
+            5.0
+          ]
+        },
+        "up": {
+          "texture": "#brass",
+          "uv": [
+            8.0,
+            4.0,
+            9.0,
+            4.25
+          ]
+        },
+        "down": {
+          "texture": "#brass",
+          "uv": [
+            8.0,
+            4.0,
+            9.0,
+            4.25
+          ]
+        }
+      }
+    },
+    {
+      "name": "bolted corner",
+      "from": [
+        12.5,
+        1.5,
+        0
+      ],
+      "to": [
+        14.5,
+        3.5,
+        0.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            13.0,
+            1.0,
+            14.0
+          ]
+        },
+        "east": {
+          "texture": "#brass",
+          "uv": [
+            8.0,
+            4.0,
+            8.25,
+            5.0
+          ]
+        },
+        "west": {
+          "texture": "#brass",
+          "uv": [
+            8.0,
+            4.0,
+            8.25,
+            5.0
+          ]
+        },
+        "up": {
+          "texture": "#brass",
+          "uv": [
+            8.0,
+            4.0,
+            9.0,
+            4.25
+          ]
+        },
+        "down": {
+          "texture": "#brass",
+          "uv": [
+            8.0,
+            4.0,
+            9.0,
+            4.25
+          ]
+        }
+      }
+    },
+    {
+      "name": "bolted corner",
+      "from": [
+        12.5,
+        12.5,
+        0
+      ],
+      "to": [
+        14.5,
+        14.5,
+        0.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#brass",
+          "uv": [
+            0.0,
+            13.0,
+            1.0,
+            14.0
+          ]
+        },
+        "east": {
+          "texture": "#brass",
+          "uv": [
+            8.0,
+            4.0,
+            8.25,
+            5.0
+          ]
+        },
+        "west": {
+          "texture": "#brass",
+          "uv": [
+            8.0,
+            4.0,
+            8.25,
+            5.0
+          ]
+        },
+        "up": {
+          "texture": "#brass",
+          "uv": [
+            8.0,
+            4.0,
+            9.0,
+            4.25
+          ]
+        },
+        "down": {
+          "texture": "#brass",
+          "uv": [
+            8.0,
+            4.0,
+            9.0,
+            4.25
+          ]
+        }
+      }
+    },
+    {
+      "name": "rolled edge",
+      "from": [
+        3,
+        3,
+        3
+      ],
+      "to": [
+        13,
+        5,
+        5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#copper",
+          "uv": [
+            1.0,
+            4.0,
+            6.0,
+            5.0
+          ]
+        },
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            1.0,
+            5.0
+          ]
+        },
+        "south": {
+          "texture": "#copper",
+          "uv": [
+            1.0,
+            5.5,
+            6.0,
+            6.5
+          ]
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            1.0,
+            5.0
+          ]
+        },
+        "up": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            8.0,
+            5.0,
+            9.0
+          ]
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            3.0,
+            5.0,
+            4.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "rolled edge",
+      "from": [
+        3,
+        11,
+        3
+      ],
+      "to": [
+        13,
+        13,
+        5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#copper",
+          "uv": [
+            1.0,
+            4.0,
+            6.0,
+            5.0
+          ]
+        },
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            1.0,
+            5.0
+          ]
+        },
+        "south": {
+          "texture": "#copper",
+          "uv": [
+            1.0,
+            5.5,
+            6.0,
+            6.5
+          ]
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            1.0,
+            5.0
+          ]
+        },
+        "up": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            3.0,
+            5.0,
+            4.0
+          ]
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            8.0,
+            5.0,
+            9.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "cheek",
+      "from": [
+        3,
+        5,
+        3
+      ],
+      "to": [
+        5,
+        11,
+        5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#copper",
+          "uv": [
+            2.0,
+            4.0,
+            5.0,
+            5.0
+          ],
+          "rotation": 90
+        },
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            8.0,
+            1.0,
+            11.0
+          ]
+        },
+        "south": {
+          "texture": "#copper",
+          "uv": [
+            1.5,
+            5.0,
+            4.5,
+            6.0
+          ],
+          "rotation": 90
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            0.5,
+            3.0,
+            3.5,
+            4.0
+          ],
+          "rotation": 90
+        }
+      }
+    },
+    {
+      "name": "cheek",
+      "from": [
+        11,
+        5,
+        3
+      ],
+      "to": [
+        13,
+        11,
+        5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#copper",
+          "uv": [
+            2.0,
+            4.0,
+            5.0,
+            5.0
+          ],
+          "rotation": 90
+        },
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            0.5,
+            3.0,
+            3.5,
+            4.0
+          ],
+          "rotation": 90
+        },
+        "south": {
+          "texture": "#copper",
+          "uv": [
+            1.5,
+            5.0,
+            4.5,
+            6.0
+          ],
+          "rotation": 90
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            8.0,
+            1.0,
+            11.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "socket",
+      "from": [
+        5,
+        5,
+        5
+      ],
+      "to": [
+        11,
+        11,
+        6
+      ],
+      "faces": {
+        "north": {
+          "texture": "#copper",
+          "uv": [
+            13.0,
+            11.0,
+            16.0,
+            14.0
+          ]
+        },
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            0.5,
+            7.0
+          ]
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            0.5,
+            7.0
+          ]
+        },
+        "up": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            3.0,
+            4.5
+          ]
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            3.0,
+            4.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "drawn tube",
+      "from": [
+        5,
+        5,
+        6
+      ],
+      "to": [
+        11,
+        6,
+        16
+      ],
+      "faces": {
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            2.0,
+            2.5,
+            7.0,
+            3.0
+          ]
+        },
+        "south": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            3.0,
+            4.5
+          ]
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            2.0,
+            2.5,
+            7.0,
+            3.0
+          ]
+        },
+        "up": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            13.0,
+            5.0,
+            16.0
+          ],
+          "rotation": 90
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            2.0,
+            0.0,
+            7.0,
+            3.0
+          ],
+          "rotation": 270
+        }
+      }
+    },
+    {
+      "name": "drawn tube",
+      "from": [
+        5,
+        10,
+        6
+      ],
+      "to": [
+        11,
+        11,
+        16
+      ],
+      "faces": {
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            2.0,
+            0.0,
+            7.0,
+            0.5
+          ]
+        },
+        "south": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            3.0,
+            4.5
+          ]
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            2.0,
+            0.0,
+            7.0,
+            0.5
+          ]
+        },
+        "up": {
+          "texture": "#copper",
+          "uv": [
+            2.0,
+            0.0,
+            7.0,
+            3.0
+          ],
+          "rotation": 90
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            13.0,
+            5.0,
+            16.0
+          ],
+          "rotation": 90
+        }
+      }
+    },
+    {
+      "name": "drawn tube",
+      "from": [
+        5,
+        6,
+        6
+      ],
+      "to": [
+        6,
+        10,
+        16
+      ],
+      "faces": {
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            13.0,
+            5.0,
+            15.0
+          ]
+        },
+        "south": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            0.5,
+            6.0
+          ]
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            2.0,
+            0.5,
+            7.0,
+            2.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "drawn tube",
+      "from": [
+        10,
+        6,
+        6
+      ],
+      "to": [
+        11,
+        10,
+        16
+      ],
+      "faces": {
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            2.0,
+            0.5,
+            7.0,
+            2.5
+          ]
+        },
+        "south": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            0.5,
+            6.0
+          ]
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            13.0,
+            5.0,
+            15.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "rolled edge",
+      "from": [
+        4,
+        4,
+        14
+      ],
+      "to": [
+        12,
+        5,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#copper",
+          "uv": [
+            1.0,
+            4.0,
+            5.0,
+            4.5
+          ]
+        },
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            1.0,
+            4.5
+          ]
+        },
+        "south": {
+          "texture": "#copper",
+          "uv": [
+            1.0,
+            5.5,
+            5.0,
+            6.0
+          ]
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            1.0,
+            4.5
+          ]
+        },
+        "down": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            3.0,
+            4.0,
+            4.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "rolled edge",
+      "from": [
+        4,
+        11,
+        14
+      ],
+      "to": [
+        12,
+        12,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#copper",
+          "uv": [
+            1.0,
+            4.0,
+            5.0,
+            4.5
+          ]
+        },
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            1.0,
+            4.5
+          ]
+        },
+        "south": {
+          "texture": "#copper",
+          "uv": [
+            1.0,
+            5.5,
+            5.0,
+            6.0
+          ]
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            4.0,
+            1.0,
+            4.5
+          ]
+        },
+        "up": {
+          "texture": "#copper",
+          "uv": [
+            0.0,
+            3.0,
+            4.0,
+            4.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "cheek",
+      "from": [
+        4,
+        5,
+        14
+      ],
+      "to": [
+        5,
+        11,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#copper",
+          "uv": [
+            2.0,
+            4.0,
+            5.0,
+            4.5
+          ],
+          "rotation": 90
+        },
+        "south": {
+          "texture": "#copper",
+          "uv": [
+            1.5,
+            5.0,
+            4.5,
+            5.5
+          ],
+          "rotation": 90
+        },
+        "west": {
+          "texture": "#copper",
+          "uv": [
+            0.5,
+            3.0,
+            3.5,
+            4.0
+          ],
+          "rotation": 90
+        }
+      }
+    },
+    {
+      "name": "cheek",
+      "from": [
+        11,
+        5,
+        14
+      ],
+      "to": [
+        12,
+        11,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#copper",
+          "uv": [
+            2.0,
+            4.0,
+            5.0,
+            4.5
+          ],
+          "rotation": 90
+        },
+        "east": {
+          "texture": "#copper",
+          "uv": [
+            0.5,
+            3.0,
+            3.5,
+            4.0
+          ],
+          "rotation": 90
+        },
+        "south": {
+          "texture": "#copper",
+          "uv": [
+            1.5,
+            5.0,
+            4.5,
+            5.5
+          ],
+          "rotation": 90
+        }
+      }
+    }
+  ],
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.68,
+        0.68,
+        0.68
+      ]
+    },
+    "ground": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        2,
+        0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    },
+    "fixed": {
+      "rotation": [
+        0,
+        180,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.75,
+        0.75,
+        0.75
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        12,
+        25,
+        0
+      ],
+      "translation": [
+        0,
+        1,
+        0
+      ],
+      "scale": [
+        0.52,
+        0.52,
+        0.52
+      ]
+    },
+    "thirdperson_righthand": {
+      "rotation": [
+        25,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        2,
+        0
+      ],
+      "scale": [
+        0.6,
+        0.6,
+        0.6
+      ]
+    },
+    "firstperson_lefthand": {
+      "rotation": [
+        12,
+        25,
+        0
+      ],
+      "translation": [
+        0,
+        1,
+        0
+      ],
+      "scale": [
+        0.52,
+        0.52,
+        0.52
+      ]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [
+        25,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        2,
+        0
+      ],
+      "scale": [
+        0.6,
+        0.6,
+        0.6
+      ]
+    }
+  }
+}
