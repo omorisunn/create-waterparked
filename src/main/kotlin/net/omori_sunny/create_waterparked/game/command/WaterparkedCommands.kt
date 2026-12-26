@@ -27,6 +27,7 @@ object WaterparkedCommands {
                 event.dispatcher.register(
                     Commands.literal("waterparked")
                         .requires { it.hasPermission(2) }
+                        .then(WaterparkShowcase.command())
                         .then(
                             Commands.literal("refresh")
                                 .executes { ctx ->
