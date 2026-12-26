@@ -63,12 +63,162 @@ configurations.matching { it.name == 'testRuntimeClasspath' }.all {
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 kotlin.jvmToolchain(21)
 
+// This suite exercises the actual in-game layout without bootstrapping a Minecraft runtime.
+def microHydraulicsTest = tasks.register('microHydraulicsTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks micro-grid edits, hydraulic routing and closed-loop water conservation.'
+    dependsOn tasks.named('testClasses')
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    mainClass = 'net.omori_sunny.create_waterparked.micro.MicroHydraulicsTest'
+    classpath = files(sourceSets.main.output.classesDirs, sourceSets.test.output.classesDirs,
+        configurations.testCompileClasspath.filter { it.name.startsWith('kotlin-stdlib-') })
+}
+def waterSegmentGridTest = tasks.register('waterSegmentGridTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks water-segment lookups against the reference search and benchmarks both.'
+    dependsOn tasks.named('testClasses')
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    mainClass = 'net.omori_sunny.create_waterparked.game.water.WaterSegmentGridTest'
+    classpath = files(sourceSets.main.output.classesDirs, sourceSets.test.output.classesDirs,
+        configurations.testCompileClasspath.filter { it.name.contains('fastutil') && it.name.endsWith('.jar') })
+}
+def slideCargoTest = tasks.register('slideCargoTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks slide cargo transfer conservation and zero-crossing rules.'
+    dependsOn tasks.named('testClasses')
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    mainClass = 'net.omori_sunny.create_waterparked.cargo.SlideCargoTest'
+    classpath = sourceSets.test.runtimeClasspath
+}
+def slideFxTest = tasks.register('slideFxTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks multi-slide splash budget fairness, SoA particle pool, and zero-config handling.'
+    dependsOn tasks.named('testClasses')
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    mainClass = 'net.omori_sunny.create_waterparked.client.particle.SlideFxTest'
+    classpath = sourceSets.test.runtimeClasspath
+}
+def slideMouthTest = tasks.register('slideMouthTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks jet impact clipping against real slide rims, including moving and scaled receivers.'
+    dependsOn tasks.named('testClasses')
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    mainClass = 'net.omori_sunny.create_waterparked.client.particle.SlideMouthTest'
+    classpath = sourceSets.test.runtimeClasspath
+}
+def slideFlowNumericsTest = tasks.register('slideFlowNumericsTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks swept wet spans, banking deformation, anchor clearance, and support geometry picking.'
+    dependsOn tasks.named('testClasses')
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    mainClass = 'net.omori_sunny.create_waterparked.game.flow.solver.SlideFlowNumericsTest'
+    classpath = sourceSets.test.runtimeClasspath
+}
+def flowRenderChecks = tasks.register('flowRenderChecks', JavaExec) {
+    group = 'verification'
+    description = 'Checks wet coverage clipping, wall clearance, Fusion masks, and multi-page reassembly.'
+    dependsOn tasks.named('testClasses')
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    mainClass = 'net.omori_sunny.create_waterparked.flow.FlowRenderChecks'
+    classpath = sourceSets.test.runtimeClasspath
+}
+def liquidInstanceChecks = tasks.register('liquidInstanceChecks', JavaExec) {
+    group = 'verification'
+    description = 'Checks Flywheel 64-byte LiquidInstanceType memory layout and native writer bounds.'
+    dependsOn tasks.named('testClasses')
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    mainClass = 'net.omori_sunny.create_waterparked.flow.LiquidInstanceChecks'
+    classpath = sourceSets.test.runtimeClasspath
+}
+def parkworkTest = tasks.register('parkworkTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks all 18 scaled working waterpark fixtures, proxy layout, and 6000-tick conservation.'
+    dependsOn tasks.named('testClasses')
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    mainClass = 'net.omori_sunny.create_waterparked.parkwork.ParkworkTest'
+    classpath = sourceSets.test.runtimeClasspath
+}
+def crossBladeTest = tasks.register('crossBladeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks Cross Blade visibility gating, sweep crossings, RPM damage, and dynamic blade mesh UV bounds.'
+    dependsOn tasks.named('testClasses')
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    mainClass = 'net.omori_sunny.create_waterparked.attachment.CrossBladeTest'
+    classpath = sourceSets.test.runtimeClasspath
+}
+def ragdollCompatTest = tasks.register('ragdollCompatTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks optional ragdoll integration, 0.7.5 delayed seating, session ownership and launch limits.'
+    dependsOn tasks.named('testClasses')
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    mainClass = 'net.omori_sunny.create_waterparked.compat.ragdoll.RagdollCompatTest'
+    classpath = sourceSets.test.runtimeClasspath
+}
+def waterparkPonderCatalogTest = tasks.register('waterparkPonderCatalogTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks Ponder leisure trimming, micro static shell mapping, and connection masks.'
+    dependsOn tasks.named('testClasses')
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    mainClass = 'net.omori_sunny.create_waterparked.ponder.WaterparkPonderCatalogTest'
+    classpath = sourceSets.test.runtimeClasspath
+}
+def spillwayLayoutTest = tasks.register('spillwayLayoutTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks seamless spillway side extension, 5-face inlets, bridging, row shares, and trajectories.'
+    dependsOn tasks.named('testClasses')
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    mainClass = 'net.omori_sunny.create_waterparked.parkwork.SpillwayLayoutTest'
+    classpath = sourceSets.test.runtimeClasspath
+}
+def microSpillwayTest = tasks.register('microSpillwayTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks micro spillway 5-face connections, cross-host side extension, and seamless curtain widths.'
+    dependsOn tasks.named('testClasses')
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    mainClass = 'net.omori_sunny.create_waterparked.micro.MicroSpillwayTest'
+    classpath = sourceSets.test.runtimeClasspath
+}
+def creativePumpTest = tasks.register('creativePumpTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks creative fluid pump direct push, pipe pressure branching, and micro multi-fluid conservation.'
+    dependsOn tasks.named('testClasses')
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    mainClass = 'net.omori_sunny.create_waterparked.pump.CreativePumpTest'
+    classpath = sourceSets.test.runtimeClasspath
+}
+def feedbackChecks = [
+    slideHandleInputTest: 'client.editor.SlideHandleInputTest',
+    ragdollSlideContactTest: 'compat.ragdoll.RagdollSlideContactTest',
+    facilityGogglesTest: 'parkwork.FacilityGogglesTest',
+    functionalGogglesTest: 'content.FunctionalGogglesTest',
+    waterDisplayTest: 'parkwork.WaterDisplayTest',
+    raftSlideEntryTest: 'game.physics.RaftSlideEntryTest',
+    rollerMotionTest: 'content.roller.RollerMotionTest',
+    transportedBoatPoseTest: 'client.renderer.TransportedBoatPoseTest'
+].collect { taskName, entryPoint ->
+    tasks.register(taskName, JavaExec) {
+        group = 'verification'
+        dependsOn tasks.named('testClasses')
+        javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+        mainClass = "net.omori_sunny.create_waterparked.${entryPoint}"
+        classpath = sourceSets.test.runtimeClasspath
+    }
+}
+tasks.named('check') {
+    dependsOn feedbackChecks
+    dependsOn microHydraulicsTest, waterSegmentGridTest, slideCargoTest, slideFxTest, slideMouthTest,
+        slideFlowNumericsTest, flowRenderChecks, liquidInstanceChecks, parkworkTest,
+        crossBladeTest, ragdollCompatTest, waterparkPonderCatalogTest,
+        spillwayLayoutTest, microSpillwayTest, creativePumpTest
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
 neoForge {
     version = project.neo_version
+    addModdingDependenciesTo(sourceSets.test)
 
     parchment {
         mappingsVersion = project.parchment_mappings_version
@@ -117,12 +267,18 @@ neoForge {
 sourceSets.main.resources { srcDir 'src/generated/resources' }
 
 dependencies {
+    // ModDev adds Minecraft libraries to main only; reuse its exact fastutil jar for the grid test.
+    testCompileOnly files(configurations.compileClasspath.filter { it.name.startsWith('fastutil-') })
     implementation 'thedarkcolour:kotlinforforge-neoforge:5.3.0'
 
     implementation("com.simibubi.create:create-${minecraft_version}:${create_version}:slim") { transitive = false }
     compileOnly("net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}")
     compileOnly("dev.engine-room.flywheel:flywheel-neoforge-api-${minecraft_version}:${flywheel_version}")
     runtimeOnly("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}")
+    testImplementation("dev.engine-room.flywheel:flywheel-neoforge-api-${minecraft_version}:${flywheel_version}")
+    testRuntimeOnly("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}")
+    testCompileOnly("net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}")
+    testCompileOnly("dev.ryanhcode.sable:sable-neoforge-${minecraft_version}:${sable_version}")
 
     compileOnly files("libs/sodium-renderer-0.8.12.jar")
     compileOnly files("libs/iris-1.8.14-beta.jar")
