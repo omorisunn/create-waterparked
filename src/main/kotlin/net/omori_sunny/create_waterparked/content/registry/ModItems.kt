@@ -1,7 +1,10 @@
 package net.omori_sunny.create_waterparked.content.registry
 
 import net.omori_sunny.create_waterparked.content.food.CokeTubeDrinkItem
+import net.omori_sunny.create_waterparked.content.park.*
+import net.minecraft.world.entity.EquipmentSlot
 import net.omori_sunny.create_waterparked.content.raft.InflatableBoat1x2Item
+import net.omori_sunny.create_waterparked.content.raft.InflatableBoat2x2Item
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideTrackItem
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.minecraft.world.food.FoodProperties
@@ -44,6 +47,27 @@ object ModItems {
         ::InflatableBoat1x2Item,
         Item.Properties().stacksTo(64)
     )
+
+    val INFLATABLE_BOAT_2X2: InflatableBoat2x2Item by REGISTRY.registerItem(
+        "inflatable_boat_2x2",
+        ::InflatableBoat2x2Item,
+        Item.Properties().stacksTo(64)
+    )
+
+    val BRASS_WATER_BLASTER by REGISTRY.registerItem("brass_water_blaster", ::WaterBlasterItem, Item.Properties().stacksTo(1))
+    val STRIPED_SWIM_RING by REGISTRY.registerItem("striped_swim_ring", { ParkWearable(it, EquipmentSlot.CHEST) }, Item.Properties().stacksTo(1))
+    val FOAM_NOODLE by REGISTRY.registerItem("foam_noodle", ::FoamNoodleItem, Item.Properties().stacksTo(1))
+    val BEACH_BALL by REGISTRY.registerItem("beach_ball", ::BeachBallItem, Item.Properties().stacksTo(16))
+    val LIFEGUARD_WHISTLE by REGISTRY.registerItem("lifeguard_whistle", ::WhistleItem, Item.Properties().stacksTo(1))
+    val SNORKEL_GOGGLES by REGISTRY.registerItem("snorkel_goggles", { ParkWearable(it, EquipmentSlot.HEAD) }, Item.Properties().stacksTo(1))
+    val SUN_PARASOL by REGISTRY.registerItem("sun_parasol", ::ParasolItem, Item.Properties().stacksTo(1))
+    val WATER_BALLOON by REGISTRY.registerItem("water_balloon", ::WaterBalloonItem, Item.Properties().stacksTo(16))
+    val MELON_ICE_POP by REGISTRY.registerItem("melon_ice_pop", ::MelonIcePopItem, Item.Properties().stacksTo(16).food(
+        FoodProperties.Builder().nutrition(3).saturationModifier(.3f).alwaysEdible().build()
+    ))
+
+    val parkGear: List<Item> by lazy { listOf(BRASS_WATER_BLASTER, STRIPED_SWIM_RING, FOAM_NOODLE, BEACH_BALL,
+        LIFEGUARD_WHISTLE, SNORKEL_GOGGLES, SUN_PARASOL, WATER_BALLOON, MELON_ICE_POP) }
 
     val COKE_TUBE_DRINK: CokeTubeDrinkItem by REGISTRY.registerItem(
         "coke_tube_drink",

@@ -14,6 +14,10 @@ object ModDataComponents {
     val REGISTRY: DeferredRegister<DataComponentType<*>> =
         DeferredRegister.create(Registries.DATA_COMPONENT_TYPE, CreateWaterparked.ID)
 
+    val BLASTER_WATER: DataComponentType<Int> by REGISTRY.register("blaster_water") { ->
+        DataComponentType.builder<Int>().persistent(Codec.intRange(0, 1000)).networkSynchronized(ByteBufCodecs.VAR_INT).build()
+    }
+
     val CONNECTING_FROM: DataComponentType<BlockPos> by
     REGISTRY.register("waterslide_connecting_from") { ->
         DataComponentType.builder<BlockPos>()

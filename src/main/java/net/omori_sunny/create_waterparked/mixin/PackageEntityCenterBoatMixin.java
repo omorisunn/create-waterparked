@@ -19,7 +19,7 @@ public abstract class PackageEntityCenterBoatMixin {
     @Inject(method = "centerPackage", at = @At("HEAD"), cancellable = true)
     private static void waterparked$centerBoat(Entity entity, Vec3 target, CallbackInfoReturnable<Boolean> cir) {
         if (entity instanceof InflatableBoat1x2Entity boat) {
-            cir.setReturnValue(boat.decreaseInsertionTimer(target));
+            cir.setReturnValue(boat.canPack() && boat.decreaseInsertionTimer(target));
         }
     }
 }

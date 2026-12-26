@@ -1,58 +1,47 @@
 package net.omori_sunny.create_waterparked.content.raft
 
-import net.omori_sunny.create_waterparked.content.registry.ModItems
+import net.minecraft.core.HolderLookup
 import net.minecraft.core.component.DataComponents
 import net.minecraft.world.item.DyeItem
-import net.minecraft.world.item.DyeColor
+import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.component.DyedItemColor
 import net.minecraft.world.item.crafting.CraftingBookCategory
 import net.minecraft.world.item.crafting.CraftingInput
 import net.minecraft.world.item.crafting.CustomRecipe
 import net.minecraft.world.item.crafting.RecipeSerializer
 import net.minecraft.world.level.Level
 
-// shapeless crafting with any DyeItem: boat + dye -> dyed boat (aeronautics style,
-// but done in the crafting grid). The dyed color is copied from the dye at runtime.
-class InflatableBoat1x2DyeRecipe(category: CraftingBookCategory) : CustomRecipe(category) {
+abstract class SingleDyeRecipe(category: CraftingBookCategory) : CustomRecipe(category) {
+    protected abstract fun accepts(item: Item): Boolean
 
-    // matches exactly one boat plus exactly one dye item
-    override fun matches(input: CraftingInput, level: Level): Boolean {
-        var boat = false
-        var dye = false
+    private fun ingredients(input: CraftingInput): Pair<ItemStack, DyeItem>? {
+        var base: ItemStack? = null
+        var dye: DyeItem? = null
         for (i in 0 until input.size()) {
             val stack = input.getItem(i)
             if (stack.isEmpty) continue
-            if (stack.`is`(ModItems.INFLATABLE_BOAT_1X2)) {
-                if (boat) return false
-                boat = true
-            } else if (stack.item is DyeItem) {
-                if (dye) return false
-                dye = true
-            } else {
-                return false
+            val item = stack.item
+            when {
+                dye == null && item is DyeItem -> dye = item
+                base == null && accepts(item) -> base = stack
+                else -> return null
             }
         }
-        return boat && dye
+        return (base ?: return null) to (dye ?: return null)
     }
 
-    override fun assemble(input: CraftingInput, registries: net.minecraft.core.HolderLookup.Provider): ItemStack {
-        var dye: DyeColor? = null
-        for (i in 0 until input.size()) {
-            val stack = input.getItem(i)
-            if (!stack.isEmpty && stack.item is DyeItem) {
-                dye = (stack.item as DyeItem).dyeColor
-                break
-            }
+    override fun matches(input: CraftingInput, level: Level) = ingredients(input) != null
+    override fun canCraftInDimensions(width: Int, height: Int) = width * height >= 2
+    override fun assemble(input: CraftingInput, registries: HolderLookup.Provider): ItemStack {
+        val (base, dye) = ingredients(input) ?: return ItemStack.EMPTY
+        return base.copyWithCount(1).apply {
+            set(DataComponents.DYED_COLOR, DyedItemColor(dye.dyeColor.textureDiffuseColor, true))
         }
-        val out = ItemStack(ModItems.INFLATABLE_BOAT_1X2)
-        out.set(
-            DataComponents.DYED_COLOR,
-            net.minecraft.world.item.component.DyedItemColor(dye?.textureDiffuseColor ?: 0xFFFFFF, true)
-        )
-        return out
     }
+}
 
-    override fun canCraftInDimensions(width: Int, height: Int): Boolean = width * height >= 2
-
+class InflatableBoat1x2DyeRecipe(category: CraftingBookCategory) : SingleDyeRecipe(category) {
+    override fun accepts(item: Item) = item is InflatableBoat1x2Item
     override fun getSerializer(): RecipeSerializer<*> = ModRecipeSerializers.DYE_BOAT.get()
 }

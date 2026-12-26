@@ -4,8 +4,6 @@ import com.simibubi.create.content.kinetics.simpleRelays.SimpleKineticBlockEntit
 import dev.ryanhcode.sable.api.block.BlockEntitySubLevelActor
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer
 import dev.ryanhcode.sable.sublevel.ServerSubLevel
-import net.createmod.catnip.lang.LangBuilder
-import net.minecraft.ChatFormatting
 import net.minecraft.core.BlockPos
 import net.minecraft.core.HolderLookup
 import net.minecraft.nbt.CompoundTag
@@ -13,7 +11,6 @@ import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockState
-import net.omori_sunny.create_waterparked.CreateWaterparked
 import java.util.UUID
 
 // the world side drive of a hinged run: it owns the clock and hands the run its own speed once a game tick
@@ -79,36 +76,10 @@ class RollerWorldShaftBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state
         runFallback = compound.getBoolean(FALLBACK)
     }
 
-    // the goggles name the run's latch on its shaft too, from the very state its own deck holds. Nothing is
-    // claimed for a shaft with no run in the world, and Create trims the last line of a tooltip that claims one.
     override fun addToGoggleTooltip(tooltip: MutableList<Component>, isPlayerSneaking: Boolean): Boolean {
-        val base = super.addToGoggleTooltip(tooltip, isPlayerSneaking)
-        if (runId == null) return base
-        val before = tooltip.size
-        val locked = runLocked
-        LangBuilder(CreateWaterparked.ID)
-            .translate("roller.hinge_header")
-            .forGoggles(tooltip)
-        // a locked run reads GOLD, a free bearing AQUA, and a latch that had to fall back GRAY
-        val fallback = !locked && runFallback
-        LangBuilder(CreateWaterparked.ID)
-            .translate(
-                when {
-                    locked -> "roller.hinge_locked"
-                    fallback -> "roller.hinge_fallback"
-                    else -> "roller.hinge_unlocked"
-                }
-            )
-            .style(
-                when {
-                    locked -> ChatFormatting.GOLD
-                    fallback -> ChatFormatting.GRAY
-                    else -> ChatFormatting.AQUA
-                }
-            )
-            .forGoggles(tooltip, 1)
-        // the run's own lines are what this call added, so the answer follows the tooltip and not the branch
-        return base || tooltip.size > before
+        super.addToGoggleTooltip(tooltip, isPlayerSneaking)
+        rollerGoggles(tooltip, getSpeed(), isOverStressed, null, runLocked.takeIf { runId != null }, runFallback)
+        return true
     }
 
     companion object {

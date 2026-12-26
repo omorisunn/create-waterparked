@@ -2,10 +2,15 @@ package net.omori_sunny.create_waterparked.content.raft
 
 import net.omori_sunny.create_waterparked.content.registry.ModItems
 import net.omori_sunny.create_waterparked.content.roller.RollerConveyorBlockEntity
+import net.omori_sunny.create_waterparked.content.roller.RollerMotion
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.component.DataComponents
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.util.Mth
+import net.minecraft.tags.FluidTags
+import net.minecraft.tags.DamageTypeTags
 import net.minecraft.network.syncher.EntityDataAccessor
 import net.minecraft.network.syncher.EntityDataSerializers
 import net.minecraft.network.syncher.SynchedEntityData
@@ -19,7 +24,10 @@ import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.HumanoidArm
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.Mob
+import net.minecraft.world.entity.MoverType
 import net.minecraft.world.entity.Pose
+import net.minecraft.world.entity.item.ItemEntity
+import net.minecraft.world.entity.vehicle.DismountHelper
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier
 import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.entity.player.Player
@@ -27,19 +35,17 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
-// inflatable boat like a boat: a LivingEntity riding mount with two seats at
-// model coordinates P(8,2,10.5) and Q(8,2,21.5), mirrored across z=16.
-// Right-click to sit, left-click breaking drops the dyed item.
-class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Level) : LivingEntity(type, level) {
+open class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Level) : LivingEntity(type, level) {
 
     companion object {
-        private val COLOR: EntityDataAccessor<Int> =
+        private val HULL: EntityDataAccessor<ItemStack> =
+            SynchedEntityData.defineId(InflatableBoat1x2Entity::class.java, EntityDataSerializers.ITEM_STACK)
+        private val SEAT_IDS = List(4) {
             SynchedEntityData.defineId(InflatableBoat1x2Entity::class.java, EntityDataSerializers.INT)
-
-        // seats sit on the deck centre line, y is the deck height (2/16 of a
-        // block)
-        private const val SEAT_HEIGHT = 2.0 / 16.0 // 0.125
+        }
 
         // bb centre above the entity origin, matching the rendered hull centre
         const val CENTRE_OFFSET_Y = 0.11375
@@ -50,9 +56,20 @@ class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Level) 
                 .add(Attributes.MAX_HEALTH, 6.0)
     }
 
+    protected open val hullItem get() = ModItems.INFLATABLE_BOAT_1X2
+    var slidePose: RaftPose? = null
+
+    fun setHull(stack: ItemStack) {
+        if (stack.`is`(hullItem)) entityData.set(HULL, stack.copyWithCount(1))
+    }
+
     var color: Int
-        get() = entityData.get(COLOR)
-        set(value) = entityData.set(COLOR, value)
+        get() = entityData.get(HULL).get(DataComponents.DYED_COLOR)?.rgb() ?: 0xFFFFFF
+        set(value) {
+            val stack = createItemStack()
+            stack.set(DataComponents.DYED_COLOR, net.minecraft.world.item.component.DyedItemColor(value, true))
+            setHull(stack)
+        }
 
     init {
         setNoGravity(false)
@@ -60,18 +77,28 @@ class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Level) 
 
     override fun defineSynchedData(builder: SynchedEntityData.Builder) {
         super.defineSynchedData(builder)
-        builder.define(COLOR, 0xFFFFFF)
+        builder.define(HULL, ItemStack.EMPTY)
+        SEAT_IDS.forEach { builder.define(it, -1) }
     }
 
     override fun readAdditionalSaveData(tag: CompoundTag) {
         super.readAdditionalSaveData(tag)
-        if (tag.contains("Color")) color = tag.getInt("Color")
+        if (tag.contains("Hull")) setHull(ItemStack.parseOptional(registryAccess(), tag.getCompound("Hull")))
+        else if (tag.contains("Color") && tag.getInt("Color") != 0xFFFFFF) color = tag.getInt("Color")
     }
 
     override fun addAdditionalSaveData(tag: CompoundTag) {
         super.addAdditionalSaveData(tag)
-        tag.putInt("Color", color)
+        // Slide sessions are transient; chunk reload must not leave a hovering hull.
+        if (slidePose != null) tag.remove("NoGravity")
+        tag.put("Hull", createItemStack().save(registryAccess()))
     }
+
+    override fun showVehicleHealth() = false
+    override fun canDrownInFluidType(type: net.neoforged.neoforge.fluids.FluidType) = false
+    override fun fireImmune() = true
+    override fun causeFallDamage(distance: Float, multiplier: Float, source: DamageSource) = false
+    override fun getPickResult() = createItemStack()
 
     override fun getBoundingBoxForCulling(): AABB = boundingBox.inflate(2.0)
 
@@ -81,24 +108,21 @@ class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Level) 
         // package-style: the insertion countdown recovers while not absorbed,
         // so the belt/depot centring animation replays after each insertion
         insertionDelay = (insertionDelay + 1).coerceAtMost(30)
-        // buoyancy: gently rise until the boat is no longer submerged
-        if (isInWater() && getY() < waterLevel()) {
-            setDeltaMovement(deltaMovement.x, 0.08, deltaMovement.z)
-        }
         // face the travel direction: belts steer directly (with one block of
         // lookahead, so the hull pre-rotates into a corner at the belt tail,
         // turning the short way around), everything else follows the actual
         // horizontal movement; a slide session owns the pose while active
-        if (getPose() != Pose.SITTING) {
+        if (slidePose == null && pose != Pose.SITTING && !steered) {
             travelYawTarget()?.let { target ->
-                yRot = net.minecraft.util.Mth.rotLerp(0.3f, yRot, target)
+                turnTo(Mth.rotLerp(0.3f, yRot, target))
             }
         }
+        if (slidePose == null) xRot = 0f
         lastTickX = x
         lastTickZ = z
         // ridden boats broadcast their pose every tick: the vanilla tracker
         // applies updates through a 3-tick lerp, which riders feel as stutter
-        if (passengers.any { it is net.minecraft.world.entity.player.Player }) {
+        if (slidePose == null && passengers.any { it is Player }) {
             net.neoforged.neoforge.network.PacketDistributor.sendToPlayersTrackingEntity(
                 this,
                 net.omori_sunny.create_waterparked.network.BoatSyncPayload(
@@ -108,11 +132,55 @@ class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Level) 
         }
     }
 
-    private var lastTickX = 0.0
-    private var lastTickZ = 0.0
+    private var lastTickX = Double.NaN
+    private var lastTickZ = Double.NaN
+    private var steered = false
+    private var turnSpeed = 0f
+
+    override fun travel(input: Vec3) {
+        if (level().isClientSide) return super.travel(input)
+        steered = false
+        // The slide controller advances the trajectory once, at ServerTick.Post.
+        if (slidePose != null || pose == Pose.SITTING) {
+            turnSpeed = 0f
+            return
+        }
+        val surface = waterLevel()
+        if (!surface.isFinite() || isNoGravity) {
+            turnSpeed = 0f
+            return super.travel(input)
+        }
+        var velocity = deltaMovement
+        val driver = firstPassenger as? ServerPlayer
+        if (driver != null && !driver.isSpectator && conveyorYaw() == null) {
+            // Vanilla syncs xxa/zza for every passenger. Do not grant the client
+            // vehicle authority: the server owns movement and the slide handoff.
+            steered = true
+            turnSpeed = turnSpeed * .68f - driver.xxa * 1.65f
+            turnTo(yRot + turnSpeed)
+            val forward = RaftPose.flat(yRot).forward
+            val along = velocity.dot(forward)
+            val throttle = driver.zza.toDouble()
+            if (throttle * along < 0.0) velocity = velocity.subtract(forward.scale(along * .18))
+            velocity = velocity.add(forward.scale(throttle * if (throttle >= 0) .024 else .013))
+        } else turnSpeed = 0f
+        val dy = floatVelocity(surface - boundingBox.minY, velocity.y)
+        setDeltaMovement(velocity.x, dy, velocity.z)
+        fallDistance = 0f
+        move(MoverType.SELF, deltaMovement)
+        // Keep collision responses, fluid currents and bubble-column impulses.
+        deltaMovement = deltaMovement.multiply(.9, 1.0, .9)
+    }
+
+    private fun turnTo(next: Float) {
+        val box = placementBox(next)
+        if (!level().noBlockCollision(this, box.deflate(1e-6))) return
+        yRot = next
+        boundingBox = box
+    }
 
     // yaw the hull should steer towards, null to keep the current heading
-    private fun travelYawTarget(): Float? {
+    private fun conveyorYaw(): Float? {
         val belt = com.simibubi.create.content.kinetics.belt.BeltHelper
             .getSegmentBE(level(), blockPosition())
         if (belt != null) {
@@ -130,19 +198,24 @@ class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Level) 
                 ).toFloat()
             }
         }
-        val deck = level().getBlockEntity(blockPosition()) as? RollerConveyorBlockEntity
+        val deck = RollerMotion.steeringDeck(this)
         if (deck != null) {
             val facing = deckTravelFacing(deck)
-            val ahead = level().getBlockEntity(blockPosition().relative(facing))
+            val ahead = level().getBlockEntity(deck.blockPos.relative(facing))
                 as? RollerConveyorBlockEntity
             val aheadFacing = if (ahead != null) deckTravelFacing(ahead) else null
             val steer = if (aheadFacing != null && aheadFacing.axis != facing.axis)
                 aheadFacing
             else facing
-            return Math.toDegrees(
-                kotlin.math.atan2(-steer.stepX.toDouble(), steer.stepZ.toDouble())
-            ).toFloat()
+            val axis = Vec3.atLowerCornerOf(steer.normal)
+            val world = deck.plotPose()?.transformNormal(axis) ?: axis
+            return Math.toDegrees(kotlin.math.atan2(-world.x, world.z)).toFloat()
         }
+        return null
+    }
+
+    private fun travelYawTarget(): Float? {
+        conveyorYaw()?.let { return it }
         val dx = x - lastTickX
         val dz = z - lastTickZ
         if (dx * dx + dz * dz > 1.0E-7) {
@@ -170,57 +243,73 @@ class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Level) 
             setDeltaMovement(deltaMovement.scale(0.75).multiply(1.0, 0.25, 1.0))
             val pos = position().add(targetSpot.subtract(position()).scale(0.2))
             setPos(pos.x, pos.y, pos.z)
-            val yawTarget = (yRot.toInt() / 90) * 90
-            yRot = net.minecraft.util.Mth.rotLerp(0.5f, yRot, yawTarget.toFloat())
+            val yawTarget = (yRot / 90f).roundToInt() * 90f
+            turnTo(Mth.rotLerp(.5f, yRot, yawTarget))
         }
         insertionDelay = (insertionDelay - 3).coerceAtLeast(0)
         return insertionDelay == 0
     }
 
-    // the boat as a dyed item stack, shared by pickup / breaking / belt insert
-    fun createItemStack(): ItemStack {
-        val stack = ItemStack(ModItems.INFLATABLE_BOAT_1X2)
-        stack.set(DataComponents.DYED_COLOR, net.minecraft.world.item.component.DyedItemColor(color, true))
-        return stack
-    }
+    fun canPack() = isAlive && !isVehicle && !isPassenger && slidePose == null && pose != Pose.SITTING
 
-    // surface height of the water column under the boat
+    fun createItemStack(): ItemStack = entityData.get(HULL).takeUnless { it.isEmpty }?.copyWithCount(1) ?: ItemStack(hullItem)
+
+    // Sample every intersecting column, including a source surface exactly
+    // touching the bottom of a newly placed hull. Never pull in an unloaded chunk.
     private fun waterLevel(): Double {
-        var level = boundingBox.minY
-        for (y in boundingBox.minY.toInt() downTo boundingBox.minY.toInt() - 4) {
-            if (level().getFluidState(BlockPos(x.toInt(), y, z.toInt())).isSource) {
-                level = y + 1.0 - 0.02
-                break
-            }
+        var surface = Double.NEGATIVE_INFINITY
+        val box = boundingBox.deflate(1e-6)
+        for (pos in BlockPos.betweenClosed(BlockPos.containing(box.minX, box.minY - .025, box.minZ),
+                BlockPos.containing(box.maxX, box.maxY, box.maxZ))) {
+            if (!level().hasChunkAt(pos)) continue
+            val fluid = level().getFluidState(pos)
+            if (!fluid.`is`(FluidTags.WATER)) continue
+            val top = pos.y + fluid.getHeight(level(), pos).toDouble()
+            if (top >= box.minY - .025) surface = maxOf(surface, top)
         }
-        return level
+        return surface
     }
 
-    // right-click to sit, boat-style: first passenger takes the front seat (z-),
-    // the second takes the rear seat (z+). Sneak + right-click picks the boat
-    // back up as a dyed item, package-style
-    override fun interact(player: Player, hand: InteractionHand): InteractionResult {
-        if (player.isSecondaryUseActive) {
-            if (level().isClientSide) return InteractionResult.SUCCESS
+    private fun recover(player: Player): Boolean {
+        if (!canPack() || !player.mayBuild() || !level().mayInteract(player, blockPosition())) return false
+        if (!player.abilities.instabuild) {
             val stack = createItemStack()
-            if (!player.abilities.instabuild && !player.addItem(stack)) {
-                spawnAtLocation(stack, 0.5f)
+            if (!player.inventory.add(stack)) {
+                val drop = ItemEntity(level(), x, boundingBox.maxY, z, stack)
+                drop.persistentData.putBoolean("WaterparkedPacked", true)
+                drop.setDefaultPickUpDelay()
+                if (!level().addFreshEntity(drop)) return false
             }
-            discard()
-            return InteractionResult.SUCCESS
         }
-        if (level().isClientSide) return InteractionResult.CONSUME
+        discard()
+        return true
+    }
+
+    override fun interact(player: Player, hand: InteractionHand): InteractionResult {
+        if (player.isSpectator || !level().mayInteract(player, blockPosition())) return InteractionResult.FAIL
+        if (level().isClientSide) return InteractionResult.SUCCESS
+        if (player.isSecondaryUseActive) return if (recover(player)) InteractionResult.CONSUME else InteractionResult.FAIL
         return if (player.startRiding(this)) InteractionResult.CONSUME else InteractionResult.PASS
     }
 
-    // seat position: centred on the deck. Entity.getPassengerRidingPosition
-    // adds this local offset to the entity position, so only the local point
-    // is overridden here.
-    private fun seatOffset(passenger: Entity): Vec3 {
-        val local = Vec3(0.0, SEAT_HEIGHT, 0.0)
-        // rotate the local offset with the boat's yaw, exactly like boat seats
-        return local.yRot(-yRot * 0.017453292f)
+    protected open val seats get() = 2
+
+    protected open fun localSeat(index: Int) = Vec3(0.0, .5 / 16, (if (index == 0) 5.5 else -5.5) / 16)
+
+    private fun seatIndex(passenger: Entity): Int {
+        val assigned = (0 until seats).firstOrNull { entityData.get(SEAT_IDS[it]) == passenger.id }
+        if (assigned != null) return assigned
+        // Passenger and entity-data packets may arrive in either order.
+        val occupied = passengers.map { it.id }
+        val free = (0 until seats).filter { entityData.get(SEAT_IDS[it]) !in occupied }
+        val unassigned = passengers.filter { rider -> SEAT_IDS.none { entityData.get(it) == rider.id } }
+        return free.getOrNull(unassigned.indexOf(passenger)) ?: 0
     }
+
+    fun seatPosition(passenger: Entity, center: Vec3, basis: RaftPose): Vec3 =
+        center.add(basis.transform(localSeat(seatIndex(passenger))))
+
+    fun seatOffset(passenger: Entity): Vec3 = seatPosition(passenger, Vec3(0.0, CENTRE_OFFSET_Y, 0.0), slidePose ?: RaftPose.flat(yRot))
 
     override fun getPassengerAttachmentPoint(
         passenger: Entity,
@@ -228,22 +317,92 @@ class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Level) 
         partialTick: Float
     ): Vec3 = seatOffset(passenger)
 
-    override fun canAddPassenger(passenger: Entity): Boolean = passengers.size < 2
+    private fun availableSeat(passenger: Entity): Int? {
+        val basis = RaftPose.flat(yRot)
+        val center = position().add(0.0, CENTRE_OFFSET_Y, 0.0)
+        return (0 until seats).firstOrNull { index ->
+            if (entityData.get(SEAT_IDS[index]) != -1) return@firstOrNull false
+            val at = center.add(basis.transform(localSeat(index)))
+            val seated = passenger.getDimensions(Pose.STANDING).makeBoundingBox(at.subtract(passenger.getVehicleAttachmentPoint(this))).setMinY(at.y)
+            level().worldBorder.isWithinBounds(seated) && level().noCollision(passenger, seated)
+        }
+    }
+
+    override fun canAddPassenger(passenger: Entity) = passenger is Player && passenger.bbWidth <= .60001 &&
+        passengers.size < seats && slidePose == null && pose != Pose.SITTING && isAlive && availableSeat(passenger) != null
+
+    override fun addPassenger(passenger: Entity) {
+        super.addPassenger(passenger)
+        if (level().isClientSide) return
+        val seat = availableSeat(passenger) ?: (0 until seats).firstOrNull { entityData.get(SEAT_IDS[it]) == -1 } ?: return
+        entityData.set(SEAT_IDS[seat], passenger.id)
+        positionRider(passenger)
+    }
+
+    override fun removePassenger(passenger: Entity) {
+        super.removePassenger(passenger)
+        if (!level().isClientSide) SEAT_IDS.firstOrNull { entityData.get(it) == passenger.id }?.let { entityData.set(it, -1) }
+    }
+
+    override fun getDismountLocationForPassenger(passenger: LivingEntity): Vec3 {
+        val hull = boundingBox
+        val standing = passenger.getDimensions(Pose.STANDING)
+        fun safe(at: Vec3, waterSurface: Boolean = false): Boolean {
+            val box = standing.makeBoundingBox(at)
+            // The non-solid hull is intentionally ignored by Level.noCollision.
+            if (box.intersects(hull)) return false
+            // containsAnyLiquid tests entire cells. At a water surface the feet
+            // can share its cell, but no fluid is allowed above that cell.
+            val dry = if (waterSurface) box.setMinY(kotlin.math.ceil(at.y)) else box
+            return box.minY >= level().minBuildHeight && box.maxY <= level().maxBuildHeight &&
+                level().worldBorder.isWithinBounds(box) && level().noCollision(passenger, box) &&
+                !level().containsAnyLiquid(dry.deflate(1e-5))
+        }
+        // Cast each ray to the expanded hull edge. Snapping to the block centre
+        // can move the passenger half a block back towards the hull on either axis.
+        val padding = maxOf(passenger.bbWidth, standing.width()) * .5 + .5
+        val rx = hull.xsize * .5 + padding
+        val rz = hull.zsize * .5 + padding
+        var water: Vec3? = null
+        for (ring in 0..1) for (i in 0..7) {
+            val dir = Vec3(0.0, 0.0, 1.0).yRot((yRot + i * 45) * -.017453292f)
+            val distance = 1.0 / maxOf(abs(dir.x) / (rx + ring), abs(dir.z) / (rz + ring))
+            val pos = BlockPos.containing(position().add(dir.scale(distance)))
+            if (!level().hasChunkAt(pos)) continue
+            for (dy in 1 downTo -1) {
+                val candidate = pos.above(dy)
+                val floor = DismountHelper.findSafeDismountLocation(passenger.type, level(), candidate, true)
+                if (floor != null && safe(floor)) return floor
+                val fluid = level().getFluidState(candidate)
+                if (water == null && fluid.`is`(FluidTags.WATER)) {
+                    val top = Vec3.atBottomCenterOf(candidate).add(0.0, fluid.getHeight(level(), candidate).toDouble(), 0.0)
+                    if (safe(top, waterSurface = true)) water = top
+                }
+            }
+        }
+        return water ?: Vec3(x, hull.maxY, z).takeIf { safe(it) }
+            ?: Vec3(passenger.x, maxOf(passenger.y, hull.maxY), passenger.z)
+    }
 
     // collision locked to the rendered hull centre: the renderer's net offset
     // is T(0, 0.02, 0), so the hull centre sits 0.11375 above the entity
-    // origin (hull spans y 0.02..0.2075), and the 1x1 box is centred there
-    override fun makeBoundingBox(): AABB {
+    // origin (hull spans y 0.02..0.2075). Include bow and stern in collisions.
+    override fun makeBoundingBox(): AABB = placementBox(yRot)
+
+    fun placementBox(yaw: Float): AABB {
+        val forward = RaftPose.flat(yaw).forward
+        val rx = abs(forward.x) + abs(forward.z) * bbWidth / 2.0
+        val rz = abs(forward.z) + abs(forward.x) * bbWidth / 2.0
         val cy = y + CENTRE_OFFSET_Y
         return AABB(
-            x - 0.5, cy - 0.09375, z - 0.5,
-            x + 0.5, cy + 0.09375, z + 0.5
+            x - rx, cy - 0.09375, z - rz,
+            x + rx, cy + 0.09375, z + rz
         )
     }
 
     // slide sessions anchor the trajectory at the box centre; the generic
     // bbHeight/2 guess is wrong for the boat because the box is hull-centred
-    fun slideCentreOffsetY(): Double = CENTRE_OFFSET_Y
+    open fun slideCentreOffsetY(): Double = CENTRE_OFFSET_Y
 
     // package parity: not solid, so a freshly tossed boat cannot shove the
     // player; pushing the boat around still works through isPushable
@@ -251,19 +410,11 @@ class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Level) 
 
     override fun isPickable(): Boolean = true
 
-    // left-click breaking: the dyed boat goes straight into the attacker's
-    // inventory (spills on the ground only when it is full or non-player)
     override fun hurt(damageSource: DamageSource, amount: Float): Boolean {
-        if (level().isClientSide || isRemoved) return true
-        discard()
-        val stack = createItemStack()
-        val attacker = damageSource.entity
-        if (attacker is net.minecraft.server.level.ServerPlayer) {
-            if (!attacker.inventory.add(stack)) spawnAtLocation(stack, 0.5f)
-        } else {
-            spawnAtLocation(stack, 0.5f)
-        }
-        return true
+        if (damageSource.`is`(DamageTypeTags.BYPASSES_INVULNERABILITY)) return super.hurt(damageSource, amount)
+        if (isInvulnerableTo(damageSource) || !canPack()) return false
+        val attacker = damageSource.directEntity as? Player ?: return false
+        return level().isClientSide || recover(attacker)
     }
 
     // ---- LivingEntity scaffolding: no armour, no drops ----
@@ -276,3 +427,7 @@ class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Level) 
 
     override fun getMainArm(): HumanoidArm = HumanoidArm.RIGHT
 }
+
+// One damped step toward a 1/16-block draft; cap the first submerged impact.
+internal fun floatVelocity(depth: Double, vertical: Double) =
+    (vertical.coerceIn(-.25, .25) * .45 + (depth - .0625) * .25).coerceIn(-.12, .14)

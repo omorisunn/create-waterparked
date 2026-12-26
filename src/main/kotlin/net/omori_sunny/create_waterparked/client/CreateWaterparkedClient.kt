@@ -110,6 +110,7 @@ object CreateWaterparkedClient {
         NeoForge.EVENT_BUS.addListener(::onClientTick)
         NeoForge.EVENT_BUS.addListener(SlideClientSession::onClientTickPre)
         NeoForge.EVENT_BUS.addListener(SlideClientSession::onClientTickPost)
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, BoatRideClient::frame)
         NeoForge.EVENT_BUS.addListener(SlideCameraHandler::onComputeCameraAngles)
         NeoForge.EVENT_BUS.addListener(SlideCameraHandler::onComputeFov)
         NeoForge.EVENT_BUS.addListener(::onRenderLevelStage)
@@ -278,9 +279,6 @@ object CreateWaterparkedClient {
             RenderLevelStageEvent.Stage.AFTER_LEVEL ->
                 {
                     val mc = Minecraft.getInstance()
-                    BoatRideClient.frame(
-                        event.partialTick.getGameTimeDeltaPartialTick(false)
-                    )
                     val camera = mc.gameRenderer.mainCamera
                     WaterslideCurveRenderer.endBatches(buffers)
                     WaterslideGhostRenderer.endBatches(buffers)

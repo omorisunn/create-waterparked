@@ -20,7 +20,7 @@ public abstract class ItemHelperBoatMixin {
     private static void waterparked$boatAsItemStack(Entity entity, CallbackInfoReturnable<ItemStack> cir) {
         if (entity instanceof InflatableBoat1x2Entity boat) {
             // never absorb a boat someone is riding
-            cir.setReturnValue(boat.isVehicle() ? ItemStack.EMPTY : boat.createItemStack());
+            cir.setReturnValue(boat.canPack() ? boat.createItemStack() : ItemStack.EMPTY);
         }
     }
 }

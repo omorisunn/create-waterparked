@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {"item": "create_waterparked:inflatable_boat_1x2"},
+    {"item": "minecraft:white_wool"},
+    {"item": "minecraft:string"},
+    {"item": "minecraft:orange_dye"}
+  ],
+  "result": {"id": "create_waterparked:striped_swim_ring", "count": 1}
+}

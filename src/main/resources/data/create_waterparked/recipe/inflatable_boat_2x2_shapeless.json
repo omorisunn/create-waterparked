@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "create_waterparked:inflatable_boat_1x2"
+    },
+    {
+      "item": "create_waterparked:inflatable_boat_1x2"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:inflatable_boat_2x2",
+    "count": 1
+  }
+}

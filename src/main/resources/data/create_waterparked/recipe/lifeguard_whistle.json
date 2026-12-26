@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {"item": "create:brass_nugget"},
+    {"item": "create:brass_nugget"},
+    {"item": "create:copper_nugget"},
+    {"item": "minecraft:string"}
+  ],
+  "result": {"id": "create_waterparked:lifeguard_whistle", "count": 1}
+}

@@ -14,6 +14,7 @@ import net.minecraft.core.HolderLookup
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.Tag
+import net.minecraft.server.level.ServerLevel
 import net.minecraft.util.Mth
 import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.item.ItemStack
@@ -22,10 +23,15 @@ import net.minecraft.world.phys.Vec3
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.client.RollerPayloadTrace
 import net.omori_sunny.create_waterparked.config.ModConfig
+import net.omori_sunny.create_waterparked.content.raft.InflatableBoat1x2Item
 import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+
+internal class RaftRetry(private val loadId: Int, private val forward: Boolean, private val until: Long) {
+    fun holds(id: Int, direction: Boolean, now: Long) = id == loadId && direction == forward && now < until
+}
 
 // the deck's own item list: a level run carries its loads at its own speed, gravity adds to that off level, and coming level drops it
 class RollerDeckInventory(var deck: RollerConveyorBlockEntity) {
@@ -60,6 +66,7 @@ class RollerDeckInventory(var deck: RollerConveyorBlockEntity) {
     // the car each load follows this tick: the neighbour the run's own spacing rule reads it against, which is the
     // one ahead in the direction the run is travelling
     private val leaderOf = IdentityHashMap<TransportedItemStack, TransportedItemStack>()
+    private var raftRetry: RaftRetry? = null
 
     fun tick() {
         // one entry per game tick: a second one would run the whole stateful step twice, so it is dropped and
@@ -132,14 +139,21 @@ class RollerDeckInventory(var deck: RollerConveyorBlockEntity) {
     }
 
     // one insertion path for both faces, so the lower lane is the upper one mirrored through the deck
-    fun insertOn(face: RollerDeckFace, segment: Int, stack: ItemStack, from: Direction?): ItemStack {
+    @JvmOverloads
+    fun insertOn(face: RollerDeckFace, segment: Int, stack: ItemStack, from: Direction?, hullOffset: Float? = null): ItemStack {
         if (!canInsertAtFromSide(segment, face.side, face.lane)) return stack
+        if (hullOffset != null) {
+            fun overlaps(it: TransportedItemStack) = laneOf(it) == face.lane && abs(it.beltPosition - hullOffset) < SPACING
+            if (transportedItems.any(::overlaps) || toInsert.any(::overlaps)) return stack
+        }
         val transported = TransportedItemStack(stack)
         (transported as RollerMomentumAccess).`waterparked$setDeckLane`(face.lane)
         transported.insertedAt = segment
         transported.insertedFrom = from
-        transported.beltPosition = segment + .5f + (if (positiveOrder) -1 else 1) / 16f
+        transported.beltPosition = hullOffset ?: (segment + .5f + (if (positiveOrder) -1 else 1) / 16f)
         transported.prevBeltPosition = transported.beltPosition
+        // The hull just moved as an entity. Skip the first inventory step.
+        if (hullOffset != null) transported.lockedExternally = true
         addItem(transported)
         deck.setChanged()
         deck.sendData()
@@ -488,7 +502,9 @@ class RollerDeckInventory(var deck: RollerConveyorBlockEntity) {
                 // rather than left without a floor at all
                                 continue
             }
+            val count = transported.stack.count
             val left = trajStep(world, transported, lane, leaderOf[transported], slideAccel)
+            if (count != transported.stack.count) ended = true
             if (left) {
                 iterator.remove()
                 ended = true
@@ -497,6 +513,7 @@ class RollerDeckInventory(var deck: RollerConveyorBlockEntity) {
         // a load that really left the chain is an event and goes out at once; one that only moved waits for the
         // next keyframe, since both sides compute it themselves
         RollerPayloadTrace.afterAdvance(deck)
+        if (ended && !world.isClientSide) deck.setChanged()
         if (ended || transportedItems.isNotEmpty()) deck.syncRun(ended)
     }
 

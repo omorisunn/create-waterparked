@@ -48,6 +48,7 @@ import net.minecraft.world.phys.shapes.Shapes
 import net.minecraft.world.phys.shapes.VoxelShape
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.client.placement.RollerConveyorPlacementHelper
+import net.omori_sunny.create_waterparked.content.raft.InflatableBoat1x2Entity
 import net.omori_sunny.create_waterparked.content.registry.ModBlockEntities
 import net.omori_sunny.create_waterparked.content.registry.ModItems
 
@@ -221,6 +222,10 @@ class RollerConveyorBlock(properties: BlockBehaviour.Properties) :
     }
 
     override fun entityInside(state: BlockState, level: Level, pos: BlockPos, entity: Entity) {
+        if (entity is Player || entity is InflatableBoat1x2Entity) {
+            RollerMotion.contact(entity, pos)
+            return
+        }
         val speed = if (level.isClientSide) 0f
         else RollerEntry.speedFor(entity, landingSpeed(level, pos, entity), level.gameTime)
         RollerMomentum.hold(speed)
@@ -255,6 +260,8 @@ class RollerConveyorBlock(properties: BlockBehaviour.Properties) :
             if (!level.isClientSide && RollerHingeTilt.toggleLock(level, pos)) return ItemInteractionResult.SUCCESS
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION
         }
+        if (stack.isEmpty && hand == InteractionHand.MAIN_HAND && player.mayBuild() &&
+            BoatDeckInteraction.takeBoat(level, pos, player, hitResult.direction)) return ItemInteractionResult.SUCCESS
         if (insideSubLevel(level, pos)) return ItemInteractionResult.SUCCESS
         if (!player.mayBuild() || hand != InteractionHand.MAIN_HAND)
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION
@@ -281,7 +288,6 @@ class RollerConveyorBlock(properties: BlockBehaviour.Properties) :
             if (!RollerHinge.install(level, pos, state, player, stack, hitResult.direction)) return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION
             return ItemInteractionResult.SUCCESS
         }
-        if (stack.isEmpty && BoatDeckInteraction.takeBoat(level, pos, player)) return ItemInteractionResult.SUCCESS
         return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION
     }
 
@@ -348,6 +354,11 @@ class RollerConveyorBlock(properties: BlockBehaviour.Properties) :
 
         // a load that touches a deck is taken in on the face it touched, and it stops moving under its own steam
         fun takeIn(level: Level, pos: BlockPos, entity: Entity, face: RollerDeckFace) {
+            // The lower-face sweep enters directly, without going through entityInside.
+            if (entity is Player || entity is InflatableBoat1x2Entity) {
+                RollerMotion.contact(entity, pos)
+                return
+            }
             val segment = level.getBlockEntity(pos) as? RollerConveyorBlockEntity ?: return
             val stack = ItemHelper.fromItemEntity(entity)
             if (stack.isEmpty) {
@@ -358,7 +369,7 @@ class RollerConveyorBlock(properties: BlockBehaviour.Properties) :
             }
             val pose = Sable.HELPER.getContaining(level, pos)?.logicalPose()
             if (pose == null && entity.deltaMovement.y > 0) return
-            // packages and boats slide onto the deck centre of the face they touched, the way they do on a belt
+            // Packages keep Create's centering. Long hulls take the exact-contact path above.
             val target = VecHelper.getCenterOf(pos).add(0.0, 5 / 16.0 - face.drop, 0.0)
             val worldTarget = if (pose == null) target else pose.transformPosition(target)
             if (!PackageEntity.centerPackage(entity, worldTarget)) return

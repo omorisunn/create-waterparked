@@ -1,6 +1,7 @@
 package net.omori_sunny.create_waterparked.content.raft
 
 import net.omori_sunny.create_waterparked.CreateWaterparked
+import net.omori_sunny.create_waterparked.content.park.ParkGearDyeRecipe
 import net.minecraft.core.registries.Registries
 import net.minecraft.world.item.crafting.RecipeSerializer
 import net.minecraft.world.item.crafting.SimpleCraftingRecipeSerializer
@@ -18,4 +19,8 @@ object ModRecipeSerializers {
             }
             SimpleCraftingRecipeSerializer(factory)
         }
+
+    val DYE_PARK_GEAR = REGISTRY.register("dye_park_gear") { ->
+        SimpleCraftingRecipeSerializer(SimpleCraftingRecipeSerializer.Factory<ParkGearDyeRecipe>(::ParkGearDyeRecipe))
+    }
 }

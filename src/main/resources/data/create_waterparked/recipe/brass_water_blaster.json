@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {"item": "create:fluid_pipe"},
+    {"item": "create:brass_sheet"},
+    {"item": "create:precision_mechanism"},
+    {"item": "minecraft:glass_bottle"},
+    {"item": "minecraft:stick"}
+  ],
+  "result": {"id": "create_waterparked:brass_water_blaster", "count": 1}
+}

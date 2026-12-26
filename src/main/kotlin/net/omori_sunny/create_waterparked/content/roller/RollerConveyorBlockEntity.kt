@@ -13,9 +13,7 @@ import dev.ryanhcode.sable.Sable
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle
 import dev.ryanhcode.sable.companion.math.Pose3d
 import dev.ryanhcode.sable.sublevel.ServerSubLevel
-import net.createmod.catnip.lang.LangBuilder
 import net.createmod.catnip.math.VecHelper
-import net.minecraft.ChatFormatting
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.HolderLookup
@@ -40,6 +38,7 @@ import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent
 import net.neoforged.neoforge.items.IItemHandler
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.config.ModConfig
+import net.omori_sunny.create_waterparked.content.raft.InflatableBoat1x2Entity
 import net.omori_sunny.create_waterparked.content.registry.ModBlockEntities
 import java.util.function.Function
 import kotlin.math.abs
@@ -373,8 +372,7 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
         if (deckLength == 0) RollerDeck.init(world, worldPosition)
         super.tick()
         if (world.isClientSide) {
-            // the client's copy is stepped by the client itself, and never moves a passenger: only the server
-            // may act on what the run computes
+            // Local players take the signed step in their own move, never in a deck tick or render pass.
             invalidateRenderBoundingBox()
             mirrorTick()
             return
@@ -525,40 +523,19 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
         if (isController) super.createRenderBoundingBox().inflate(deckLength + 1.0)
         else super.createRenderBoundingBox()
 
-    // the goggles keep the kinetic readout the base class gives them, and then name the run's latch state
-    // through its controller, so every segment of one run answers alike. The answer is only ever true when this
-    // call really put a line in the tooltip, since Create trims the last line of a tooltip that claims content.
+    // Only the controller carries stress for the whole deck. Never load a missing segment for a tooltip.
     override fun addToGoggleTooltip(tooltip: MutableList<Component>, isPlayerSneaking: Boolean): Boolean {
-        val base = super.addToGoggleTooltip(tooltip, isPlayerSneaking)
-        val head = controllerBE() ?: this
-        // a run still in the world carries no latch to name, so nothing is added for it and nothing is claimed
-        if (!head.hingeAssembled()) return base
-        val before = tooltip.size
-        val locked = head.hingeLocked
-        LangBuilder(CreateWaterparked.ID)
-            .translate("roller.hinge_header")
-            .forGoggles(tooltip)
-        // a locked run reads GOLD, a free bearing AQUA, and a latch that had to fall back GRAY
-        val fallback = !locked && head.hingeFallback
-        LangBuilder(CreateWaterparked.ID)
-            .translate(
-                when {
-                    locked -> "roller.hinge_locked"
-                    fallback -> "roller.hinge_fallback"
-                    else -> "roller.hinge_unlocked"
-                }
-            )
-            .style(
-                when {
-                    locked -> ChatFormatting.GOLD
-                    fallback -> ChatFormatting.GRAY
-                    else -> ChatFormatting.AQUA
-                }
-            )
-            .forGoggles(tooltip, 1)
-        // the run's own lines are what this call added, so the answer follows the tooltip and not the branch
-        return base || tooltip.size > before
+        val head = if (isController) this else controller?.takeIf { level?.isLoaded(it) == true }
+            ?.let { controllerBE() }?.takeIf { it.isController && !it.isRemoved }
+        val source = head ?: this
+        source.addDriveStats(tooltip, isPlayerSneaking)
+        rollerGoggles(tooltip, source.kineticSpeed(), source.isOverStressed, source.deckLength,
+            head?.takeIf { it.hingeSub.isNotEmpty() }?.hingeLocked, source.hingeFallback)
+        return true
     }
+
+    private fun addDriveStats(tooltip: MutableList<Component>, sneaking: Boolean) =
+        super.addToGoggleTooltip(tooltip, sneaking)
 
     // the run shares one network, so a segment turns with the rest of its own deck and nothing else
     override fun propagateRotationTo(
@@ -644,6 +621,7 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
     }
 
     fun addPassenger(entity: Entity, pos: BlockPos, state: BlockState) {
+        if (entity is Player || entity is InflatableBoat1x2Entity || entity.isPassenger) return
         if (!isController) {
             controllerBE()?.addPassenger(entity, pos, state)
             return
@@ -744,7 +722,7 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
         if (passengers.isEmpty()) return
         val left = ArrayList<Entity>()
         for ((entity, info) in passengers) {
-            if (!entity.isAlive || info.ticksSinceLastCollision > 1) {
+            if (!entity.isAlive || entity.isPassenger || info.ticksSinceLastCollision > 1) {
                 left.add(entity)
                 continue
             }
@@ -756,7 +734,6 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
 
     private fun carry(entity: Entity, info: DeckPassenger) {
         if (exemptFromCarry(entity)) return skipCarry(entity, info, "exempt")
-        if (entity is Player && !CARRY_PLAYERS) return
         val pos = info.lastCollidedPos
         val state = info.lastCollidedState
         if (abs(getSpeed()) < 1f) return
@@ -820,7 +797,7 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
     // the deck only carries entity passengers: a floating contraption or sub-level runs on its own physics next
     // to it, and an id listed in the config is left to its own physics too. An unknown or malformed id only ever
     // answers at DEBUG, and never stops the carry of anything else
-    private fun exemptFromCarry(entity: Entity): Boolean {
+    internal fun exemptFromCarry(entity: Entity): Boolean {
         val exempt = ModConfig.rollerDeckCarryExemptEntities()
         if (exempt.isEmpty()) return false
         val id = EntityType.getKey(entity.type)
@@ -897,9 +874,6 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
         const val HINGE_TILT_EXIT = 3f
         // the client only needs the tilt mode and the angle when one of them really moved
         private const val SYNC_ANGLE_DEGREES = 1f
-        // a player rides the deck like any other rider and leaves it the same way: walking or jumping off
-        const val CARRY_PLAYERS = true
-
         @JvmStatic
         fun registerItemCapability(event: RegisterCapabilitiesEvent) {
             event.registerBlockEntity(

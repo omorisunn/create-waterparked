@@ -1,0 +1,5 @@
+{
+  "type": "create:pressing",
+  "ingredients": [{"item": "minecraft:lime_wool"}],
+  "results": [{"id": "create_waterparked:foam_noodle", "count": 2}]
+}

@@ -172,7 +172,8 @@ class RollerConveyorBlockEntityRenderer(
         transported: TransportedItemStack,
         beltStartOffset: Vec3
     ) {
-        if (transported.stack.item is InflatableBoat1x2Item) {
+        val boat = transported.stack.item is InflatableBoat1x2Item
+        if (boat) {
             transported.angle = Math.round(
                 Math.toDegrees(atan2(beltFacing.stepX.toDouble(), beltFacing.stepZ.toDouble())).toFloat()
             )
@@ -207,7 +208,7 @@ class RollerConveyorBlockEntityRenderer(
         ms.translate(if (alongX) sideOffset.toDouble() else 0.0, 0.0, if (alongX) 0.0 else sideOffset.toDouble())
         // a load riding the lower lane is the upper one mirrored through the deck, so both read one face
         val face = RollerDeckFace.ofLane((transported as RollerMomentumAccess).`waterparked$deckLane`())
-        ms.translate(0.0, -face.drop, 0.0)
+        ms.translate(0.0, if (boat) TransportedBoatPose.rollerOffset(face, ITEM_RIDE_Y) else -face.drop, 0.0)
         ms.mulPose((if (beltFacing.axis == Direction.Axis.X) Axis.XP else Axis.ZP).rotationDegrees(face.flip))
 
         val stackLight: Int
@@ -244,7 +245,7 @@ class RollerConveyorBlockEntityRenderer(
         for (i in 0..count) {
             ms.pushPose()
 
-            val box = PackageItem.isPackage(transported.stack) || transported.stack.item is InflatableBoat1x2Item
+            val box = PackageItem.isPackage(transported.stack) || boat
             ms.mulPose(Axis.YP.rotationDegrees(transported.angle.toFloat()))
             if (!blockItem && !renderUpright) {
                 ms.translate(0.0, -.09375, 0.0)
@@ -256,16 +257,15 @@ class RollerConveyorBlockEntityRenderer(
             }
 
             if (box) {
-                // a dyed boat is a flat hull, not a package box: half the package lift lands its hull
-                // bottom on the plate top (7/16 + 2/16 - 1.5 * 1/4 = 3/16), in block space below the scale
-                val lift = if (transported.stack.item is InflatableBoat1x2Item) 2 / 16.0 else 4 / 16.0
+                val lift = if (boat) 2 / 16.0 else 4 / 16.0
                 ms.translate(0.0, lift, 0.0)
                 ms.scale(1.5f, 1.5f, 1.5f)
             } else {
                 ms.scale(.5f, .5f, .5f)
             }
 
-            itemRenderer.render(transported.stack, ItemDisplayContext.FIXED, false, ms, buffer, stackLight, overlay, bakedModel)
+            val context = if (boat) TransportedBoatPose.applyToPackage(ms) else ItemDisplayContext.FIXED
+            itemRenderer.render(transported.stack, context, false, ms, buffer, stackLight, overlay, bakedModel)
             ms.popPose()
 
             if (!renderUpright) {

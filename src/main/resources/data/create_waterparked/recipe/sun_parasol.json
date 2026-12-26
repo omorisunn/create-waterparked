@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {"item": "create:shaft"},
+    {"item": "create:white_sail"},
+    {"item": "create:white_sail"},
+    {"item": "create:brass_nugget"},
+    {"item": "minecraft:orange_wool"}
+  ],
+  "result": {"id": "create_waterparked:sun_parasol", "count": 1}
+}

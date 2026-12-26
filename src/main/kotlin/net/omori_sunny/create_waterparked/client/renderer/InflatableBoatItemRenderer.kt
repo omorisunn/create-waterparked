@@ -10,12 +10,23 @@ import net.minecraft.client.renderer.RenderType
 import net.minecraft.client.renderer.entity.ItemRenderer
 import net.minecraft.world.item.ItemDisplayContext
 import net.minecraft.world.item.ItemStack
+import net.omori_sunny.create_waterparked.content.raft.InflatableBoat2x2Item
+import net.omori_sunny.create_waterparked.content.roller.RollerDeckFace
 
-// Package-style item renderer, like Create's cardboard boxes on belts/depots.
-// The belt/depot renderers treat the boat as a package (see the isPackage
-// redirect mixins) and apply the package lift/scale themselves; this BEWLR
-// only recentres the long hull on the item slot in FIXED and leaves every
-// other context pixel-identical to the plain model render.
+internal object TransportedBoatPose {
+    private const val UNDO_PACKAGE_SCALE = 1f / 1.5f
+
+    // Mirror the 4/16 between the deck and the pivot, not the world-space item origin.
+    fun rollerOffset(face: RollerDeckFace, origin: Double) = face.surface + face.lift * (4.0 / 16.0) - origin
+
+    // Both package origins are 6/16 above the surface: rollers (7 + 2 - 3), belts (15 + 4 - 13).
+    @JvmStatic fun applyToPackage(ms: PoseStack): ItemDisplayContext {
+        ms.scale(UNDO_PACKAGE_SCALE, UNDO_PACKAGE_SCALE, UNDO_PACKAGE_SCALE)
+        ms.translate(-.5f, -6f / 16f, -1f)
+        return ItemDisplayContext.NONE // Same unscaled model as RaftRenderer, centred on its bottom.
+    }
+}
+
 class InflatableBoatItemRenderer : CustomRenderedItemModelRenderer() {
 
     override fun render(
@@ -32,19 +43,15 @@ class InflatableBoatItemRenderer : CustomRenderedItemModelRenderer() {
         val consumer = ItemRenderer.getFoilBufferDirect(
             buffer, RenderType.cutout(), true, stack.hasFoil()
         )
-        // undo the BEWLR +0.5 centring so quads land exactly where the plain
-        // model would (json display transforms are already applied by the
-        // model wrapper); tints (DYED_COLOR via tintindex 0) are applied
-        // internally from the registered item colors
+        val square = stack.item is InflatableBoat2x2Item
         if (transformType == ItemDisplayContext.FIXED) {
-            // package-parity placement: package boxes end up with their bottom
-            // on the belt item origin; -1/4 calibrated from playtesting
-            // (inner translations are amplified 1.5x by the package scale)
-            ms.translate(-0.5f, -0.25f, -1.0f)
+            ms.translate(0f, -.25f, 0f)
+            // Keep compact displays (e.g. item frames) independent of belt transport.
+            ms.scale(.30f, .30f, .30f)
+            ms.translate(-.5f, 0f, -1f)
+        } else if (transformType != ItemDisplayContext.NONE && (square || transformType != ItemDisplayContext.GUI)) {
+            ms.translate(-.5f, -.09375f, -1f)
         }
-        // other contexts: NO extra translate - ItemRenderer's implicit
-        // (-0.5,-0.5,-0.5) grid centring and the BEWLR base (+0.5,+0.5,+0.5)
-        // cancel out, matching the plain first-commit model render exactly
         itemRenderer.renderModelLists(
             model.originalModel, stack, light, overlay, ms, consumer
         )

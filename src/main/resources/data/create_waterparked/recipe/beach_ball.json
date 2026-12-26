@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {"item": "minecraft:slime_ball"},
+    {"item": "minecraft:white_wool"},
+    {"item": "minecraft:yellow_dye"},
+    {"item": "minecraft:light_blue_dye"},
+    {"item": "minecraft:string"}
+  ],
+  "result": {"id": "create_waterparked:beach_ball", "count": 1}
+}

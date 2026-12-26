@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {"item": "create:fluid_pipe"},
+    {"item": "create:brass_sheet"},
+    {"item": "minecraft:light_blue_stained_glass_pane"},
+    {"item": "minecraft:light_blue_stained_glass_pane"},
+    {"item": "minecraft:leather"}
+  ],
+  "result": {"id": "create_waterparked:snorkel_goggles", "count": 1}
+}

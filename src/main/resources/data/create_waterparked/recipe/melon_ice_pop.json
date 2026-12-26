@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {"item": "minecraft:melon_slice"},
+    {"item": "minecraft:melon_slice"},
+    {"item": "minecraft:snowball"},
+    {"item": "minecraft:sugar"},
+    {"item": "minecraft:stick"}
+  ],
+  "result": {"id": "create_waterparked:melon_ice_pop", "count": 2}
+}
