@@ -1,0 +1,14 @@
+{
+  "variants": {
+    "axis=x": {
+      "model": "create_waterparked:block/slide_extractor_attachment/block"
+    },
+    "axis=z": {
+      "model": "create_waterparked:block/slide_extractor_attachment/block",
+      "y": 270
+    },
+    "axis=y": {
+      "model": "create_waterparked:block/slide_extractor_attachment/block"
+    }
+  }
+}

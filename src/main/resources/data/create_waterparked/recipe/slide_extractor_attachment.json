@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    {
+      "item": "create_waterparked:waterslide_track"
+    },
+    {
+      "item": "create:precision_mechanism"
+    },
+    {
+      "item": "create:brass_funnel"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:slide_extractor_attachment",
+    "count": 1
+  }
+}
