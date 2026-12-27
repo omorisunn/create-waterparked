@@ -200,6 +200,7 @@ def feedbackChecks = [
     basinModelTest: 'parkwork.BasinModelTest',
     functionalGogglesTest: 'content.FunctionalGogglesTest',
     waterDisplayTest: 'parkwork.WaterDisplayTest',
+    mobSlideTest: 'game.physics.MobSlideTest',
     raftSlideEntryTest: 'game.physics.RaftSlideEntryTest',
     rollerMotionTest: 'content.roller.RollerMotionTest',
     transportedBoatPoseTest: 'client.renderer.TransportedBoatPoseTest'

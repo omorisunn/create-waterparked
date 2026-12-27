@@ -37,6 +37,75 @@ object RagdollSlideContactTest {
 
     private fun near(a: Double, b: Double) = check(abs(a - b) < 1e-7) { "$a != $b" }
 
+    private fun landing(shape: FrozenEdge) {
+        // 0.7.5 applies the launch in post-physics. At the first seated sample a falling
+        // torso may already touch the wall. Even without gravity the next step must be safe.
+        val p = Vec3(.0, -.52, 4.0)
+        val v = Vec3(.0, -12.0, 3.0)
+        val impact = RagdollSlideContact(shape, 4.0, p, v, y)
+        val next = p.add(v.add(checkNotNull(impact.solve())).scale(CompatRules.DT))
+        check(next.y - CompatRules.RADIUS >= -impact.here.wall - 1e-7) {
+            "Fell through slide: torso centre=${next.y}, wall=${-impact.here.wall}"
+        }
+    }
+
+    private fun substeps(shape: FrozenEdge) {
+        val gravity = y.scale(-11.0) // the Sable dimension, not the ordinary rider's -32
+        val at = Projection()
+        fun step(p: Vec3, v: Vec3, dt: Double) = RagdollSlideSupport.contact(shape, 0, p, v, gravity, dt, at)
+        for (steps in listOf(1, 2, 4)) for (fall in listOf(.0, 12.0, 30.0)) {
+            val dt = CompatRules.DT / steps
+            var p = Vec3(.0, if (fall == .0) -.52 else .4, 4.0)
+            var v = y.scale(-fall)
+            repeat(80 * steps) {
+                val reaction = checkNotNull(step(p, v, dt))
+                if (it == 0 && fall == 12.0) near(reaction.length(), .0) // still clear, no extra gravity
+                v = v.add(reaction).add(gravity.scale(dt))
+                p = p.add(v.scale(dt))
+                check(p.y >= -.5200001 && v.y <= 1e-7) { "dt=$dt, fall=$fall, step=$it, p=$p, v=$v" }
+            }
+            near(p.y, -.52)
+            near(v.y, .0)
+        }
+        val atFloor = Vec3(.0, -.52, 4.0)
+        for (dt in listOf(.0, -.025, .1, Double.NaN)) check(step(atFloor, Vec3.ZERO, dt) == null)
+        check(step(Vec3(.0, -.52, 8.5), y.scale(-12.0), .025) == null) // actual mouth
+        check(step(Vec3(.0, 1.0, 4.0), y.scale(8.0), .025) == null) // escaped through opening
+        val above = Vec3(.0, .92, 4.0)
+        val fastFall = y.scale(-30.0)
+        val first = step(above, fastFall, .05) ?: Vec3.ZERO
+        check(above.add(fastFall.add(first).add(gravity.scale(.05)).scale(.05)).y >= -.5200001) {
+            "The first seated step can cross the entire open tube before the first server scan"
+        }
+        check(RagdollSlideGuide.reachable(shape, .0, y, y.scale(-1.0)))
+        check(!RagdollSlideGuide.reachable(shape, .0, y, y))
+        check(!RagdollSlideGuide.reachable(shape, .0, y.scale(2.0), y.scale(-30.0)))
+        val launch = Vec3(.0, -12.0, 3.0)
+        val world = Carrier.toWorld(atFloor)
+        val motion = Carrier.worldVector(atFloor, launch).add(Carrier.worldVelocityAt(atFloor))
+        val local = RagdollSlideContact.relativeVelocity(Carrier, atFloor, world, motion)
+        val change = Carrier.worldVector(atFloor, checkNotNull(step(atFloor, local, .025)))
+        near(change.x, .0); near(change.y, 12.275); near(change.z, .0)
+        near(motion.add(change).x, 11.0) // launch plus carrier, once
+    }
+
+    private fun jointLoad() {
+        // Conservative test: assume instantaneous rigid coupling of all six 0.7.5 masses.
+        // A torso-only change leaves most of a downward launch after the joint solve.
+        val mass = listOf(1.4, .35, .2, .2, .45, .45)
+        val speeds = listOf(12.0, 12.0, 10.8, 10.8, 10.8, 10.8)
+        val common = y.scale(12.0)
+        val momentum = mass.indices.sumOf { i ->
+            val incoming = y.scale(-speeds[i])
+            val own = if (i == 0) common else Vec3.ZERO
+            val correction = RagdollSlideSupport.supported(common, incoming, own)
+            mass[i] * incoming.add(correction).y
+        }
+        near(momentum / mass.sum(), .0)
+        near(RagdollSlideSupport.supported(common, y, Vec3.ZERO).length(), .0)
+        near(RagdollSlideSupport.supported(common, y.scale(-12.0), y.scale(14.0)).y, 14.0)
+    }
+
     private fun rebuildWindow() {
         val clock = GuideClock(30L)
         check(clock.step(30, false) { true } == GuideStep.WAIT) // mounted during rebuild
@@ -130,8 +199,9 @@ object RagdollSlideContactTest {
             water(film, 7.0, 4.0)
             pulse(shape.frame(4.0), .0, 128.0)
         }
-        near(capped.delta().y, 4.0)
-        check(capped.capped)
+        near(checkNotNull(capped.driveDelta()).length(), 4.0)
+        near(capped.delta().y, 12.0)
+        near(capped.delta().z, 4.0)
         near(contact(z.scale(4.0)).apply { pulse(shape.frame(4.0), 1.0, 128.0) }.delta().length(), 4.0)
         check(contact(velocity = Vec3(Double.NaN, .0, .0)).solve() == null)
         check(contact(p, z.scale(-2.0)).apply { door(.4, .7) }.delta().length() == .0)
@@ -200,6 +270,9 @@ object RagdollSlideContactTest {
         junctions(shape)
         rebuildWindow()
         forces(shape)
+        landing(shape)
+        substeps(shape)
+        jointLoad()
         thickWater(shape)
         obstacles(shape)
         val mouth = FrozenEdge(shape.key, shape.frames, shape.sectors, shape.gravity, true, true)
@@ -207,6 +280,6 @@ object RagdollSlideContactTest {
         check(RagdollSlideGuide.reachable(mouth, 8.0, z.scale(8.436)))
         check(!RagdollSlideGuide.reachable(shape, .0, z.scale(-.436)))
         check(!RagdollSlideGuide.reachable(mouth, .0, z.scale(-.56)))
-        println("RagdollSlideContactTest: space, joints, wall, film, pulses, door and impulse cap passed")
+        println("RagdollSlideContactTest: substeps, landing, joint load, space, junctions, film, gates and drive cap passed")
     }
 }

@@ -27,10 +27,11 @@ internal class Section(shape: FrozenEdge, val frame: Frame, p: Vec3, fallback: V
     val gap = wall - CompatRules.MARGIN - r
     val solid = WaterslideSectorLayout.sectorAt(shape.placed, Math.toDegrees(angle).toFloat())?.sector?.material == SectorMaterial.BLOCK
     val escaped get() = !solid && r > wall
+    fun approaching(v: Vec3) = escaped && r - wall <= .55 && v.dot(normal) < .0
     val valid get() = wall > CompatRules.MARGIN && gap.isFinite() && (!solid || gap >= -.5)
 }
 
-/** One measured torso sample in the slide's local frame. Only the velocity *change* leaves this class. */
+/** One measured body sample in the slide's local frame. Only the velocity *change* leaves this class. */
 internal class RagdollSlideContact(private val shape: FrozenEdge, private val arc: Double,
                                    private val p: Vec3, private val v: Vec3, normal: Vec3) {
     val here = Section(shape, shape.frame(arc), p, normal)
@@ -39,8 +40,6 @@ internal class RagdollSlideContact(private val shape: FrozenEdge, private val ar
     private var drive = Vec3.ZERO
     private var minAxial = Double.NEGATIVE_INFINITY
     private var maxAxial = Double.POSITIVE_INFINITY
-    var capped = false
-        private set
 
     fun water(film: SurfaceCrossSection, signedSpeed: Double, response: Double) {
         if (!here.solid) return
@@ -64,45 +63,48 @@ internal class RagdollSlideContact(private val shape: FrozenEdge, private val ar
         if (distance <= .0) minAxial = maxOf(minAxial, -allowed)
     }
 
-    fun solve(): Vec3? {
+    /** Flow, gates and powered attachments run once per server tick and share a drive budget. */
+    fun driveDelta(): Vec3? {
         if (!here.valid || here.escaped || !v.lengthSqr().isFinite() || !drive.lengthSqr().isFinite()) return null
+        if (drive == Vec3.ZERO && axial in minAxial..maxAxial) return Vec3.ZERO
         val boost = drive.limit(MAX_DELTA)
         val target = axial + boost.dot(tangent)
         val axialDelta = target.coerceIn(minAxial, maxAxial) - axial
-        val proposed = boost.withComponent(tangent, axialDelta)
-        val nextVelocity = v.add(proposed)
-        // Sweep the unintegrated velocity over one tick. A fast torso can clear a narrow section
-        // by the end of that tick. Keep only the strongest constraint, never accumulate substeps.
-        val travel = nextVelocity.length() * CompatRules.DT
+        return boost.withComponent(tangent, axialDelta)
+    }
+
+    /** Sweep just the coming Sable step. Gravity is a prediction, not an extra applied force. */
+    fun solve(step: Double = CompatRules.DT, gravity: Vec3 = Vec3.ZERO): Vec3? {
+        if (step <= .0 || step > CompatRules.DT || !step.isFinite()) return null
+        // On a fast ingress the measured torso may start above the opening and reach the
+        // opposite wall within this step. Test contact, but apply no outside drive.
+        val proposed = if (here.valid && here.approaching(v)) Vec3.ZERO else driveDelta() ?: return null
+        val nextVelocity = v.add(proposed).add(gravity.scale(step))
+        val travel = nextVelocity.length() * step
         if (!travel.isFinite()) return null
         val probes = ceil(travel / .25).toInt().coerceIn(1, 12)
         val along = nextVelocity.dot(tangent)
         var reaction = .0
         var axis = here.normal
         for (i in 1..probes) {
-            val dt = CompatRules.DT * i / probes
+            val dt = step * i / probes
             val next = Section(shape, shape.frame(arc + along * dt), p.add(nextVelocity.scale(dt)), here.normal)
             if (!next.gap.isFinite()) return null
             if (!next.solid) continue
             val outward = nextVelocity.dot(next.normal)
             val clearance = next.gap + outward * dt
-            val allowed = when {
-                clearance < .0 -> maxOf(-2.0, clearance / dt)
-                i == probes -> approachSpeed(clearance)
-                else -> clearance / dt
-            }
-            if (outward - allowed > reaction) {
-                reaction = outward - allowed
+            // Remove the closing speed, even for a fast fall. Only penetration recovery adds
+            // separating speed (at most 2 m/s); the drive budget must never clip a collision.
+            val constraint = CompatRules.correction(clearance, outward, dt)
+            if (constraint > reaction) {
+                reaction = constraint
                 axis = next.normal
             }
         }
-        if (reaction == .0) return proposed
-        val normalDelta = proposed.dot(axis) - reaction
-        capped = normalDelta <= -MAX_DELTA
-        return proposed.withComponent(axis, normalDelta)
+        return if (reaction == .0) proposed else proposed.subtract(axis.scale(reaction))
     }
 
-    // Reserve the contact component first. A high-RPM pulse must not dilute a wall reaction.
+    // Reserve gate braking before spending the remaining drive budget on lateral pulses.
     private fun Vec3.withComponent(axis: Vec3, value: Double): Vec3 {
         val along = value.coerceIn(-MAX_DELTA, MAX_DELTA)
         val remaining = sqrt(MAX_DELTA * MAX_DELTA - along * along)

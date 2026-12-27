@@ -39,6 +39,7 @@ object ModConfig {
     lateinit var SLIDE_MAX_TRAJECTORY_BLOCKS: ModConfigSpec.DoubleValue
     lateinit var SLIDE_CANCEL_COOLDOWN_TICKS: ModConfigSpec.IntValue
     lateinit var SUB_LEVEL_SLIDE: ModConfigSpec.BooleanValue
+    val RAGDOLL_ON_SLIDE_EXIT: ModConfigSpec.BooleanValue
     val ENABLE_RAGDOLL_REACTIONS_COMPAT: ModConfigSpec.BooleanValue
     val RAGDOLL_MAX_ACTIVE: ModConfigSpec.IntValue
     lateinit var WALL_THICKNESS: ModConfigSpec.DoubleValue
@@ -197,6 +198,11 @@ object ModConfig {
         SLIDE_CANCEL_COOLDOWN_TICKS = SERVER_BUILDER
             .comment("Cooldown in ticks before a player can start a new slide after cancelling with Shift.")
             .defineInRange("slideCancelCooldownTicks", 20, 0, 200)
+        RAGDOLL_ON_SLIDE_EXIT = SERVER_BUILDER
+            .comment("Switch players to ragdoll physics only after fully clearing the final open end, not during jumps.",
+                "Requires Ragdoll Reactions and Sable Player Ragdoll. Independent of in-slide ragdolls (Beta).")
+            .translation("create_waterparked.configuration.ragdollOnSlideExit")
+            .define("ragdollOnSlideExit", true)
         ENABLE_RAGDOLL_REACTIONS_COMPAT = SERVER_BUILDER
             .comment("Enable Ragdoll Reactions Compat (Beta). Requires compatible Ragdoll Reactions and Sable Player Ragdoll.",
                 "Applies to eligible players entering naturally or launching from a grab bar. May increase physics load.")
@@ -362,6 +368,7 @@ object ModConfig {
     fun slideCancelCooldownTicks(): Int = SLIDE_CANCEL_COOLDOWN_TICKS.safeGet(SERVER_SPEC).coerceIn(0, 200)
 
     fun subLevelSlideRiding(): Boolean = SUB_LEVEL_SLIDE.safeGet(SERVER_SPEC)
+    fun ragdollOnSlideExit(): Boolean = RAGDOLL_ON_SLIDE_EXIT.safeGet(SERVER_SPEC)
     fun enableRagdollReactionsCompat(): Boolean = ENABLE_RAGDOLL_REACTIONS_COMPAT.safeGet(SERVER_SPEC)
     fun ragdollMaxActive(): Int = RAGDOLL_MAX_ACTIVE.safeGet(SERVER_SPEC).coerceIn(1, 8)
 

@@ -18,7 +18,8 @@ internal object CompatRules {
         return true
     }
 
-    fun correction(gap: Double, outward: Double) = (outward - maxOf(-2.0, gap / DT)).coerceIn(.0, 4.0)
+    fun correction(gap: Double, outward: Double, step: Double = DT) =
+        (outward - maxOf(-2.0, gap / step)).coerceAtLeast(.0)
 
     fun wetDelta(flow: Double, axial: Double, immersion: Double, response: Double) =
         ((flow - axial) * (response * DT * immersion).coerceIn(.0, .2)).coerceIn(-1.0, 1.0)

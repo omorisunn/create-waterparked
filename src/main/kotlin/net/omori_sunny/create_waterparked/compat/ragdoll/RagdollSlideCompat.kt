@@ -34,12 +34,14 @@ import kotlin.math.sin
 
 /** Logical server thread only. Disabled hot paths read one nullable reference, never the config or mod list. */
 internal object RagdollSlideCompat {
-    private class State(val bridge: RagdollBridge, val part: Block, val mobPart: Block?, var limit: Int) {
+    private class State(val bridge: RagdollBridge, val part: Block, val mobPart: Block?, var limit: Int,
+                        var beta: Boolean, var exit: Boolean) {
         val rides = LinkedHashMap<UUID, Ride>() // the same slot covers queued and mounted bodies
         val index = RagdollGuideIndex()
         val budget = LaunchBudget()
         val reservations = LaunchReservations()
         var launching: Launch? = null
+        var physicsFault: Throwable? = null
         var warnedSafety = false
         var attempts = 0L
         var accepted = 0L
@@ -48,8 +50,10 @@ internal object RagdollSlideCompat {
         var projections = 0L
     }
 
-    private class Launch(val player: ServerPlayer, val edge: GuideEdge, val feet: Vec3, val entryFeet: Vec3) {
-        val level = edge.access.level
+    // A free exit has no guide. It still owns its queue slot up to the confirmed seat.
+    private class Launch(val player: ServerPlayer, val edge: GuideEdge?, val feet: Vec3, val entryFeet: Vec3,
+                         val speedLimit: Double) {
+        val level = player.serverLevel()
         val container = SubLevelContainer.getContainer(level)
         val tick = level.server.tickCount
         val id = player.uuid
@@ -60,7 +64,7 @@ internal object RagdollSlideCompat {
         fun unchanged() = connected() && level.server.tickCount == tick && player.position() == feet &&
             PlayerSlideController.canLaunchRagdoll(player)
         fun sameSpace() = container != null && SubLevelContainer.getContainer(level) === container &&
-            when (val access = edge.access) {
+            when (val access = edge?.access) {
                 is SubSlideSpaceAccess -> !access.sub.isRemoved && container.getSubLevel(access.sub.uniqueId) === access.sub
                 is ContraptionSlideSpaceAccess -> !access.entity.isRemoved && level.getEntity(access.entity.id) === access.entity
                 else -> true
@@ -71,14 +75,16 @@ internal object RagdollSlideCompat {
         val claim = RagdollClaim<ServerSubLevel, Entity>(root, root.uniqueId, launch.tick)
         var clock: GuideClock? = null
         var guide: RagdollSlideGuide? = null
-        val key get() = guide?.key ?: launch.edge.shape.key
+        var support: RagdollSlideSupport? = null
+        val key get() = guide?.key ?: checkNotNull(launch.edge).shape.key
     }
 
     private var server: MinecraftServer? = null
     private var state: State? = null
     private var missingLogged = false
     private var failed = false
-    val enabled get() = state != null
+    val enabled get() = state?.beta == true
+    val exitEnabled get() = state?.exit == true
 
     fun start(server: MinecraftServer) {
         if (this.server === server) return
@@ -89,18 +95,24 @@ internal object RagdollSlideCompat {
 
     fun reload(server: MinecraftServer) {
         if (server !== this.server) return // early Loading is covered by start
-        val configured = ModConfig.enableRagdollReactionsCompat()
+        val beta = ModConfig.enableRagdollReactionsCompat()
+        val exit = ModConfig.ragdollOnSlideExit()
+        val configured = beta || exit
         if (!CompatRules.enabled(configured) { ModList.get().isLoaded(it) }) {
             disable()
             if (configured && !missingLogged) {
                 missingLogged = true
-                CreateWaterparked.LOGGER.info("Ragdoll Reactions Compat (Beta) automatically disabled: requires both ragdoll_reactions and sable_player_ragdoll.")
+                CreateWaterparked.LOGGER.info("Slide ragdolls disabled: requires both ragdoll_reactions and sable_player_ragdoll.")
             }
             return
         }
         val limit = ModConfig.ragdollMaxActive()
         state?.let { current ->
             current.limit = limit
+            current.beta = beta
+            current.exit = exit
+            current.rides.values.filter { if (it.launch.edge == null) !exit else !beta }
+                .forEach { finish(current, it, release = true) }
             current.rides.values.drop(limit).forEach { finish(current, it, release = true) }
             return
         }
@@ -108,7 +120,7 @@ internal object RagdollSlideCompat {
             fun block(path: String) = BuiltInRegistries.BLOCK.getOptional(
                 ResourceLocation.fromNamespaceAndPath("sable_player_ragdoll", path)).orElse(null)?.takeUnless { it === Blocks.AIR }
             val version = ModList.get().getModContainerById("sable_player_ragdoll").orElseThrow().modInfo.version.toString()
-            val current = State(RagdollBridge(version), checkNotNull(block("ragdoll_part")), block("mob_ragdoll_part"), limit)
+            val current = State(RagdollBridge(version), checkNotNull(block("ragdoll_part")), block("mob_ragdoll_part"), limit, beta, exit)
             state = current
             current.bridge.install()
         }
@@ -140,7 +152,7 @@ internal object RagdollSlideCompat {
     private fun fault(ex: Throwable) {
         if (!failed) {
             failed = true
-            CreateWaterparked.LOGGER.warn("Ragdoll Reactions Compat (Beta) disabled until reload: incompatible API or call failure", ex)
+            CreateWaterparked.LOGGER.warn("Slide ragdolls disabled until reload: incompatible API or call failure", ex)
         }
         disable()
     }
@@ -163,7 +175,7 @@ internal object RagdollSlideCompat {
 
     /** Check master switches before dismounting a bar. Null means a failed call, not an explicit opt-out. */
     fun launchEnabled(player: ServerPlayer): Boolean? {
-        val current = state ?: return false
+        val current = state?.takeIf { it.beta } ?: return false
         return guarded { current.bridge.enabledFor(player) }
     }
 
@@ -179,13 +191,40 @@ internal object RagdollSlideCompat {
 
     fun stillOwnsRoot(guide: RagdollSlideGuide) = tracks(guide) && guide.valid()
 
+    /** SPR 0.7.5 temporarily exposes a world-space seat during flush. Only the server scan claims it. */
+    fun beforePhysics(bridge: RagdollBridge, system: SubLevelPhysicsSystem, dt: Double) {
+        val current = state ?: return
+        if (!current.beta || current.bridge !== bridge || current.rides.isEmpty() || current.physicsFault != null ||
+            server?.isSameThread != true || system.level.server !== server || system.paused ||
+            SubLevelPhysicsSystem.get(system.level) !== system || !dt.isFinite() || dt <= .0 || dt > CompatRules.DT) return
+        // Releasing or expiring a body inside Sable's iteration is unsafe. Defer fault cleanup to prune.
+        try {
+            for (ride in current.rides.values) {
+                val entry = ride.launch.edge ?: continue
+                val token = ride.launch
+                val seat = ride.claim.seat ?: continue
+                if (token.level !== system.level || token.player.vehicle !== seat || seat.isRemoved ||
+                    seat.level() !== system.level || seat.passengers.singleOrNull() !== token.player ||
+                    !token.connected() || !token.sameSpace() || registration(current, ride) != Mount.SEATED) continue
+                val guide = ride.guide
+                ride.support?.step(bridge, system, dt, guide?.supportEdge ?: entry, guide?.cursor ?: entry.shape.cursor(ride.arc))
+            }
+        } catch (ex: Exception) { current.physicsFault = ex }
+        catch (ex: LinkageError) { current.physicsFault = ex }
+    }
+
     fun prune(levels: Set<ServerLevel>) {
         val current = state ?: return
+        current.physicsFault?.let { return fault(it) }
         current.reservations.prune(server?.tickCount ?: return)
         if (current.rides.isEmpty()) return
         for (ride in current.rides.values.toList()) {
             if (ride.launch.level !in levels || !ride.launch.connected() ||
                 guarded { ride.guide?.valid() } == false) finish(current, ride, grace = false)
+            else if (ride.launch.edge == null) {
+                val mounted = guarded { mount(current, ride) }
+                if (mounted != Mount.PENDING) finish(current, ride, grace = mounted == Mount.SEATED)
+            }
         }
     }
 
@@ -193,7 +232,7 @@ internal object RagdollSlideCompat {
         val current = state ?: return null
         if (current.rides.isEmpty()) return null
         var needed = false
-        for (ride in current.rides.values) if (ride.launch.level === level) {
+        for (ride in current.rides.values) if (ride.launch.level === level && ride.launch.edge != null) {
             needed = true
             current.index.request(ride.key)
         }
@@ -206,7 +245,7 @@ internal object RagdollSlideCompat {
         try {
             // Hurt and upstream End callbacks can remove any of the at most eight guides.
             for (ride in current.rides.values.toList()) {
-                if (ride.launch.level !== level || current.rides[ride.launch.id] !== ride) continue
+                if (ride.launch.level !== level || ride.launch.edge == null || current.rides[ride.launch.id] !== ride) continue
                 val guide = ride.guide
                 if (guide == null) guarded { attach(current, ride, index[ride.key], index) }
                 else if (guarded { guide.tick(index) } == false) finish(current, ride)
@@ -216,6 +255,7 @@ internal object RagdollSlideCompat {
 
     private fun attach(current: State, ride: Ride, edge: GuideEdge?, index: RagdollGuideIndex?) {
         val token = ride.launch
+        val entry = token.edge ?: return
         when (mount(current, ride)) {
             Mount.PENDING -> return
             Mount.LOST -> return finish(current, ride, grace = false)
@@ -225,11 +265,11 @@ internal object RagdollSlideCompat {
         val now = token.level.gameTime
         val clock = ride.clock ?: GuideClock(now).also { ride.clock = it }
         if (edge == null && clock.step(now, false) {
-                ServerWaterSimulation.spaceKey(token.edge.access) == ride.key.space &&
-                    ServerWaterSimulation.pendingEdge(ride.key, now, token.edge.rev) &&
-                    validGuideBodies(token.edge.access, root)
+                ServerWaterSimulation.spaceKey(entry.access) == ride.key.space &&
+                    ServerWaterSimulation.pendingEdge(ride.key, now, entry.rev) &&
+                    validGuideBodies(entry.access, root)
             } == GuideStep.WAIT) return
-        if (edge == null || edge.rev != token.edge.rev || edge.shape.key.primaryDirection != ride.key.primaryDirection ||
+        if (edge == null || edge.rev != entry.rev || edge.shape.key.primaryDirection != ride.key.primaryDirection ||
             edge.field() == null || SubLevelPhysicsSystem.get(token.level)?.getPhysicsHandle(root)?.isValid() != true) {
             finish(current, ride, release = true)
             return
@@ -253,7 +293,7 @@ internal object RagdollSlideCompat {
             it.endPass()
         }
         // Expire only this launch's unclaimed queue entry, or a positively identified mounted session.
-        if (release && guarded { mount(current, ride) } == Mount.SEATED)
+        if (release && token.edge != null && guarded { mount(current, ride) } == Mount.SEATED)
             ride.claim.close { guarded { current.bridge.release(ride.result, ride.claim.root) } }
         else abandonPending(current, ride)
         if (token.level.server.playerList.getPlayer(token.id) !== player) return
@@ -320,7 +360,7 @@ internal object RagdollSlideCompat {
     private fun safe(token: Launch): Boolean {
         val p = token.player
         val level = token.level
-        if (!token.unchanged() || !p.mayBuild() || !p.yBodyRot.isFinite() || token.edge.field() == null ||
+        if (!token.unchanged() || !p.mayBuild() || !p.yBodyRot.isFinite() || token.edge != null && token.edge.field() == null ||
             !token.sameSpace() || SubLevelPhysicsSystem.get(level) == null) return false
         fun room(feet: Vec3, pose: Pose): Boolean {
             val box = p.getDimensions(pose).makeBoundingBox(feet).deflate(.001)
@@ -330,7 +370,8 @@ internal object RagdollSlideCompat {
                 level.worldBorder.isWithinBounds(lo) && level.worldBorder.isWithinBounds(hi) &&
                 level.hasChunksAt(lo, hi) && level.noCollision(p, box)
         }
-        if (!room(token.feet, Pose.STANDING) || !room(token.entryFeet, if (p.pose == Pose.SWIMMING) Pose.SWIMMING else Pose.SITTING)) return false
+        if (!room(token.feet, Pose.STANDING) || token.edge != null &&
+            !room(token.entryFeet, if (p.pose == Pose.SWIMMING) Pose.SWIMMING else Pose.SITTING)) return false
         // SPR temporarily places six blocks at the build ceiling, NOT just above the player's head.
         val base = BlockPos.containing(token.feet)
         return CompatRules.assemblyClear(level.maxBuildHeight) { y ->
@@ -365,7 +406,7 @@ internal object RagdollSlideCompat {
         token.protection.approved = guarded {
             val raw = bridge.startVelocity(event)
             bridge.startPlayer(event) === token.player && raw != null &&
-                bridge.adapter.allowed(raw, minOf(ModConfig.slideMaxEntrySpeed(), 30.0)) &&
+                bridge.adapter.allowed(raw, token.speedLimit) &&
                 !current.reservations.blocks(token.id, token.tick) && bridge.enabledFor(token.player) && safe(token)
         } == true
         if (!token.protection.approved) event.isCanceled = true
@@ -392,39 +433,57 @@ internal object RagdollSlideCompat {
     /** True consumes this entrance, including partial launches. False is safe to continue ordinary riding. */
     fun tryLaunch(p: ServerPlayer, access: SlideSpaceAccess, shape: FrozenEdge, point: Vec3,
                   arc: Double, start: Vec3, velocityLocal: Vec3): Boolean {
-        val current = state ?: return false
-        val level = access.level
+        val current = state?.takeIf { it.beta } ?: return false
+        if (p.level() !== access.level) return false
+        val field = ServerFlowViews.field(shape.key) ?: return false
+        val edge = GuideEdge(access, shape, field.geometryRev)
+        val feet = p.position()
+        val worldStart = access.toWorld(start)
+        val limit = minOf(ModConfig.slideMaxEntrySpeed(), 30.0)
+        val token = Launch(p, edge, feet, worldStart.subtract(.0, slideFeetOffset(p.pose == Pose.SWIMMING), .0), limit)
+        val velocity = access.worldVector(start, velocityLocal).add(access.worldVelocityAt(start))
+        val speed = velocity.length()
+        if (!speed.isFinite() || !worldStart.lengthSqr().isFinite() || !p.yBodyRot.isFinite() || arc !in .0..shape.length ||
+            feet.distanceToSqr(access.toWorld(point)) !in .0..16.0) return unsafe(current)
+        val yaw = Math.toRadians(p.yBodyRot.toDouble())
+        val tilt = Math.toRadians(p.getSwimAmount(1f) * (if (p.isInWater) 90.0 + p.xRot else 90.0))
+        val torso = feet.add(-sin(yaw) * sin(tilt) * 1.05, cos(tilt) * 1.05, cos(yaw) * sin(tilt) * 1.05)
+        if (!RagdollSlideGuide.reachable(shape, arc, access.worldToLocal(torso), velocityLocal)) return unsafe(current)
+        return request(current, token, arc, if (speed > limit) velocity.scale(limit / speed) else velocity)
+    }
+
+    /** Called only after the ordinary ride and its seat are gone. No entrance boost or entry cap. */
+    fun tryStartAtExit(p: ServerPlayer, worldVelocityPerTick: Vec3): Boolean {
+        val current = state?.takeIf { it.exit } ?: return false
+        val velocity = worldVelocityPerTick.scale(1.0 / CompatRules.DT)
+        val speed = velocity.length()
+        if (!speed.isFinite() || !p.position().lengthSqr().isFinite()) return false
+        return request(current, Launch(p, null, p.position(), p.position(), speed), .0, velocity)
+    }
+
+    private fun request(current: State, token: Launch, arc: Double, velocity: Vec3): Boolean {
+        val p = token.player
+        val level = token.level
         if (blocksEntry(p)) return true
         if (level.server !== server || current.launching != null) return false
         if (state !== current || !PlayerSlideController.canLaunchRagdoll(p)) return false
-        val enabled = launchEnabled(p) ?: return true
+        val bridge = current.bridge
+        // hasBody and the reservation check above have already excluded an outside owner.
+        // A failed read before launch cannot itself have assembled a body.
+        fun preflightFailed() = token.edge != null || !token.unchanged() || current.reservations.blocks(token.id, token.tick)
+        val enabled = guarded { bridge.enabledFor(p) } ?: return preflightFailed()
         if (!enabled) return false
         if (!current.budget.available(level.server.tickCount, current.rides.size, current.limit)) {
             current.limited++
             return false
         }
-        val field = ServerFlowViews.field(shape.key) ?: return false
-        val edge = GuideEdge(access, shape, field.geometryRev)
-        val feet = p.position()
-        val worldStart = access.toWorld(start)
-        val token = Launch(p, edge, feet, worldStart.subtract(.0, slideFeetOffset(p.pose == Pose.SWIMMING), .0))
-        val bridge = current.bridge
         fun consume(): Boolean {
             PlayerSlideController.ragdollTransition(p, 12)
             return true
         }
-        val eligible = guarded { bridge.canTarget(p, level.gameTime) } ?: return consume()
+        val eligible = guarded { bridge.canTarget(p, level.gameTime) } ?: return preflightFailed()
         if (!eligible) return if (!token.unchanged() || blocksEntry(p)) consume() else false
-        val velocity = access.worldVector(start, velocityLocal).add(access.worldVelocityAt(start))
-        val speed = velocity.length()
-        val limit = minOf(ModConfig.slideMaxEntrySpeed(), 30.0)
-        if (!speed.isFinite() || !worldStart.lengthSqr().isFinite() || !p.yBodyRot.isFinite() || arc !in .0..shape.length ||
-            feet.distanceToSqr(access.toWorld(point)) !in .0..16.0 || !safe(token))
-            return if (token.unchanged()) unsafe(current) else consume()
-        val yaw = Math.toRadians(p.yBodyRot.toDouble())
-        val tilt = Math.toRadians(p.getSwimAmount(1f) * (if (p.isInWater) 90.0 + p.xRot else 90.0))
-        val torso = feet.add(-sin(yaw) * sin(tilt) * 1.05, cos(tilt) * 1.05, cos(yaw) * sin(tilt) * 1.05)
-        if (!RagdollSlideGuide.reachable(shape, arc, access.worldToLocal(torso))) return unsafe(current)
+        if (!safe(token)) return if (token.unchanged()) unsafe(current) else consume()
         if (!current.budget.reserve(token.tick, current.rides.size, current.limit)) {
             current.limited++
             return false
@@ -432,7 +491,7 @@ internal object RagdollSlideCompat {
         current.attempts++
         current.launching = token
         val result = try {
-            guarded { bridge.launch(p, if (speed > limit) velocity.scale(limit / speed) else velocity) }
+            guarded { bridge.launch(p, velocity) }
         } finally { current.launching = null }
         if (result == null) {
             // An unobserved null may be SPR rejecting an in-flight reservation, not a safe refusal.
@@ -447,13 +506,14 @@ internal object RagdollSlideCompat {
             return consume()
         }
         val ride = Ride(token, result, root, arc)
+        if (token.edge != null) ride.support = guarded { RagdollSlideSupport(bridge.bodies(root)) }
         if (state !== current || !token.protection.approved || !token.connected() || !token.sameSpace()) {
             abandonPending(current, ride)
             return consume()
         }
         current.rides[token.id] = ride
         PlayerSlideController.ragdollTransition(p, 0)
-        if (p.vehicle != null) guarded { attach(current, ride, edge, null) }
+        if (p.vehicle != null && token.edge != null) guarded { attach(current, ride, token.edge, null) }
         return true
     }
 }

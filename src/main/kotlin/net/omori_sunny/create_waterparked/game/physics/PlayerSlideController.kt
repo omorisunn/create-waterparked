@@ -38,6 +38,7 @@ import net.omori_sunny.create_waterparked.game.SlideAnchorIndex
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
 import net.omori_sunny.create_waterparked.game.water.ServerWaterSimulation
 import net.omori_sunny.create_waterparked.game.water.SlideWaterManager
+import net.omori_sunny.create_waterparked.mixin.ServerTeleportAccessor
 import net.omori_sunny.create_waterparked.network.SlideEndPayload
 import net.omori_sunny.create_waterparked.network.SlidePackets
 import net.omori_sunny.create_waterparked.network.SlideSampleWire
@@ -134,10 +135,14 @@ object PlayerSlideController {
         var notified = false
         var lastFeet = entity.position()
         var poolHit = false
+        // startRiding sends its own position packet before this session is constructed.
+        val teleportAtStart = (player?.connection as? ServerTeleportAccessor)?.`waterparked$getTeleportId`()
+        var checkedExit: SlideExit? = null
         var pausedTicks = 0
         var state = SlideEntryState.CAPTURE
         var raftLaunch: RaftLaunch? = null
         var raftDeparture: SlideEdgeKey? = null
+        var mobDeparture: SlideEdgeKey? = null
         var rollerRemainder = 1.0
 
         fun subLevel(level: ServerLevel): ServerSubLevel? {
@@ -278,6 +283,10 @@ object PlayerSlideController {
                     previous.id == entity.id && previous.dimension == level.dimension() && previous.tick == now - 1 &&
                     previous.feet.distanceToSqr(pos) <= 64.0 && entity.isAlive && !entity.isPassenger) {
                     tryStartSlide(level, entity, previous.feet, edges)
+                } else if (previous == null && state == SlideEntryState.ARMED && isMobRider(entity)) {
+                    MobSlide.firstStep(Vec3(entity.xo, entity.yo, entity.zo), pos, entity.tickCount)?.let {
+                        tryStartSlide(level, entity, it, edges, firstScan = true)
+                    }
                 }
                 if (owner == MotionOwner.FREE && entity.uuid !in sessions && entity.uuid !in entryCooldown &&
                     !entity.isRemoved && entity.isAlive && !entity.isPassenger && entity.level() === level &&
@@ -339,8 +348,11 @@ object PlayerSlideController {
             endSession(session, SlideEndReason.CANCELLED)
     }
 
-    private fun tryStartSlide(level: ServerLevel, entity: Entity, previous: Vec3, edges: ScanEdges) {
+    private fun isMobRider(entity: Entity) = entity is LivingEntity && entity !is Player && entity !is InflatableBoat1x2Entity
+
+    private fun tryStartSlide(level: ServerLevel, entity: Entity, previous: Vec3, edges: ScanEdges, firstScan: Boolean = false) {
         val player = entity as? ServerPlayer
+        val mob = isMobRider(entity)
         val swimming = player != null && entity.pose == Pose.SWIMMING
         val target = if (swimming) Pose.SWIMMING else Pose.SITTING
         val dims = if (entity is LivingEntity) entity.getDimensions(target) else entityDimensions(entity)
@@ -349,15 +361,19 @@ object PlayerSlideController {
             entity is InflatableBoat1x2Entity -> entity.slideCentreOffsetY()
             else -> dims.height * .5
         }
-        val radius = if (player == null) Math.hypot(dims.width.toDouble(), dims.height.toDouble()) * .5 else null
+        val radius = when {
+            mob -> dims.width * .5
+            player == null -> Math.hypot(dims.width.toDouble(), dims.height.toDouble()) * .5
+            else -> null
+        }
         val current = entity.position()
         val inherited = (entity as? LivingEntityMovementExtension)?.`sable$getInheritedVelocity`()
         val velocity = if (inherited == null) entity.deltaMovement else entity.deltaMovement.add(inherited.x, inherited.y, inherited.z)
-        // ServerPlayer motion packets carry displacement even when vanilla deltaMovement is zero.
-        val vWorld = if (player != null) current.subtract(previous).scale(20.0) else velocity.scale(20.0)
+        // Player packets and pushed mobs can cross the lip even when vanilla has zeroed deltaMovement.
+        val vWorld = if (player != null || mob) current.subtract(previous).scale(20.0) else velocity.scale(20.0)
         val lift = if (swimming) dims.width * .5 else offset
         val entry = findEntry(edges, entity, previous.add(.0, lift, .0), current.add(.0, lift, .0),
-            vWorld, dims, radius, null) ?: return
+            vWorld, dims, radius, null, firstScan = firstScan) ?: return
         val access = entry.edge.access
         val pWorld = access.toWorld(entry.point).add(.0, offset - lift, .0)
         val start = access.worldToLocal(pWorld)
@@ -375,7 +391,7 @@ object PlayerSlideController {
         val path = PhysicsSlideTrajectoryBuilder.build(access, entry.edge.curve, entry.towardSecond, entry.startT,
             start, velocityLocal, dims.width.toDouble(), solverHeight(entity, dims, swimming),
             poseRad = solverRadius ?: dims.width * .5, response = response, feetOffset = offset,
-            launch = entry.launch, raft = raft)?.let { safeTrajectory(entity, it, raft) } ?: return
+            launch = entry.launch, raft = raft, mob = mob)?.let { safeTrajectory(entity, it, raft) } ?: return
         if (!beginSession(level, entity, access, swimming, start, path, solverRadius, offset, false)) return
         val session = sessions[entity.uuid] ?: return
         session.raftLaunch = entry.launch
@@ -415,12 +431,19 @@ object PlayerSlideController {
     internal fun feedRaft(level: ServerLevel, run: RaftLaunch, remaining: Double, step: Double, stack: ItemStack): Boolean {
         val item = stack.item as? InflatableBoat1x2Item ?: return false
         val halfWidth = if (item is InflatableBoat2x2Item) 1.0 else .5
-        val space = rollerAccess(level, run) ?: return false
+        val space = rollerAccess(level, run) ?: return true
         fun crosses(f: SlideCurveGeometry.Frame, first: Boolean) =
             run.crossing(space.space, f, if (first) f.tangent else f.tangent.reverse(), remaining, step, halfWidth) != null
+        fun release() = run.release(remaining, step, { center, velocity ->
+            val direction = space.toWorldNormal(run.axis)
+            val yaw = Math.toDegrees(atan2(-direction.x, direction.z)).toFloat()
+            val origin = space.toWorld(center).subtract(.0, InflatableBoat1x2Entity.CENTRE_OFFSET_Y, .0)
+            val motion = direction.scale(velocity.length()).add(space.worldVelocityAt(center).scale(.05))
+            item.deploy(level, stack, origin, yaw, velocity = motion)
+        }, { stack.shrink(1) })
         val start = run.exit.subtract(run.axis.scale(remaining))
         val crossed = crossesMouth(space, start, ::crosses) ?: return true // first BE tick precedes Post
-        if (!crossed) return ServerWaterSimulation.pendingMouth(space, ::crosses)
+        if (!crossed) return ServerWaterSimulation.pendingMouth(space, ::crosses) || release()
         // Only a real candidate needs a fresh connectivity check and full route geometry.
         val edges = scanEdges(level, listOf(space))
         var entry: SlideEntry? = null
@@ -437,7 +460,7 @@ object PlayerSlideController {
             entry = SlideEntry(edge, first, null, hit.point, inward, hit.fraction, hit.speed, hit.clearance,
                 if (first) .0 else shape.length, run)
         }
-        val chosen = entry ?: return matched
+        val chosen = entry ?: return matched || release()
         val access = chosen.edge.access
         val direction = access.toWorldNormal(run.axis)
         val yaw = Math.toDegrees(atan2(-direction.x, direction.z)).toFloat()
@@ -530,6 +553,7 @@ object PlayerSlideController {
         val target = if (swimming) Pose.SWIMMING else Pose.SITTING
         if (!level.hasChunkAt(BlockPos.containing(feet)) || player != null &&
             !level.noCollision(player, player.getDimensions(target).makeBoundingBox(feet).deflate(.001))) return false
+        if (isMobRider(entity) && !level.noBlockCollision(entity, entity.getDimensions(target).makeBoundingBox(feet).deflate(.001))) return false
         if (entity is InflatableBoat1x2Entity) {
             val dir = access.toWorldNormal(first.tangent)
             val yaw = Math.toDegrees(atan2(-dir.x, dir.z)).toFloat()
@@ -654,16 +678,27 @@ object PlayerSlideController {
 
     private fun findEntry(edges: ScanEdges, entity: Entity, before: Vec3, after: Vec3, velocity: Vec3,
                           dims: EntityDimensions, boxRadius: Double?, exclude: SlideSpace?,
-                          departed: SlideEdgeKey? = null): SlideEntry? {
+                          departed: SlideEdgeKey? = null, firstScan: Boolean = false): SlideEntry? {
         var best: SlideEntry? = null
-        val launch = if (entity is InflatableBoat1x2Entity && entity.slidePose == null) RaftLaunch.under(entity) else null
+        val mob = isMobRider(entity)
+        val deck = if (entity is InflatableBoat1x2Entity && entity.slidePose == null) RaftLaunch.under(entity) else null
+        val worldDeck by lazy(LazyThreadSafetyMode.NONE) {
+            if (deck == null || deck.space !is SlideSpace.SubLevel) null else
+                rollerAccess(entity.level() as ServerLevel, deck)?.let {
+                    deck.onMain(it.toWorld(deck.exit), it.toWorldNormal(deck.axis), it.toWorldNormal(Vec3(.0, 1.0, .0)))
+                }
+        }
         var freeMouth: SlideEntry? = null
         var ambiguous = false
         val candidates = if (entity is InflatableBoat1x2Entity) edges.nearby(after) else edges
         for (edge in candidates) {
-            if (edge.shape.key == departed) continue
+            if (!mob && edge.shape.key == departed) continue
             val access = edge.access
-            if (launch != null && access.space != launch.space) continue
+            val launch = when {
+                deck == null || access.space == deck.space -> deck
+                access.space == SlideSpace.Main -> worldDeck ?: continue
+                else -> continue
+            }
             if (access.space == exclude || access is SubSlideSpaceAccess && isHoldingCreativePhysicsStaff(entity)) continue
             val start = previousLocal(access, before)
             val end = access.worldToLocal(after)
@@ -672,6 +707,18 @@ object PlayerSlideController {
             val shape = edge.shape
             val radius = access.localVector(after, Vec3(.0, boxRadius ?: dims.width * .5, .0)).length()
             if (radius <= .0 || !radius.isFinite()) continue
+            if (mob) {
+                val height = access.localVector(after, Vec3(.0, dims.height.toDouble(), .0)).length()
+                val body = MobSlide(radius * 2, height, access.localGravity())
+                val hit = body.hit(shape, start, end, access.worldNormalToLocal(entity.lookAngle), firstScan,
+                    departed = departed,
+                    flow = { ServerFlowViews.field(shape.key)?.signedSpeedAt(it) },
+                    blocked = { GrabBarAttachment.blocksEntry(access.level, access, edge.curve, it, null) }) ?: continue
+                val candidate = SlideEntry(edge, hit.towardSecond, hit.startT, hit.point, hit.tangent,
+                    hit.fraction, hit.inward, hit.clearance, hit.arc)
+                if (best?.let { entryOrder.compare(candidate, it) < 0 } != false) best = candidate
+                continue
+            }
             val boatPose = if (entity is InflatableBoat1x2Entity) {
                 val pose = entity.slidePose ?: RaftPose.flat(entity.yRot)
                 RaftPose.from(access.worldNormalToLocal(pose.forward), access.worldNormalToLocal(pose.up))
@@ -718,6 +765,7 @@ object PlayerSlideController {
             }
             if (shape.openStart) mouth(true)
             if (shape.openEnd) mouth(false)
+            if (launch?.projected == true) continue // only a real axial crossing can transfer spaces
             if (shape.placed.none { it.sector.material == SectorMaterial.OPEN }) continue
             val look = access.localVector(after, entity.lookAngle)
             for (i in 1..shape.frames.lastIndex) {
@@ -854,7 +902,7 @@ object PlayerSlideController {
 
     internal fun rebuildAt(access: SlideSpaceAccess, sample: SlideSample, width: Double, height: Double,
                            radius: Double, response: FlowResponse, feetOffset: Double = height / 2.0,
-                           launch: RaftLaunch? = null, raft: RaftClearance? = null): SlideTrajectory? {
+                           launch: RaftLaunch? = null, raft: RaftClearance? = null, mob: Boolean = false): SlideTrajectory? {
         val key = sample.flowEdge ?: return null
         if (key.space != ServerWaterSimulation.spaceKey(access) || ServerFlowViews.field(key) == null) return null
         val a = BlockPos.of(key.primaryStart)
@@ -869,7 +917,7 @@ object PlayerSlideController {
         val velocity = sample.tangent.scale(sample.speed)
         return PhysicsSlideTrajectoryBuilder.build(access, curve, velocity.dot(near.tangent) >= 0.0,
             near.t, sample.position, velocity, width, height, poseRad = radius, response = response,
-            feetOffset = feetOffset, launch = launch?.takeIf { it.live(access) }, raft = raft)
+            feetOffset = feetOffset, launch = launch?.takeIf { it.live(access) }, raft = raft, mob = mob)
     }
 
     private fun tickSession(level: ServerLevel, session: Session, edges: ScanEdges, remaining: Double = 1.0) {
@@ -891,17 +939,26 @@ object PlayerSlideController {
             session.sentToClients = visible // no audience suppresses packets, not simulation
         }
         val now = session.trajectory.sampleAt(session.elapsed)
+        val mob = isMobRider(entity)
         if (session.raftLaunch?.cleared(now.sample.center) == true) session.raftLaunch = null
         val future = session.trajectory.sampleAt(session.elapsed + STEP)
         if (now.sample.inTube && (now.index..future.index).any { stale(session.trajectory.samples[it]) }) {
             val dims = entityDimensions(entity)
             val raft = raftClearance(access, entity, edges)
-            val rebuilt = rebuildAt(access, now.sample, dims.width.toDouble(), solverHeight(entity, dims, session.swimmingPose),
-                session.boxRad ?: dims.width * .5, FlowResponse.forEntity(entity), session.centreOffset, session.raftLaunch, raft)?.let {
+            // A connector has no field of its own. Rebuild from the adjoining edge without
+            // jumping to its first sample (which could skip an attachment or a closed door).
+            val seed = if (mob && now.sample.flowEdge == null) now.sample.copy(flowEdge =
+                (now.index..future.index).firstNotNullOfOrNull { session.trajectory.samples[it].flowEdge }) else now.sample
+            val rebuilt = rebuildAt(access, seed, dims.width.toDouble(), solverHeight(entity, dims, session.swimmingPose),
+                session.boxRad ?: dims.width * .5, FlowResponse.forEntity(entity), session.centreOffset, session.raftLaunch, raft, mob)?.let {
                 safeTrajectory(entity, it, raft)
             }
             if (rebuilt == null || rebuilt.duration <= .0 || rebuilt.samples.first().position.distanceToSqr(now.sample.position) > .25) {
-                if (++session.pausedTicks > 5) return endSession(session, SlideEndReason.CANCELLED)
+                val key = seed.flowEdge
+                val pending = mob && key != null && geometry[key]?.let {
+                    ServerWaterSimulation.pendingEdge(key, level.gameTime, it.first)
+                } == true
+                if (++session.pausedTicks > (if (pending) 10 else 5)) return endSession(session, SlideEndReason.CANCELLED)
                 session.timeScale = 0.0
                 session.targetScale = 0.0
                 applySample(session, access, now.sample)
@@ -942,16 +999,20 @@ object PlayerSlideController {
         if (entity is InflatableBoat1x2Entity && from.inTube && !at.sample.inTube) {
             session.raftDeparture = path.samples.lastOrNull { it.inTube && it.flowEdge != null }?.flowEdge
         }
+        if (mob && from.inTube && !at.sample.inTube) session.mobDeparture = at.sample.flowEdge ?: from.flowEdge
         if (!at.sample.inTube && !session.poolHit && step > 0 &&
-            (entity is InflatableBoat1x2Entity || edges.any { it.access.space != access.space })) {
+            (mob || entity is InflatableBoat1x2Entity || edges.any { it.access.space != access.space })) {
             val previous = previousFeet.add(.0, session.centreOffset, .0)
             val current = session.lastFeet.add(.0, session.centreOffset, .0)
             val dims = entityDimensions(entity)
             val body = if (entity is InflatableBoat1x2Entity) Math.hypot(dims.width.toDouble(), dims.height.toDouble()) * .5 else session.boxRad
-            val departed = session.raftDeparture
+            val departed = session.raftDeparture ?: session.mobDeparture
             val hit = findEntry(edges, entity, previous, current, velocity, dims, body,
                 if (departed == null) access.space else null, departed)
             if (hit != null) {
+                // A live transfer attempt is not a free exit even when its next path cannot be built.
+                if (player != null && path.openExit != null && at.index >= path.openExit.sampleIndex)
+                    session.checkedExit = path.openExit
                 val next = hit.edge.access
                 val raft = raftClearance(next, entity, edges)
                 val solverRadius = hit.solverRadius(raft, body)
@@ -959,7 +1020,7 @@ object PlayerSlideController {
                 val path = PhysicsSlideTrajectoryBuilder.build(next, hit.edge.curve, hit.towardSecond, hit.startT,
                     hit.point, local, dims.width.toDouble(), solverHeight(entity, dims, session.swimmingPose),
                     poseRad = solverRadius ?: dims.width * .5, response = FlowResponse.forEntity(entity),
-                    feetOffset = session.centreOffset, raft = raft)
+                    feetOffset = session.centreOffset, raft = raft, mob = mob)
                     ?.let { safeTrajectory(entity, it, raft) }
                 if (path != null && path.duration > .0 && path.samples.first().position.distanceToSqr(hit.point) < 4.0) {
                     clearStick(entity)
@@ -967,13 +1028,74 @@ object PlayerSlideController {
                     session.boxRad = solverRadius
                     session.raftLaunch = null
                     session.raftDeparture = null
+                    session.mobDeparture = null
                     startPlaybackSegment(session, next, path)
                     return
                 }
             }
         }
+        // A swept transfer takes precedence. Do not wait for the end of the ballistic tail.
+        if (player != null && !at.sample.inTube && step > .0 && !session.poolHit &&
+            path.openExit != null && RagdollSlideCompat.exitEnabled && ModConfig.ragdollOnSlideExit() &&
+            readyForExit(session, player, access, edges, at, velocity))
+            return endSession(session, SlideEndReason.EXITED, velocity)
         if (session.elapsed >= session.trajectory.duration) return endSession(session, session.trajectory.endReason)
         sync(session)
+    }
+
+    private fun sameRider(session: Session, player: ServerPlayer): Boolean =
+        session.teleportAtStart != null && session.teleportAtStart ==
+            (player.connection as? ServerTeleportAccessor)?.`waterparked$getTeleportId`() &&
+            player.level() === session.level && player.isAlive && !player.isRemoved && !player.hasDisconnected() &&
+            !player.isChangingDimension && session.level.server.playerList.getPlayer(player.uuid) === player
+
+    private fun readyForExit(session: Session, player: ServerPlayer, access: SlideSpaceAccess, edges: ScanEdges,
+                             at: SlideTrajectory.AtTime, velocity: Vec3): Boolean {
+        val path = session.trajectory
+        val exit = path.openExit ?: return false
+        if (session.checkedExit === exit || at.index < exit.sampleIndex || path.landedOnSlide ||
+            !sameRider(session, player) || player.position() != session.lastFeet || player.isVehicle ||
+            player.isShiftKeyDown || player.isSleeping || player.isFallFlying || player.abilities.flying ||
+            player.isSpectator || isWearingDivingBoots(player) || isHoldingCreativePhysicsStaff(player) ||
+            !velocity.lengthSqr().isFinite() || velocity.lengthSqr() <= 1e-12) return false
+        val key = path.samples[exit.sampleIndex].flowEdge ?: return false
+        if (key.space != ServerWaterSimulation.spaceKey(access)) return false
+        val shape = edges.firstOrNull { it.shape.key == key }?.shape ?: return false
+        val field = ServerFlowViews.field(key) ?: return false
+        val frame = if (exit.first) shape.frames.first() else shape.frames.last()
+        val outward = if (exit.first) frame.tangent.reverse() else frame.tangent
+        val open = if (exit.first) shape.openStart else shape.openEnd
+        val feet = session.lastFeet
+        val standing = player.getDimensions(Pose.STANDING).makeBoundingBox(feet)
+        val body = SlideExit.body(standing.minmax(player.boundingBox), feet, player.yBodyRot,
+            player.getSwimAmount(1f), if (player.isInWater) player.xRot else 0f)
+        if (!SlideExit.cleared(body, frame.center, outward, access::worldToLocal)) return false
+        session.checkedExit = exit
+        if (!exit.eligible(path, at, shape.key, field.geometryRev, open, frame.center, outward,
+                (frame.radius * frame.maxMultiplier).toDouble() + player.bbWidth * .5) ||
+            !session.level.noCollision(player, standing.deflate(.001))) return false
+
+        // The solver knows same-space re-entry. Another carrier can move into the remaining
+        // flight since the path was built; also test the live openings before giving up control.
+        val otherSpaces = edges.filter { it.access.space != access.space }
+        if (otherSpaces.isNotEmpty()) {
+            val candidates = ScanEdges(otherSpaces)
+            val dims = entityDimensions(player)
+            var previous = access.toWorld(at.sample.position)
+            for (i in at.index + 1..path.samples.lastIndex) {
+                val sample = path.samples[i]
+                val next = access.toWorld(sample.position)
+                val speed = worldVelocity(access, sample, session.timeScale)
+                val parts = kotlin.math.ceil(previous.distanceTo(next) / 6.0).toInt().coerceIn(1, 32)
+                val start = previous
+                for (part in 1..parts) {
+                    val point = if (part == parts) next else start.lerp(next, part.toDouble() / parts)
+                    if (findEntry(candidates, player, previous, point, speed, dims, null, null) != null) return false
+                    previous = point
+                }
+            }
+        }
+        return true
     }
 
     private fun worldVelocity(access: SlideSpaceAccess, sample: SlideSample, timeScale: Double,
@@ -1049,7 +1171,13 @@ object PlayerSlideController {
             (entity !is ServerPlayer || !RagdollSlideCompat.blocksMotion(entity))) return false
         flights.remove(entity.uuid)
         detach(session)
-        if (entity.isAlive && !entity.isRemoved) restoreEntity(session, session.originalPose)
+        finishInterrupted(session)
+        return true
+    }
+
+    private fun finishInterrupted(session: Session) {
+        val entity = session.entity
+        if (entity.uuid !in sessions && entity.isAlive && !entity.isRemoved) restoreEntity(session, session.originalPose)
         if (session.notified) {
             val player = session.player
             if (player == null) sendEntityEnd(session)
@@ -1059,7 +1187,6 @@ object PlayerSlideController {
                     feet.x.toFloat(), feet.y.toFloat(), feet.z.toFloat(), 0f, 0f, 0f))
             }
         }
-        return true
     }
 
     private fun detach(session: Session) {
@@ -1074,23 +1201,40 @@ object PlayerSlideController {
     private fun sendEntityEnd(session: Session) = net.neoforged.neoforge.network.PacketDistributor.sendToPlayersInDimension(
         session.level, net.omori_sunny.create_waterparked.network.SlideEntityEndPayload(session.id))
 
-    private fun endSession(session: Session, reason: SlideEndReason) {
+    private fun endSession(session: Session, reason: SlideEndReason, exitVelocity: Vec3? = null) {
         val level = session.level
         val entity = session.entity
+        val player = session.player
         val sample = session.trajectory.sampleAt(session.elapsed).sample
         val cancelled = reason == SlideEndReason.CANCELLED
         // Capture before dismount: vanilla may reposition the passenger during stopRiding().
         val rawFeet = if (cancelled) entity.position() else session.lastFeet
-        val velocity = session.access(level)?.let { access ->
+        val velocity = exitVelocity ?: session.access(level)?.let { access ->
             val local = if (cancelled) sample.tangent.scale(sample.speed) else session.trajectory.exitVelocity
             worldVelocity(access, sample, session.timeScale, local)
         } ?: entity.deltaMovement.scale(20.0)
         detach(session)
+        if (exitVelocity != null && player != null && (!sameRider(session, player) || player.isPassenger ||
+                player.uuid in sessions || RagdollSlideCompat.blocksMotion(player))) return finishInterrupted(session)
         val (feet, exitPose) = resolveSafeExitPose(level, entity, rawFeet, session.originalPose)
         entity.setPos(feet)
         restoreEntity(session, exitPose)
         entity.setPos(feet)
-        entity.deltaMovement = velocity.scale(1.0 / 20.0)
+        // SPR rejects passengers and seats asynchronously. Only an unclaimed launch may keep
+        // ordinary velocity; never schedule a second flight for a pending or mounted body.
+        val ordinary = if (exitVelocity != null && player != null && feet == rawFeet && canLaunchRagdoll(player)) {
+            player.deltaMovement = Vec3.ZERO
+            SlideExit.handoff(velocity) { RagdollSlideCompat.tryStartAtExit(player, it) }
+        } else velocity
+        if (ordinary == null) {
+            if (player != null && !player.hasDisconnected() && player.level() === level) {
+                val end = player.position()
+                SlidePackets.sendTo(player, SlideEndPayload(session.id, reason.ordinal.toByte(),
+                    end.x.toFloat(), end.y.toFloat(), end.z.toFloat(), 0f, 0f, 0f))
+            }
+            return
+        }
+        entity.deltaMovement = ordinary.scale(1.0 / 20.0)
         if (entity is InflatableBoat1x2Entity) {
             entity.xRot = 0f
             entity.passengers.forEach { entity.positionRider(it) }
@@ -1100,7 +1244,6 @@ object PlayerSlideController {
             level.gameTime + 100L, feet, velocity, session.id)
         val cooldown = if (cancelled) ModConfig.slideCancelCooldownTicks().coerceAtLeast(1) else 4
         entryCooldown[entity.uuid] = level.gameTime + cooldown
-        val player = session.player
         if (player == null) sendEntityEnd(session) else SlidePackets.sendTo(player, SlideEndPayload(
             session.id, reason.ordinal.toByte(), feet.x.toFloat(), feet.y.toFloat(), feet.z.toFloat(),
             velocity.x.toFloat(), velocity.y.toFloat(), velocity.z.toFloat()))

@@ -103,7 +103,7 @@ internal class RagdollGuideIndex {
     fun clear() { joints.clear(); edges.clear() }
 }
 
-private fun Projection.project(shape: FrozenEdge, p: Vec3, cursor: Int, adjacent: Boolean = false) =
+internal fun Projection.project(shape: FrozenEdge, p: Vec3, cursor: Int, adjacent: Boolean = false) =
     search(shape.frames.lastIndex, cursor, adjacent) { i ->
         val a = shape.frames[i].center
         val b = shape.frames[i + 1].center
@@ -111,7 +111,7 @@ private fun Projection.project(shape: FrozenEdge, p: Vec3, cursor: Int, adjacent
             shape.arc[i], shape.arc[i + 1] - shape.arc[i])
     }
 
-private fun FrozenEdge.cursor(s: Double): Int {
+internal fun FrozenEdge.cursor(s: Double): Int {
     val i = arc.binarySearch(s)
     return (if (i < 0) -i - 2 else i).coerceIn(0, frames.lastIndex - 1)
 }
@@ -148,10 +148,12 @@ internal class RagdollSlideGuide(val player: ServerPlayer, val seat: Entity, val
                                  private val owns: () -> Boolean) {
     val level = entry.access.level
     private val carrier = entry.access
-    var key = entry.shape.key
+    var supportEdge = entry
         private set
-    private var revision = entry.rev
-    private var cursor = entry.shape.cursor(arc)
+    val key get() = supportEdge.shape.key
+    private val revision get() = supportEdge.rev
+    var cursor = entry.shape.cursor(arc)
+        private set
     private val projection = Projection()
     private val origin = JOMLConversion.toJOML(Vec3.atCenterOf(root.plot.centerBlock))
     private val scratch = Vector3d()
@@ -160,9 +162,6 @@ internal class RagdollSlideGuide(val player: ServerPlayer, val seat: Entity, val
     private var previous: Vec3? = null
     private var entering = true
     private var normal = entry.shape.frames[cursor].up
-    private var lastGap = .0
-    private var capped = false
-    private var stalled = 0
     var projections = 0L
         private set
 
@@ -257,7 +256,7 @@ internal class RagdollSlideGuide(val player: ServerPlayer, val seat: Entity, val
                 exit = !approaching
                 if (approaching && outside > CompatRules.RADIUS) {
                     previous = p
-                    return reachable(shape, arc, p)
+                    return reachable(shape, arc, p, v)
                 }
             } else {
                 val anchor = if (first) key.primaryStart else key.primaryEnd
@@ -285,7 +284,13 @@ internal class RagdollSlideGuide(val player: ServerPlayer, val seat: Entity, val
         val s = projection.arc
         val contact = RagdollSlideContact(edge.shape, s, p, v, normal)
         val here = contact.here
-        if (!here.valid || here.escaped) return false
+        if (!here.valid) return false
+        // The swept seated centre reaches an open sector before the actual upright torso.
+        // A falling torso may approach for a few ticks, without touching water or stations.
+        if (here.escaped) {
+            previous = p
+            return entering && now - clock.start < 12 && reachable(edge.shape, s, p, v)
+        }
         fun active() = RagdollSlideCompat.stillOwnsRoot(this) && current(edge) && handle.isValid() && edge.field() === field
         var hit = false
         if (!approaching) {
@@ -302,18 +307,12 @@ internal class RagdollSlideGuide(val player: ServerPlayer, val seat: Entity, val
                 contact.water(film, film.speed * run.flowSign, ModConfig.flowResponse())
             }
         }
-        stalled = if (v.lengthSqr() < .0625) stalled + 1 else 0
-        if (stalled >= 40 && !hit) return false
         val delta = if (hit) {
             val kick = here.frame.tangent.scale(if (contact.axial < 0) -3.0 else 3.0)
             access.worldVector(p, kick).add(.0, 2.0, .0)
-        } else access.worldVector(p, contact.solve() ?: return false)
-        if (capped && contact.capped && here.gap < lastGap - .01) return false
-        capped = contact.capped
-        lastGap = here.gap
+        } else access.worldVector(p, contact.driveDelta() ?: return false)
         previous = p
-        key = edge.shape.key
-        revision = edge.rev
+        supportEdge = edge
         cursor = projection.segment
         arc = s
         normal = here.normal
@@ -395,7 +394,7 @@ internal class RagdollSlideGuide(val player: ServerPlayer, val seat: Entity, val
     companion object {
         private const val ENTRY_REACH = .55
 
-        fun reachable(shape: FrozenEdge, arc: Double, torso: Vec3): Boolean {
+        fun reachable(shape: FrozenEdge, arc: Double, torso: Vec3, velocity: Vec3 = Vec3.ZERO): Boolean {
             if (arc !in .0..shape.length || !torso.lengthSqr().isFinite()) return false
             val start = shape.frame(arc)
             val axial = torso.subtract(start.center).dot(start.tangent)
@@ -405,7 +404,7 @@ internal class RagdollSlideGuide(val player: ServerPlayer, val seat: Entity, val
             val lip = shape.openStart && arc <= ENTRY_REACH && arc + axial < .0 ||
                 shape.openEnd && shape.length - arc <= ENTRY_REACH && arc + axial > shape.length
             val tolerance = if (lip) ENTRY_REACH else .35
-            return at.valid && !at.escaped && (!at.solid || at.gap >= -.12) &&
+            return at.valid && (!at.escaped || at.approaching(velocity)) && (!at.solid || at.gap >= -.12) &&
                 abs(torso.subtract(frame.center).dot(frame.tangent)) <= tolerance
         }
     }

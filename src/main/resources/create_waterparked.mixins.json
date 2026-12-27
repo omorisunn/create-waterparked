@@ -30,6 +30,7 @@
     "RivetPlacePayloadTubeMixin",
     "ServerSubLevelContainerRollerMixin",
     "ServerSubLevelRivetHoldMixin",
+    "ServerTeleportAccessor",
     "SubLevelBoundsAccessor",
     "TransportedItemStackBoatMixin",
     "TransportedItemStackRollerSpeedMixin"

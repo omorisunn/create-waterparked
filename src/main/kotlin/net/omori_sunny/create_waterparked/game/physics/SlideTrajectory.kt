@@ -43,7 +43,9 @@ class SlideTrajectory(
     val endReason: SlideEndReason,
     val endIsOpenEnd: Boolean,
     val exitVelocity: Vec3 = Vec3.ZERO,
-    val landedOnSlide: Boolean = false
+    val landedOnSlide: Boolean = false,
+    // Server evidence only. A client playback or a truncated path has no authority to launch.
+    val openExit: SlideExit? = null
 ) {
 
     val duration: Double

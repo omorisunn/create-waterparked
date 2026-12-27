@@ -1,6 +1,7 @@
 package net.omori_sunny.create_waterparked.compat.ragdoll
 
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer
+import dev.ryanhcode.sable.neoforge.event.ForgeSablePrePhysicsTickEvent
 import dev.ryanhcode.sable.sublevel.ServerSubLevel
 import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem
 import net.minecraft.server.level.ServerLevel
@@ -62,6 +63,9 @@ internal class RagdollBridge(version: String?) {
     private val bindListener = Consumer<Event> { RagdollSlideCompat.bindStart(this, it) }
     private val startListener = Consumer<Event> { RagdollSlideCompat.onStart(this, it) }
     private val endListener = Consumer<Event> { RagdollSlideCompat.onEnd(this, it) }
+    private val physicsListener = Consumer<ForgeSablePrePhysicsTickEvent> {
+        RagdollSlideCompat.beforePhysics(this, it.physicsSystem, it.timeStep)
+    }
     private val mountListener = Consumer<EntityMountEvent> {
         // SPR calls startRiding while iterating its launch queue. Never mutate it from that callback.
         if (it.isMounting && !seat.isInstance(it.entityBeingMounted))
@@ -138,7 +142,11 @@ internal class RagdollBridge(version: String?) {
         private val kind = spr("block.entity.RagdollPartBlockEntity\$BodyPart")
         private val torso = lookup.findStaticGetter(kind, "TORSO", kind)
         private val bodyPart = method(part, "bodyPart", kind)
-        private val linked = static(spr("physics.RagdollAssemblyHelper"), "linkedRoot", UUID::class.java, UUID::class.java)
+        private val assembly = spr("physics.RagdollAssemblyHelper")
+        private val linked = static(assembly, "linkedRoot", UUID::class.java, UUID::class.java)
+        private val parts = static(assembly, "linkedParts", List::class.java, UUID::class.java)
+        fun partIds(id: UUID) = parts.invoke(id) as List<*>
+        fun belongs(id: UUID, root: UUID) = linked.invoke(id) == root
         private val registered = static(manager, "activeRagdollForPlayer", sub, level, UUID::class.java)
         private val playerId = static(manager, "getPlayerId", UUID::class.java, sub)
         private val marked = static(manager, "isMarkedRagdoll", Boolean::class.java, sub)
@@ -166,6 +174,7 @@ internal class RagdollBridge(version: String?) {
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, true, start, startListener)
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, end, endListener)
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, EntityMountEvent::class.java, mountListener)
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, ForgeSablePrePhysicsTickEvent::class.java, physicsListener)
     }
 
     fun uninstall() {
@@ -174,7 +183,10 @@ internal class RagdollBridge(version: String?) {
             try { NeoForge.EVENT_BUS.unregister(startListener) }
             finally {
                 try { NeoForge.EVENT_BUS.unregister(endListener) }
-                finally { NeoForge.EVENT_BUS.unregister(mountListener) }
+                finally {
+                    try { NeoForge.EVENT_BUS.unregister(mountListener) }
+                    finally { NeoForge.EVENT_BUS.unregister(physicsListener) }
+                }
             }
         }
     }
@@ -189,6 +201,22 @@ internal class RagdollBridge(version: String?) {
     fun hasBody(p: ServerPlayer) = active.invoke(p) as Boolean
     fun launch(p: ServerPlayer, worldMps: Vec3) = binding.launch(p, adapter.input(worldMps))
     fun root(result: Any, p: ServerPlayer) = binding.root(result, p)
+    // Snapshot object identities from this launch, not a later player/session lookup. Tagged
+    // builds do not guarantee the 0.7.5 assembly ABI; only their tagged torso is addressable.
+    fun bodies(root: ServerSubLevel): List<ServerSubLevel> {
+        if (binding !is Deferred) return listOf(root)
+        val container = SubLevelContainer.getContainer(root.level) ?: return emptyList()
+        val parts = mutableListOf(root)
+        for (id in binding.partIds(root.uniqueId)) {
+            if (id !is UUID || id == root.uniqueId || !binding.belongs(id, root.uniqueId)) continue
+            val part = container.getSubLevel(id) as? ServerSubLevel ?: continue
+            if (part.level === root.level && !part.isRemoved && parts.none { it === part }) parts.add(part)
+        }
+        return parts
+    }
+
+    fun belongs(body: ServerSubLevel, root: ServerSubLevel) = body === root ||
+        binding is Deferred && binding.belongs(body.uniqueId, root.uniqueId)
     fun registration(root: ServerSubLevel, p: ServerPlayer, be: Any) = binding.registration(root, p, be)
     fun isSeat(vehicle: Entity, root: ServerSubLevel) = seat.isInstance(vehicle) && binding.anchored(vehicle, root)
     fun seatPresent(root: ServerSubLevel) = root.level.getEntitiesOfClass(seat, AABB(root.plot.centerBlock)).isNotEmpty()

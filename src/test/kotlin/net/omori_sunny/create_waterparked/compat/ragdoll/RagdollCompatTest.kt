@@ -147,6 +147,7 @@ object RagdollCompatTest {
     }
 
     @JvmStatic fun main(args: Array<String>) {
+        net.omori_sunny.create_waterparked.game.physics.SlideExitTest.main(args)
         val loader = javaClass.classLoader
         if (loader.getResource("dev/leo/sableplayerragdoll/physics/RagdollRegistry.class") != null &&
             loader.getResource("dev/leo/ragdollreactions/physics/ReactionLauncher.class") != null) {
@@ -211,7 +212,7 @@ object RagdollCompatTest {
         }
         check(CompatRules.correction(.1, 4.0) == 2.0)
         check(CompatRules.correction(-.3, -3.0) == 0.0)
-        check(CompatRules.correction(-.3, 8.0) == 4.0)
+        check(CompatRules.correction(-.3, 8.0) == 10.0) // cancel closure + at most 2 m/s recovery
         check(CompatRules.wetDelta(-10.0, 2.0, 0.0, 4.0) == 0.0)
         check(CompatRules.wetDelta(-10.0, 2.0, 1.0, 4.0) == -1.0)
         check(CompatRules.contact(.7, -PI + .01, PI - .01, .1, .75) > 0.0)
