@@ -26,10 +26,15 @@ repositories {
         name = 'Registrate'
         url = 'https://maven.ithundxr.dev/snapshots'
     }
-    maven {
-        name = 'Sable'
-        url = 'https://maven.ryanhcode.dev/releases'
-        content {
+    // Sable Companion uses a version range. Only query its publisher for available versions.
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'Sable'
+                url = 'https://maven.ryanhcode.dev/releases'
+            }
+        }
+        filter {
             includeGroup 'dev.ryanhcode.sable'
             includeGroup 'dev.ryanhcode.sable-companion'
         }
