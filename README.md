@@ -1,12 +1,12 @@
 <div align="center">
-<div><img style="display:block;margin-left:auto;margin-right:auto" src="https://cdn.modrinth.com/data/cached_images/3a7d0e27e2940c0b43c7ef04604ed58133a5bc10.png" alt="icon" width="700"></div>
+<img alt="Create-Waterparked-Banner" src="https://github.com/user-attachments/assets/58ec339e-3331-4872-9d9d-7565b70048ea" />
 
 # Create Waterparked
 Build real Waterparks with fully customizable slides!
 <br><br>
-![](https://img.shields.io/discord/1536760718685110332?logo=Discord&labelColor=5865F2&color=2C2C2C...)
-![](https://img.shields.io/modrinth/dt/create-waterparked?logo=modrinth&labelColor=5CA424...)
-![](https://img.shields.io/curseforge/dt/1648876?logo=curseforge&labelColor=F16436...)
+[![Discord](https://img.shields.io/discord/1536760718685110332?logo=Discord&labelColor=5865F2&color=2C2C2C...)](https://discord.gg/k3E5BuTYps)
+[![Modrinth](https://img.shields.io/modrinth/dt/create-waterparked?logo=modrinth&labelColor=5CA424...)](https://modrinth.com/mod/create-waterparked)
+[![CurseForge](https://img.shields.io/curseforge/dt/1648876?logo=curseforge&labelColor=F16436...)](https://www.curseforge.com/minecraft/mc-mods/create-waterparked)
 </div>
 
 **This project contains AI-generated codes.**
