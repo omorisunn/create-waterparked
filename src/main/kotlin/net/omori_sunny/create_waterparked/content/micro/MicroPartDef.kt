@@ -9,8 +9,9 @@ enum class MicroPartDef(val id: Int, val capacity: Int, val horizontal: Boolean 
 
     val itemId get() = "micro_${name.lowercase()}"
     val relay get() = this == COPPER_PIPE || this == GLASS_PIPE || this == COPPER_VALVE
+    private fun allows(face: MicroFace) = !horizontal || face.dy == 0 || this == FOUNTAIN_NOZZLE && face == U
     fun word(face: MicroFace): Int {
-        require(!horizontal || face.dy == 0)
+        require(allows(face))
         return id or (face.ordinal shl 8) or (if (this == COPPER_VALVE) OPEN else 0)
     }
 
@@ -29,9 +30,15 @@ enum class MicroPartDef(val id: Int, val capacity: Int, val horizontal: Boolean 
                 SHOWERHEAD -> SLANT
                 else -> 0
             }
-            return def.takeIf { (!def.horizontal || f.dy == 0) && word and (2047 or allowed).inv() == 0 }
+            return def.takeIf { def.allows(f) && word and (2047 or allowed).inv() == 0 }
         }
     }
+}
+
+/** Full-size and micro nozzles share a wrench order; their inlets always stay underneath. */
+internal fun MicroFace.nextNozzleFace() = when (this) {
+    N -> E; E -> S; S -> W; W -> U; U -> N
+    D -> error("A fountain cannot spray downwards")
 }
 
 enum class BucketPhase(val duration: Int) { FILL(0), TIP(6), DUMP(10), RETURN(14) }

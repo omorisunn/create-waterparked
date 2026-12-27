@@ -1,6 +1,9 @@
 {
   "variants": {
-    "": {
+    "flume=false": {
+      "model": "create_waterparked:block/parkwork/proxy"
+    },
+    "flume=true": {
       "model": "create_waterparked:block/parkwork/proxy"
     }
   }

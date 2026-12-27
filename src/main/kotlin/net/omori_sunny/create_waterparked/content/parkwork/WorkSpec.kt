@@ -5,7 +5,7 @@ import kotlin.math.*
 
 enum class WorkKind(val baseCapacityMb: Int, val rate: Int) {
     TIPPING_BUCKET(2_000,0), SHOWERHEAD(1_000,20), FOUNTAIN_NOZZLE(1_000,25),
-    SPLASH_WHEEL(1_000,50), RETURN_DRAIN(4_000,0), FLUME_SPILLWAY(1_500,40)
+    SPLASH_WHEEL(1_000,50), RETURN_DRAIN(4_000,0), FLUME_SPILLWAY(1_500,40), FLUME(1_000,0)
 }
 
 enum class WorkSize(val span: Int) { MEDIUM(1), LARGE(2), JUMBO(3) }
@@ -26,7 +26,13 @@ data class Jet(val x: Double, val y: Double, val z: Double, val dx: Double, val 
                val dz: Double, val width: Double, val sheet: Boolean = false, val drop: Int = 12) {
     fun height(t: Double) = y + t*(dy-t)
     fun fallingTime(height: Double) = dy*.5 + sqrt(maxOf(0.0,dy*dy*.25 + y - height))
-    val end = fallingTime(-16.0*drop)
+    val vertical = dx == 0.0 && dz == 0.0
+    val straightUp = vertical && dy > 0.0
+    // A straight jet falls back onto its own solid base. The return path overlaps the rise
+    // exactly: trace the column once and never extend it through the inlet to a second tank.
+    val end = if (straightUp) dy*.5 else fallingTime(-16.0*drop)
+    fun verticalHitTime(height: Double) = if (straightUp) (dy-fallingTime(height)).coerceIn(0.0,end)
+        else fallingTime(height)
 }
 
 data class WorkSpec(val kind: WorkKind, val size: WorkSize) {
@@ -38,17 +44,23 @@ data class WorkSpec(val kind: WorkKind, val size: WorkSize) {
     val pivot = height/2 + if (kind == SPLASH_WHEEL) 1 else 0
     val isWheel = kind == SPLASH_WHEEL
     val spillway = kind == FLUME_SPILLWAY
+    val flume = kind == FLUME
+    val basin = flume || kind == RETURN_DRAIN
+    val expandable = spillway || basin
     val cells = buildList {
         add(Cell.ORIGIN)
         val r = if (n == 1) 0 else 1
-        for (dy in 0..(height-1)/16) for (dx in -r..r) for (dz in -r..r) {
+        // An even trough starts at its NW corner: adjacent runs must not reserve a half-block gap.
+        val start = if (flume && n == 2) 0 else -r
+        for (dy in 0..(height-1)/16) for (dx in start..r) for (dz in start..r) {
             val cell = Cell(dx,dy,dz)
             if (cell != Cell.ORIGIN) add(cell)
         }
     }
     fun partsAt(anchor: Cell) = cells.map { anchor + it }
-    fun hasConnection(c: Cell) = c == Cell.ORIGIN || spillway && c in cells
+    fun hasConnection(c: Cell) = c == Cell.ORIGIN || (spillway || flume) && c in cells
     fun bounds(c: Cell): IntArray {
+        if (flume) return intArrayOf(0,0,0,16,16,16)
         fun edge(offset: Int, end: Int) = (8 + end*8*n - offset*16).coerceIn(0,16)
         return intArrayOf(edge(c.x,-1),0,edge(c.z,-1),edge(c.x,1),minOf(16,height-c.y*16),edge(c.z,1))
     }
@@ -68,7 +80,7 @@ data class WorkSpec(val kind: WorkKind, val size: WorkSize) {
             }
         }
         when (kind) {
-            RETURN_DRAIN -> Unit
+            RETURN_DRAIN, FLUME -> Unit
             SHOWERHEAD -> {
                 fun drop(x: Double,z: Double) { add(Jet(x,4.0,z,0.0,-1.0,0.0,.62)) }
                 drop(0.0,0.0)
@@ -107,6 +119,8 @@ data class WorkSpec(val kind: WorkKind, val size: WorkSize) {
             }
         }
     }
+    // Keep the same outlet indices, pressure, and volume shares in both modes.
+    val verticalJets = if (kind == FOUNTAIN_NOZZLE) jets.map { it.copy(dx=0.0,dz=0.0) } else jets
     companion object {
         val all = WorkKind.entries.flatMap { k -> WorkSize.entries.map { WorkSpec(k,it) } }
     }
@@ -116,7 +130,7 @@ data class WorkSpec(val kind: WorkKind, val size: WorkSize) {
 fun portion(total: Int, i: Int, count: Int) = total/count + if (i < total%count) 1 else 0
 
 class WorkCycle(val spec: WorkSpec) {
-    var layout: SpillwayLayout? = if (spec.spillway) SpillwayLayout(spec.size) else null
+    var layout: SpillwayLayout? = if (spec.expandable) SpillwayLayout(spec.size,kind=spec.kind) else null
         internal set
     val capacity get() = layout?.capacity ?: spec.capacity
     val readyToTip get() = spec.kind == TIPPING_BUCKET && water >= BucketMotion.threshold(capacity)

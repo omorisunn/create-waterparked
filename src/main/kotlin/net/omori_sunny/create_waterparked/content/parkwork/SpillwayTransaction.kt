@@ -21,9 +21,11 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties.HOR
 import net.minecraft.world.level.saveddata.SavedData
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
+import net.minecraft.world.phys.Vec3
 import net.minecraft.world.phys.shapes.BooleanOp
 import net.minecraft.world.phys.shapes.CollisionContext
 import net.minecraft.world.phys.shapes.Shapes
+import net.minecraft.world.phys.shapes.VoxelShape
 import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.common.util.BlockSnapshot
 import net.neoforged.neoforge.event.EventHooks
@@ -57,7 +59,11 @@ internal object SpillwayTransaction {
         for ((p,t) in positions(ctx.clickedPos,face,layout)) {
             if (!available(world,p) || ctx.player?.permits(world,p,ctx.clickedFace,ctx.itemInHand)==false) return false
             if (p==ctx.clickedPos) continue
-            if (!replaceable(world.getBlockState(p)) || !world.isUnobstructed(SpillwayCell.state(layout,face,t),p,CollisionContext.empty())) return false
+            if (!replaceable(world.getBlockState(p))) return false
+            if (layout.kind==WorkKind.FLUME_SPILLWAY) {
+                if (!world.isUnobstructed(SpillwayCell.state(layout,face,t),p,CollisionContext.empty())) return false
+            } else if (!world.isUnobstructed(null,layout.basinShell(t,face,0).basinShape().move(
+                    p.x.toDouble(),p.y.toDouble(),p.z.toDouble()))) return false
         }
         return true
     }
@@ -94,7 +100,7 @@ internal object SpillwayTransaction {
     }
 
     private data class Change(val root: SpillwayData,val after: SpillwayLayout?,val face: Direction=root.face,
-                              val links: Map<Int,Bridge> = root.bridges.toMap())
+                              val links: Map<Int,Bridge> = root.bridges.toMap(),val toggle: Direction?=null)
     private fun guarded(world: ServerLevel,positions: Set<BlockPos>,action: () -> Boolean): Boolean {
         val active=editing.getOrPut(world) { mutableSetOf() }
         if (positions.any(active::contains)) return false
@@ -108,6 +114,17 @@ internal object SpillwayTransaction {
         finally { world.restoringBlockSnapshots=restoring }
     }
     private fun refresh(world: ServerLevel,positions: Collection<BlockPos>) {
+        // Removed cells now notify as air. Rebuild surviving rims once, without propagating notifications.
+        val basins=linkedSetOf<SpillwayData>()
+        fun collect(p: BlockPos) {
+            val root=world.spillAt(p)?.root() ?: return
+            if (root.machine?.spec?.basin==true) basins.add(root)
+        }
+        for (p in positions) {
+            collect(p)
+            for (side in Direction.Plane.HORIZONTAL) collect(p.relative(side))
+        }
+        for (root in basins) root.refreshBasin(world)
         for (p in positions) if (world.isLoaded(p)) {
             val state=world.getBlockState(p)
             world.invalidateCapabilities(p)
@@ -127,7 +144,7 @@ internal object SpillwayTransaction {
         root.lost+=cycle.take(cycle.water-layout.capacity,true)
         root.checkStructure=true
         root.shell=null; root.frame=null
-        root.be.setChanged()
+        root.machine!!.changed()
     }
     private fun apply(world: Level,player: Player,hit: BlockHitResult,changes: List<Change>,
                       building: ItemStack?=null,medium: BlockPos?=null,breaking: Boolean=false,preview: Boolean=false,
@@ -135,7 +152,8 @@ internal object SpillwayTransaction {
         val before=linkedMapOf<BlockPos,SpillwayData>()
         val states=linkedMapOf<BlockPos,BlockState>()
         val binds=linkedMapOf<BlockPos,Pair<SpillwayData,SpillwayLayout.Tile>>()
-        for ((root,next,face) in changes) {
+        val shapes=hashMapOf<BlockPos,VoxelShape>()
+        for ((root,next,face,_,toggle) in changes) {
             if (root.readOnly || root.legacy || root.be.isRemoved || root.rev==Long.MAX_VALUE) return false
             for ((p,t) in positions(root.pos,root.face,root.layout)) {
                 if (!available(world,p)) return false
@@ -145,18 +163,33 @@ internal object SpillwayTransaction {
             }
             if (next==null) continue
             if (!breaking && next.capacity < root.machine!!.cycle.water) return false
+            val state=root.be.blockState.setValue(FACING,face)
             for ((p,t) in positions(root.pos,face,next)) {
-                states[p]=if (p==root.pos) root.be.blockState.setValue(FACING,face) else SpillwayCell.state(next,face,t)
+                states[p]=when {
+                    p!=root.pos -> SpillwayCell.state(next,face,t)
+                    toggle!=null -> state.cycle(FlumeBlock.caps.getValue(toggle))
+                    else -> state
+                }
+                if (next.kind!=WorkKind.FLUME_SPILLWAY) shapes[p]=next.basinShell(t,face,0).basinShape()
                 binds[p]=root to t
             }
         }
-        if (medium!=null) states[medium]=changes.single().root.be.blockState
+        if (medium!=null) {
+            val root=changes.single().root
+            val state=root.be.blockState
+            states[medium]=if (root.layout.kind==WorkKind.FLUME)
+                state.setValue(FlumeBlock.caps.getValue(hit.direction.opposite),false) else state
+            if (root.layout.kind!=WorkKind.FLUME_SPILLWAY) {
+                val inward=if (hit.direction==root.face.clockWise) 1 else 2
+                shapes[medium]=root.layout.basinShell(root.layout.tile(0,0),root.face,inward).basinShape()
+            }
+        }
         for ((p,state) in states) {
             if (!available(world,p) || !player.permits(world,p,hit.direction,building ?: player.mainHandItem)) return false
             val old=world.getBlockState(p)
             if (p !in before && !replaceable(old)) return false
-            if (!state.isAir && old!==state) {
-                val delta=Shapes.join(state.getCollisionShape(world,p),old.getCollisionShape(world,p),BooleanOp.ONLY_FIRST)
+            if (!state.isAir && (old!==state || p in shapes)) {
+                val delta=Shapes.join(shapes[p] ?: state.getCollisionShape(world,p),old.getCollisionShape(world,p),BooleanOp.ONLY_FIRST)
                 if (!world.isUnobstructed(null,delta.move(p.x.toDouble(),p.y.toDouble(),p.z.toDouble()))) return false
             }
         }
@@ -193,6 +226,12 @@ internal object SpillwayTransaction {
         refresh(world,states.keys)
         return success
     }
+    private fun outward(world: Level,hit: BlockHitResult): BlockHitResult {
+        if (!hit.direction.axis.isHorizontal) return hit
+        val root=world.spillAt(hit.blockPos)?.root() ?: return hit
+        if (root.layout.kind==WorkKind.FLUME_SPILLWAY) return hit
+        return hit.withDirection(root.layout.wall(root.face,hit.location.subtract(Vec3.atLowerCornerOf(root.pos)),hit.direction))
+    }
     private data class Extension(val changes: List<Change>,val sign: Int,val target: BlockPos,val medium: BlockPos?=null)
     private fun extension(world: Level,hit: BlockHitResult,stack: ItemStack): Extension? {
         val cell=world.spillAt(hit.blockPos) ?: return null
@@ -205,9 +244,12 @@ internal object SpillwayTransaction {
         if (!available(world,target)) return null
         val other=world.spillAt(target)?.root()
         return when {
-            old.size==WorkSize.MEDIUM -> Extension(listOf(Change(root,old)),sign,target,target)
+            old.size==WorkSize.MEDIUM -> {
+                if (old.kind==WorkKind.FLUME && !root.machine!!.open(hit.direction)) return null
+                Extension(listOf(Change(root,old)),sign,target,target)
+            }
             other!=null -> {
-                if (other===root || other.face!=root.face || other.layout.size!=old.size || other.pos.y!=root.pos.y) return null
+                if (other===root || other.face!=root.face || other.layout.kind!=old.kind || other.layout.size!=old.size || other.pos.y!=root.pos.y) return null
                 val d=(other.pos.x-root.pos.x)*root.face.clockWise.stepX+(other.pos.z-root.pos.z)*root.face.clockWise.stepZ
                 if (other.pos!=root.pos.local(d,0,root.face) || (if (sign>0) old.gapTo(other.layout,d) else other.layout.gapTo(old,-d))!=16) return null
                 val id=if (world.isClientSide) root.id else UUID.randomUUID()
@@ -219,34 +261,34 @@ internal object SpillwayTransaction {
         }
     }
     data class Preview(val target: BlockPos,val state: BlockState,val pieces: Map<BlockPos,SpillwayShell>)
-    fun preview(world: Level,player: Player,hit: BlockHitResult,stack: ItemStack): Preview? {
+    fun preview(world: Level,player: Player,request: BlockHitResult,stack: ItemStack): Preview? {
+        val hit=outward(world,request)
         val plan=extension(world,hit,stack) ?: return null
         if (!apply(world,player,hit,plan.changes,stack,plan.medium,preview=true)) return null
         val root=plan.changes.first().root
         val layout=root.layout
-        val from=layout.added(plan.sign).first
-        val to=from+16
+        val added=layout.added(plan.sign)
         val pieces=linkedMapOf<BlockPos,SpillwayShell>()
         val outside=world.spillAt(plan.target.relative(hit.direction))?.root()
         val join=if (plan.changes.size==2) true else if (outside==null) false else {
             val origin=plan.medium ?: root.pos
-            val delta=Cell(outside.pos.x-origin.x,outside.pos.y-origin.y,outside.pos.z-origin.z)
             val next=plan.changes.first().after!!
-            if (plan.sign>0) next.joinedTo(outside.layout,delta,root.face.turn,outside.face.turn,true)
-            else outside.layout.joinedTo(next,delta.back,outside.face.turn,root.face.turn,true)
+            next.touches(outside.layout,plan.sign,origin,outside.pos,root.face,outside.face) &&
+                (layout.kind!=WorkKind.FLUME || root.machine!!.open(hit.direction) && outside.machine!!.open(hit.direction.opposite))
         }
-        for (i in Math.floorDiv(from,16)..Math.floorDiv(to-1,16)) for (j in layout.rows) {
-            val a=maxOf(0,from-16*i); val b=minOf(16,to-16*i)
-            val t=layout.tile(0,j)
-            val edges=SpillwayLayout.encodeEdges(!join && plan.sign<0 && a+16*i==from,!join && plan.sign>0 && b+16*i==to,
-                j==layout.rows.first,j==layout.rows.last)
-            pieces[root.pos.local(i,j,root.face)]=SpillwayShell(root.face,layout.size.span,a,b,t.z0,t.z1,edges,0,16*j-layout.z0)
+        val caps=if (plan.medium==null) root.basinCaps() else root.basinCaps() and (1 shl hit.direction.opposite.ordinal).inv()
+        for (t in layout.previewTiles(plan.sign)) {
+            val edges=SpillwayLayout.encodeEdges(!join && plan.sign<0 && t.x0+16*t.i==added.first,
+                !join && plan.sign>0 && t.x1+16*t.i==added.last+1,t.j==layout.rows.first,t.j==layout.rows.last)
+            pieces[root.pos.local(t.i,t.j,root.face)]=SpillwayShell(root.face,layout.size.span,t.x0,t.x1,t.z0,t.z1,
+                edges,0,16*t.j-layout.z0,layout.kind,caps,plan.medium!=null && layout.kind!=WorkKind.FLUME_SPILLWAY)
         }
         return Preview(plan.target,root.be.blockState,pieces)
     }
     fun extend(world: ServerLevel,player: Player,hand: InteractionHand,request: BlockHitResult): Boolean {
-        val hit=hit(player,request.blockPos) ?: return false
-        if (hit.direction!=request.direction) return false
+        val actual=hit(player,request.blockPos) ?: return false
+        if (actual.direction!=request.direction) return false
+        val hit=outward(world,actual)
         val stack=player.getItemInHand(hand)
         val plan=extension(world,hit,stack) ?: return false
         val success=apply(world,player,hit,plan.changes,stack,plan.medium)
@@ -256,7 +298,14 @@ internal object SpillwayTransaction {
     fun rotate(world: ServerLevel,pos: BlockPos,player: Player): Boolean {
         val hit=hit(player,pos) ?: return false
         val root=world.spillAt(pos)?.root() ?: return false
-        if (root.bridges.isNotEmpty() || !apply(world,player,hit,listOf(Change(root,root.layout,root.face.clockWise)))) return false
+        val change=if (root.layout.kind==WorkKind.FLUME && hit.direction.axis.isHorizontal) {
+            Change(root,root.layout,toggle=outward(world,hit).direction)
+        } else {
+            if (root.bridges.isNotEmpty()) return false
+            val nextFace=root.face.clockWise
+            Change(root,root.layout.oriented(nextFace.turn),nextFace)
+        }
+        if (!apply(world,player,hit,listOf(change))) return false
         IWrenchable.playRotateSound(world,pos)
         return true
     }
@@ -334,7 +383,7 @@ internal object SpillwayTransaction {
             if (root.legacy && state.block is ParkworkProxyBlock) {
                 val proxy=state.block as ParkworkProxyBlock
                 val c=t.offset(root.face.turn)
-                if (state!==proxy.part(c,root.layout.size) || proxy.anchor(p,state)!=root.pos) return false
+                if (state!==proxy.part(c,root.layout.size,root.layout.kind==WorkKind.FLUME) || proxy.anchor(p,state)!=root.pos) return false
                 if (!guarded(world,setOf(p)) { world.setBlock(p,SpillwayCell.state(root.layout,root.face,t),QUIET) }) return false
                 world.spillAt(p)?.bind(root,t) ?: return false
                 changed+=p
@@ -382,7 +431,7 @@ internal object SpillwayTransaction {
             for ((p,t) in cells) if (p!=pos && world.isLoaded(p)) {
                 val state=world.getBlockState(p)
                 if (owns(root,world.spillAt(p),t) || root.legacy && state.block is ParkworkProxyBlock &&
-                    state===ParkworkRegistry.proxy.get().part(t.offset(root.face.turn),root.layout.size)) world.removeBlock(p,false)
+                    state===ParkworkRegistry.proxy.get().part(t.offset(root.face.turn),root.layout.size,root.layout.kind==WorkKind.FLUME)) world.removeBlock(p,false)
             }
             if (explosion!=null && block.canDropFromExplosion(cell.be.blockState,world,pos,explosion)) {
                 val drops=if (explosion.blockInteraction==Explosion.BlockInteraction.DESTROY_WITH_DECAY)

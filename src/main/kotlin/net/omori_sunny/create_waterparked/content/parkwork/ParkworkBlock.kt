@@ -38,45 +38,50 @@ import net.neoforged.neoforge.fluids.FluidUtil
 internal fun BlockPos.plusCell(c: Cell) = offset(c.x,c.y,c.z)
 internal fun BlockGetter.machine(pos: BlockPos) = (getBlockEntity(pos) as? WorkHost)?.work
 
-/** Spillway cells resolve through a checked BE. Other fixtures retain their original proxy rules. */
+/** Expandable cells resolve through a checked BE. Other fixtures retain their original proxy rules. */
 abstract class WorkPart(properties: Properties) : Block(properties), IWrenchable {
     abstract fun anchor(pos: BlockPos, state: BlockState): BlockPos
-    internal val isSpillway get() = this is SpillwayCell || this is ParkworkBlock && spec.spillway
+    internal val expandable get() = this is SpillwayCell || this is ParkworkBlock && spec.expandable
+    internal val isSpillway get() = this is SpillwayCell && kind==WorkKind.FLUME_SPILLWAY || this is ParkworkBlock && spec.spillway
     override fun neighborChanged(state: BlockState,level: Level,pos: BlockPos,block: Block,from: BlockPos,moving: Boolean) {
         super.neighborChanged(state,level,pos,block,from,moving)
-        if (isSpillway && level is ServerLevel && !SpillwayTransaction.busy(level,pos)) level.spillAt(pos)?.updatePorts(level)
+        if (expandable && level is ServerLevel && !SpillwayTransaction.busy(level,pos)) level.spillAt(pos)?.let {
+            if (!isSpillway && block is WorkPart) it.root()?.checkStructure=true
+            it.updatePorts(level)
+        }
     }
     override fun getCloneItemStack(state: BlockState,hit: HitResult,level: LevelReader,pos: BlockPos,player: Player): ItemStack {
         if (this !is SpillwayCell) return super.getCloneItemStack(state,hit,level,pos,player)
         val size=WorkSize.entries[state.getValue(SpillwayCell.SIZE)-1]
-        return ItemStack(ParkworkRegistry.itemsBySpec.getValue(WorkSpec(WorkKind.FLUME_SPILLWAY,size)).get())
+        return ItemStack(ParkworkRegistry.itemsBySpec.getValue(WorkSpec(kind,size)).get())
     }
     override fun onDestroyedByPlayer(state: BlockState,level: Level,pos: BlockPos,player: Player,willHarvest: Boolean,fluid: FluidState): Boolean {
-        if (!isSpillway) return super.onDestroyedByPlayer(state,level,pos,player,willHarvest,fluid)
+        if (!expandable) return super.onDestroyedByPlayer(state,level,pos,player,willHarvest,fluid)
         return level is ServerLevel && SpillwayTransaction.cut(level,pos,player,willHarvest,false)
     }
     override fun onSneakWrenched(state: BlockState,context: UseOnContext): InteractionResult {
-        if (!isSpillway) return super.onSneakWrenched(state,context)
+        if (!expandable) return super.onSneakWrenched(state,context)
         val world=context.level as? ServerLevel ?: return InteractionResult.SUCCESS
         val player=context.player ?: return InteractionResult.FAIL
         return if (SpillwayTransaction.cut(world,context.clickedPos,player,true,true)) InteractionResult.CONSUME else InteractionResult.FAIL
     }
     override fun onBlockExploded(state: BlockState,level: Level,pos: BlockPos,explosion: Explosion) {
-        if (isSpillway && level is ServerLevel) SpillwayTransaction.forced(level,pos,explosion)
+        if (expandable && level is ServerLevel) SpillwayTransaction.forced(level,pos,explosion)
         super.onBlockExploded(state,level,pos,explosion)
     }
     override fun useItemOn(stack: ItemStack, state: BlockState, level: Level, pos: BlockPos, player: Player,
                            hand: InteractionHand, hit: BlockHitResult): ItemInteractionResult {
-        if (isSpillway && hit.direction.axis.isHorizontal && hit.direction.axis != state.getValue(FACING).axis) {
+        if (expandable && hit.direction.axis.isHorizontal && hit.direction.axis != state.getValue(FACING).axis) {
             val item=((stack.item as? BlockItem)?.block as? ParkworkBlock)?.spec
             val n=if (this is ParkworkBlock) spec.size.span else state.getValue(SpillwayCell.SIZE)
-            if (item?.spillway == true && item.size.span==n) {
+            val target=if (this is ParkworkBlock) spec.kind else (this as SpillwayCell).kind
+            if (item?.kind == target && item.size.span==n) {
                 // FAIL falls through to BlockItem.useOn in ServerPlayerGameMode; never place a new base on rejection.
                 if (level is ServerLevel && !SpillwayTransaction.extend(level,player,hand,hit)) return ItemInteractionResult.CONSUME
                 return ItemInteractionResult.sidedSuccess(level.isClientSide)
             }
         }
-        val root = if (isSpillway) level.spillAt(pos)?.root()?.pos ?: return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION else anchor(pos,state)
+        val root = if (expandable) level.spillAt(pos)?.root()?.pos ?: return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION else anchor(pos,state)
         if (stack.isEmpty || !level.isLoaded(root) || !player.mayBuild() || !level.mayInteract(player,root))
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION
         val work = level.machine(root) ?: return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION
@@ -90,7 +95,7 @@ abstract class WorkPart(properties: Properties) : Block(properties), IWrenchable
         val root = anchor(context.clickedPos,state)
         val player = context.player ?: return InteractionResult.PASS
         val level = context.level
-        if (isSpillway) {
+        if (expandable) {
             if (level is ServerLevel && !SpillwayTransaction.rotate(level,context.clickedPos,player)) return InteractionResult.FAIL
             return InteractionResult.sidedSuccess(level.isClientSide)
         }
@@ -98,7 +103,9 @@ abstract class WorkPart(properties: Properties) : Block(properties), IWrenchable
         val host = level.getBlockState(root)
         if (host.block !is ParkworkBlock) return InteractionResult.PASS
         if (!level.isClientSide) {
-            level.setBlockAndUpdate(root,host.rotate(Rotation.CLOCKWISE_90))
+            if (host.block is FountainBlock) {
+                if (level.setBlockAndUpdate(root,FountainBlock.turn(host))) level.machine(root)?.resetJetPaths()
+            } else level.setBlockAndUpdate(root,host.rotate(Rotation.CLOCKWISE_90))
             IWrenchable.playRotateSound(level,root)
         }
         return InteractionResult.sidedSuccess(level.isClientSide)
@@ -123,14 +130,14 @@ open class ParkworkBlock(val spec: WorkSpec, properties: Properties) : WorkPart(
     }
 
     private val shell by lazy {
-        spec.partsAt(Cell.ORIGIN).filterNot(spec::hasConnection).associateWith { ParkworkRegistry.proxy.get().part(it,spec.size) }
+        spec.cells.filter { it != Cell.ORIGIN && !spec.expandable }.associateWith { ParkworkRegistry.proxy.get().part(it,spec.size,spec.flume) }
     }
     override fun getStateForPlacement(context: BlockPlaceContext): BlockState? {
         val world = context.level
         val player = context.player
-        if (spec.spillway) {
+        if (spec.expandable) {
             val face=context.horizontalDirection.opposite
-            if (!SpillwayTransaction.canPlace(context,SpillwayLayout(spec.size),face)) return null
+            if (!SpillwayTransaction.canPlace(context,SpillwayLayout(spec.size,kind=spec.kind).oriented(face.turn),face)) return null
             return defaultBlockState().setValue(FACING,face)
         }
         for ((cell,part) in shell) {
@@ -146,7 +153,7 @@ open class ParkworkBlock(val spec: WorkSpec, properties: Properties) : WorkPart(
     override fun setPlacedBy(level: Level, pos: BlockPos, state: BlockState, placer: LivingEntity?, stack: ItemStack) {
         super.setPlacedBy(level,pos,state,placer,stack)
         if (level !is ServerLevel) return
-        if (spec.spillway) return
+        if (spec.expandable) return
         for ((cell,part) in shell) {
             val p = pos.plusCell(cell)
             if (!level.getBlockState(p).canBeReplaced() || !level.setBlock(p,part,UPDATE_ALL)) {
@@ -161,7 +168,7 @@ open class ParkworkBlock(val spec: WorkSpec, properties: Properties) : WorkPart(
     }
     override fun onRemove(state: BlockState, level: Level, pos: BlockPos, replacement: BlockState, moving: Boolean) {
         if (replacement.block === this) return
-        if (spec.spillway && level is ServerLevel) SpillwayTransaction.forced(level,pos)
+        if (spec.expandable && level is ServerLevel) SpillwayTransaction.forced(level,pos)
         else if (level is ServerLevel && !level.restoringBlockSnapshots) {
             for ((cell,part) in shell) {
                 val p = pos.plusCell(cell)
@@ -184,9 +191,11 @@ class WheelBlock(spec: WorkSpec, properties: Properties) : ParkworkBlock(spec,pr
 }
 
 class ParkworkProxyBlock(properties: Properties) : WorkPart(properties), IProxyHoveringInformation {
+    init { registerDefaultState(defaultBlockState().setValue(FLUME,false)) }
     companion object {
         private val INDEX = IntegerProperty.create("cell",0,17)
         private val HALF = BooleanProperty.create("half_width")
+        private val FLUME = BooleanProperty.create("flume")
         private val shapes = Array(36) { i ->
             val size = if (i < 18) WorkSize.LARGE else WorkSize.JUMBO
             val spec = WorkSpec.all.first { it.size == size && it.isWheel }
@@ -194,22 +203,25 @@ class ParkworkProxyBlock(properties: Properties) : WorkPart(properties), IProxyH
             Shapes.box(b[0]/16.0,b[1]/16.0,b[2]/16.0,b[3]/16.0,b[4]/16.0,b[5]/16.0)
         }
     }
-    override fun createBlockStateDefinition(builder: StateDefinition.Builder<Block,BlockState>) { builder.add(INDEX,HALF) }
-    fun part(c: Cell, size: WorkSize): BlockState = defaultBlockState().setValue(INDEX,c.index)
-        .setValue(HALF,size == WorkSize.LARGE)
+    override fun createBlockStateDefinition(builder: StateDefinition.Builder<Block,BlockState>) { builder.add(INDEX,HALF,FLUME) }
+    fun part(c: Cell, size: WorkSize, flume: Boolean = false): BlockState = defaultBlockState().setValue(INDEX,c.index)
+        .setValue(HALF,size == WorkSize.LARGE).setValue(FLUME,flume)
     override fun anchor(pos: BlockPos, state: BlockState) = pos.plusCell(Cell.decode(state.getValue(INDEX)).back)
     override fun getInformationSource(level: Level, pos: BlockPos, state: BlockState) = owner(level,pos,state) ?: pos
-    private fun owner(level: Level, pos: BlockPos, state: BlockState): BlockPos? {
+    internal fun owner(level: Level, pos: BlockPos, state: BlockState): BlockPos? {
         val c = Cell.decode(state.getValue(INDEX)); val root = anchor(pos,state)
         if (!level.isLoaded(root)) return null
         val spec = (level.getBlockState(root).block as? ParkworkBlock)?.spec ?: return null
-        return root.takeIf { c != Cell.ORIGIN && c in spec.cells && state === part(c,spec.size) }
+        return root.takeIf { c != Cell.ORIGIN && c in spec.cells && state === part(c,spec.size,spec.flume) }
     }
     override fun getShape(state: BlockState, level: BlockGetter, pos: BlockPos, context: CollisionContext): VoxelShape =
-        shapes[state.getValue(INDEX) + if (state.getValue(HALF)) 0 else 18]
+        if (state.getValue(FLUME)) FlumeBasin.of(if (state.getValue(HALF)) WorkSize.LARGE else WorkSize.JUMBO)
+            .shape(Cell.decode(state.getValue(INDEX)))
+        else shapes[state.getValue(INDEX) + if (state.getValue(HALF)) 0 else 18]
     override fun getCollisionShape(state: BlockState, level: BlockGetter, pos: BlockPos, context: CollisionContext) = getShape(state,level,pos,context)
     override fun getRenderShape(state: BlockState) = RenderShape.INVISIBLE
     private fun relay(state: BlockState, level: BlockGetter, pos: BlockPos): ParkworkMachine? {
+        if (state.getValue(FLUME) && level is Level) return owner(level,pos,state)?.let(level::machine)
         val c = Cell.decode(state.getValue(INDEX))
         if (c.y != 0 || (c.x == 0) == (c.z == 0)) return null
         val p = anchor(pos,state)

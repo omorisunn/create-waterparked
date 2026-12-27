@@ -7,21 +7,29 @@ import kotlin.math.roundToInt
 
 /** North-facing pixels relative to the NW corner of the anchor. All ranges are half open. */
 data class SpillwayLayout(val size: WorkSize, val left: Int = 0, val right: Int = 0,
-                          val bridgeLeft: Boolean = false, val bridgeRight: Boolean = false) {
+                          val bridgeLeft: Boolean = false, val bridgeRight: Boolean = false,
+                          val kind: WorkKind = WorkKind.FLUME_SPILLWAY, val corner: Int = 0) {
     private val n = size.span
+    // Unlike centred spillways/drains, the original 2x2 flume has its anchor in a corner.
+    private val aligned = kind == WorkKind.FLUME && n == 2
     init {
+        require(kind == WorkKind.FLUME_SPILLWAY || kind == WorkKind.FLUME || kind == WorkKind.RETURN_DRAIN)
+        require(corner == 0 || aligned && corner in 1..3)
         require(left in 0..64 && right in 0..64 && n+left+right <= 64)
         require(n != 1 || left+right == 0)
-        require(n == 2 || !bridgeLeft && !bridgeRight)
+        require(n == 2 && !aligned || !bridgeLeft && !bridgeRight)
         require(2*(n+left+right)+bridgeLeft.compareTo(false)+bridgeRight.compareTo(false) <= 128)
     }
-    val z0 = 8-8*n
-    val z1 = 8+8*n
-    val x0 = z0-16*left-(if (bridgeLeft) 8 else 0)
-    val x1 = z1+16*right+(if (bridgeRight) 8 else 0)
+    fun oriented(turn: Int) = if (aligned) copy(corner=turn.mod(4)) else this
+    val z0 = if (!aligned) 8-8*n else if (corner in 1..2) -16 else 0
+    val z1 = z0+16*n
+    private val baseStart = if (!aligned) 8-8*n else if (corner >= 2) -16 else 0
+    private val baseEnd = baseStart+16*n
+    val x0 = baseStart-16*left-(if (bridgeLeft) 8 else 0)
+    val x1 = baseEnd+16*right+(if (bridgeRight) 8 else 0)
     val width = x1-x0
-    val capacity = (1500L*n*width/16).toInt()
-    val rate = (40L*width/16).toInt()
+    val capacity = kind.baseCapacityMb*n*width/16
+    val rate = kind.rate*width/16
     val columns = Math.floorDiv(x0,16)..Math.floorDiv(x1-1,16)
     val rows = Math.floorDiv(z0,16)..Math.floorDiv(z1-1,16)
     val tiles = columns.flatMap { i -> rows.map { j -> tile(i,j) } }
@@ -40,14 +48,29 @@ data class SpillwayLayout(val size: WorkSize, val left: Int = 0, val right: Int 
             else -> intArrayOf(z0,16-x1,z1,16-x0)
         }
     }
-    fun mirror() = copy(left=right,right=left,bridgeLeft=bridgeRight,bridgeRight=bridgeLeft)
+    fun mirror() = copy(left=right,right=left,bridgeLeft=bridgeRight,bridgeRight=bridgeLeft,corner=if (aligned) 3-corner else 0)
     fun gapTo(other: SpillwayLayout, distance: Int) = distance*16+other.x0-x1
     fun joinedTo(other: SpillwayLayout,delta: Cell,turn: Int,otherTurn: Int,loaded: Boolean): Boolean {
-        if (!loaded || size!=other.size || turn!=otherTurn) return false
+        if (!loaded || kind!=other.kind || size!=other.size || turn!=otherTurn || z0!=other.z0) return false
         val local=rotate(delta,-turn)
         return local.y==0 && local.z==0 && gapTo(other,local.x)==0
     }
     fun added(sign: Int) = if (sign<0) x0-16 until x0 else x1 until x1+16
+    /** The two half columns of a large centred extension may belong to different roots. */
+    fun previewTiles(sign: Int): List<Tile> {
+        val range=added(sign)
+        return (Math.floorDiv(range.first,16)..Math.floorDiv(range.last,16)).flatMap { i ->
+            rows.map { j -> tile(i,j).copy(x0=maxOf(0,range.first-16*i),x1=minOf(16,range.last+1-16*i)) }
+        }
+    }
+    fun edges(tile: Tile,joins: Int) = encodeEdges(joins and 1==0 && tile.i==columns.first,
+        joins and 2==0 && tile.i==columns.last,tile.j==rows.first,tile.j==rows.last)
+    fun onSide(tile: Tile,clockwise: Int) = when (clockwise) {
+        0 -> tile.j==rows.first
+        1 -> tile.i==columns.last
+        2 -> tile.j==rows.last
+        else -> tile.i==columns.first
+    }
     fun bridged(sign: Int) = if (sign<0) bridgeLeft else bridgeRight
     fun extend(sign: Int): SpillwayLayout? = when {
         n == 1 || width+16>1024 || bridged(sign) -> null
@@ -55,7 +78,7 @@ data class SpillwayLayout(val size: WorkSize, val left: Int = 0, val right: Int 
         else -> copy(right=right+1)
     }
     fun bridge(sign: Int): SpillwayLayout? = when {
-        n != 2 || width+8>1024 || bridged(sign) -> null
+        n != 2 || aligned || width+8>1024 || bridged(sign) -> null
         sign<0 -> copy(bridgeLeft=true)
         else -> copy(bridgeRight=true)
     }
@@ -65,8 +88,8 @@ data class SpillwayLayout(val size: WorkSize, val left: Int = 0, val right: Int 
     fun cut(pixel: Int): Cut {
         val x = pixel.coerceIn(x0,x1-1)
         val kept = when {
-            x<z0 -> copy(left=(z0-1-x)/16,bridgeLeft=false)
-            x>=z1 -> copy(right=(x-z1)/16,bridgeRight=false)
+            x<baseStart -> copy(left=(baseStart-1-x)/16,bridgeLeft=false)
+            x>=baseEnd -> copy(right=(x-baseEnd)/16,bridgeRight=false)
             else -> null
         }
         return Cut(kept,(if (kept == null) 1 else 0)+left+right-(kept?.left ?: 0)-(kept?.right ?: 0)+

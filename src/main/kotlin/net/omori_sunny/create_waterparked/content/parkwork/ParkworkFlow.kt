@@ -20,6 +20,11 @@ import kotlin.math.roundToInt
 
 object ParkworkFlow {
     const val STEPS = 1024.0
+    /** Credit only the measured amount from an upstream source. Returns the accepted mB. */
+    fun collectFlume(level: ServerLevel, pos: BlockPos, amount: Int): Int {
+        if (amount <= 0 || !level.isLoaded(pos)) return 0
+        return level.spillAt(pos)?.root()?.machine?.takeIf { it.spec.basin }?.collectFall(amount) ?: 0
+    }
     fun point(jet: Jet, t: Double, face: Direction): Vec3 {
         val x = (jet.x+jet.dx*t)/16
         val z = (jet.z+jet.dz*t)/16
@@ -39,12 +44,11 @@ object ParkworkFlow {
         val base = Vec3.atLowerCornerOf(origin)
         var time = 0.0
         var from = base.add(point(jet,0.0,face))
-        val vertical = jet.dy <= 0 && jet.dx == 0.0 && jet.dz == 0.0
-        val limit = if (origin.y - jet.drop < world.minBuildHeight)
+        val limit = if (!jet.straightUp && origin.y - jet.drop < world.minBuildHeight)
             jet.fallingTime((world.minBuildHeight - origin.y) * 16.0) else jet.end
         while (time < limit) {
-            // A vertical rain line needs just one clip even at full drop height.
-            val next = if (vertical) limit else minOf(limit,time+if (jet.dy>0) 1.0 else 2.0)
+            // A rain line or a straight jet has only one monotonic segment.
+            val next = if (jet.vertical) limit else minOf(limit,time+if (jet.dy>0) 1.0 else 2.0)
             val to = base.add(point(jet,next,face))
             val box = AABB(from,to)
             if (!world.hasChunksAt(BlockPos.containing(box.minX,box.minY,box.minZ),BlockPos.containing(box.maxX,box.maxY,box.maxZ)))
@@ -52,10 +56,15 @@ object ParkworkFlow {
             val hit = world.clip(object : ClipContext(from,to,Block.COLLIDER,Fluid.ANY,CollisionContext.empty()) {
                 override fun getBlockShape(state: BlockState, reader: BlockGetter, p: BlockPos) =
                     if (p == origin || p in row || (state.block as? ParkworkProxyBlock)?.anchor(p,state) == origin) Shapes.empty()
-                    else super.getBlockShape(state,reader,p)
+                    else {
+                        val shape = super.getBlockShape(state,reader,p)
+                        val tank = world.flumeAt(p,state)
+                        val surface = tank?.spill?.let { it.layout.waterBox(it.face,it.joins,tank.cycle.water) }
+                        if (surface == null) shape else Shapes.or(shape, Shapes.box(0.0,.25,0.0,1.0,surface.maxY,1.0))
+                    }
             })
             if (hit.type == HitResult.Type.BLOCK) {
-                val end = if (vertical) jet.fallingTime((hit.location.y-base.y)*16) else {
+                val end = if (jet.vertical) jet.verticalHitTime((hit.location.y-base.y)*16) else {
                     val fraction = (from.distanceTo(hit.location)/from.distanceTo(to).coerceAtLeast(1e-9)).coerceIn(0.0,1.0)
                     time+(next-time)*fraction
                 }
@@ -72,14 +81,14 @@ object ParkworkFlow {
         val state=world.getBlockState(p)
         val block=state.block
         if (block is WorkPart) {
-            val root=if (block.isSpillway) world.spillAt(p)?.root()?.pos ?: return 0 else block.anchor(p,state)
+            val root=if (block.expandable) world.spillAt(p)?.root()?.pos ?: return 0 else block.anchor(p,state)
             return if (world.isLoaded(root)) world.machine(root)?.collectFall(amount) ?: 0 else 0
         }
         return if (state.hasBlockEntity()) MicroWaterWorld.offerExternalSplash(world,hit,amount) else 0
     }
     fun discharge(world: ServerLevel, origin: BlockPos, state: BlockState, spec: WorkSpec, amount: Int): IntArray {
         val face = state.getValue(HORIZONTAL_FACING)
-        val jets = spec.jets
+        val jets = spec.jetsFor(state)
         val ends = IntArray(jets.size) { i ->
             val share=portion(amount,i,jets.size)
             if (share==0) 0 else trace(world,origin,face,jets[i]).also { deliver(world,it,share) }.stop

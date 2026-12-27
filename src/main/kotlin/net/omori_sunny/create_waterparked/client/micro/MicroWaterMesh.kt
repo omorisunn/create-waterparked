@@ -9,6 +9,8 @@ import net.minecraft.client.renderer.texture.TextureAtlas
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.phys.Vec3
 import net.omori_sunny.create_waterparked.CreateWaterparked
+import net.omori_sunny.create_waterparked.client.parkwork.BucketSheet
+import net.omori_sunny.create_waterparked.client.parkwork.grid
 import net.omori_sunny.create_waterparked.client.water.render.WaterFlecks
 import net.omori_sunny.create_waterparked.content.micro.MicroFace
 import net.omori_sunny.create_waterparked.content.micro.MicroPoint
@@ -27,6 +29,8 @@ internal class MicroWaterMesh(private val pose: PoseStack.Pose, buffers: MultiBu
     }
     private val color = visual?.tintArgb ?: tint
     private val alpha = visual?.let { it.tintArgb ushr 24 } ?: opacity
+    private val water = cutout || visual?.stillTexture == WATER_STILL
+    private val argb = ((if (cutout) 255 else alpha) shl 24) or (color and 0xffffff)
     private val atlas = TextureAtlas.LOCATION_BLOCKS
     private val sprite = Minecraft.getInstance().getTextureAtlas(atlas).apply(when {
         cutout -> ResourceLocation.fromNamespaceAndPath(CreateWaterparked.ID,"block/micro/flume")
@@ -35,35 +39,47 @@ internal class MicroWaterMesh(private val pose: PoseStack.Pose, buffers: MultiBu
     })
     private val out: VertexConsumer = buffers.getBuffer(if (cutout) RenderType.entityCutout(atlas) else translucentType)
     private fun uv(x: Double): Float = if (cutout) (.752+.246*x.coerceIn(0.0,1.0)).toFloat() else x.coerceIn(.001,.999).toFloat()
-    private fun vertex(p: Vec3, u: Double, v: Double, n: Vec3, rgb: Int) {
+    private fun vertex(p: Vec3, u: Double, v: Double, n: Vec3, tint: Int) {
         out.addVertex(pose,p.x.toFloat(),p.y.toFloat(),p.z.toFloat())
-            .setColor((rgb shr 16) and 255,(rgb shr 8) and 255,rgb and 255,if (cutout) 255 else alpha)
+            .setColor(tint)
             .setUv(sprite.getU(uv(u)),sprite.getV(uv(v))).setOverlay(overlay).setLight(light)
             .setNormal(pose,n.x.toFloat(),n.y.toFloat(),n.z.toFloat())
     }
     fun quad(a: Vec3,b: Vec3,c: Vec3,d: Vec3,v0: Double = 0.0,v1: Double = 1.0,u0: Double = 0.0,u1: Double = 1.0,
-             curtain: WaterFlecks.Curtain? = null,t0: Double = .0,t1: Double = .0) {
+             curtain: WaterFlecks.Curtain? = null,t0: Double = .0,t1: Double = .0,
+             x0: Double = u0,x1: Double = u1) {
         val n = b.subtract(a).cross(d.subtract(a)).normalize()
-        val base = if (cutout) 0xd2efff else color
-        val ca=curtain?.tint(base,u0,t0) ?: color; val cb=curtain?.tint(base,u1,t0) ?: color
-        val cc=curtain?.tint(base,u1,t1) ?: color; val cd=curtain?.tint(base,u0,t1) ?: color
-        vertex(a,u0,v0,n,ca); vertex(b,u1,v0,n,cb); vertex(c,u1,v1,n,cc); vertex(d,u0,v1,n,cd)
+        if (curtain!=null) {
+            val back=if (cutout) n.reverse() else n
+            val base=if (cutout) 0xffb6e5ff.toInt() else argb
+            curtain.grid(a,b,c,d,v0,v1,u0,u1,x0,x1,t0,t1,base,.0,true,cutout) { p,u,v,tint,reverse ->
+                vertex(p,u,v,if (reverse) back else n,tint)
+            }
+            return
+        }
+        vertex(a,u0,v0,n,argb); vertex(b,u1,v0,n,argb); vertex(c,u1,v1,n,argb); vertex(d,u0,v1,n,argb)
         // entityTranslucent already renders both sides; cutout culls the reverse winding.
         if (cutout) {
             val r = n.reverse()
-            vertex(d,u0,v1,r,cd); vertex(c,u1,v1,r,cc); vertex(b,u1,v0,r,cb); vertex(a,u0,v0,r,ca)
+            vertex(d,u0,v1,r,argb); vertex(c,u1,v1,r,argb); vertex(b,u1,v0,r,argb); vertex(a,u0,v0,r,argb)
         }
     }
     fun surface(y: Double, min: Double, max: Double) = quad(Vec3(min,y,max),Vec3(max,y,max),Vec3(max,y,min),Vec3(min,y,min))
-    fun spillway(edges: IntRange, y: Double, curtain: WaterFlecks.Curtain?) {
+    fun spillway(edges: IntRange, y: Double, curtain: WaterFlecks.Curtain? = null) {
         val l = edges.first.toDouble(); val r = edges.last.toDouble()
-        val steps=if (curtain==null) 1 else 5
-        for (i in 0 until steps) {
-            val a=i.toDouble()/steps; val b=(i+1.0)/steps
-            quad(Vec3(l,y,14-11*a),Vec3(r,y,14-11*a),Vec3(r,y,14-11*b),Vec3(l,y,14-11*b),
-                .75*a,.75*b,l/16,r/16,curtain,.45*a-.6,.45*b-.6)
+        val layer=curtain ?: if (water) {
+            val mc=Minecraft.getInstance()
+            WaterFlecks.Curtain(0,(mc.level?.gameTime ?: 0L).toDouble()+mc.timer.getGameTimeDeltaPartialTick(false))
+        } else null
+        quad(Vec3(l,y,14.0),Vec3(r,y,14.0),Vec3(r,y,3.0),Vec3(l,y,3.0),.0,.75,l/16,r/16,layer,-.6,-.15)
+        quad(Vec3(l,y,3.0),Vec3(r,y,3.0),Vec3(r,2.0,0.0),Vec3(l,2.0,0.0),.75,1.0,l/16,r/16,layer,-.15,.0)
+    }
+    fun bucketSink(time: Double, flowingWater: Boolean): BucketSheet.Sink {
+        if (!flowingWater) return BucketSheet.Sink(::quad)
+        val curtain=WaterFlecks.Curtain(0,time)
+        return BucketSheet.TimedSink { a,b,c,d,v0,v1,u0,u1,t0,t1 ->
+            quad(a,b,c,d,v0,v1,u0,u1,curtain,t0,t1,u0*.5,u1*.5)
         }
-        quad(Vec3(l,y,3.0),Vec3(r,y,3.0),Vec3(r,2.0,0.0),Vec3(l,2.0,0.0),.75,1.0,l/16,r/16,curtain,-.15,.0)
     }
     fun core(inset: Double) {
         val hi = 16-inset
@@ -93,10 +109,12 @@ internal class MicroWaterMesh(private val pose: PoseStack.Pose, buffers: MultiBu
     fun stream(path: List<MicroPoint>, width: Double, time: Double, offset: Vec3, sheet: MicroFace?, crossed: Boolean,
                edges: IntRange? = null, curtain: WaterFlecks.Curtain? = null) {
         fun point(p: MicroPoint) = Vec3(p.x*16,p.y*16,p.z*16).add(offset)
+        val layer=curtain ?: if (water && (edges!=null || sheet!=null)) WaterFlecks.Curtain(0,time) else null
+        val falling=edges!=null || layer!=null
         var phase = (-time/12).mod(1.0)
         var distance = 0.0
         // Invert s = v0*t + g*t²/2. The tracer supplies the actual curved, clipped trajectory.
-        fun transport(s: Double) = if (edges == null) s else (sqrt(1+4*s)-1)*.5
+        fun transport(s: Double) = if (falling) WaterFlecks.microTime(s)/.6 else s
         for (i in 1 until path.size) {
             val a = point(path[i-1]); val b = point(path[i]); val direction = b.subtract(a)
             val arc = direction.length()/16.0
@@ -109,15 +127,20 @@ internal class MicroWaterMesh(private val pose: PoseStack.Pose, buffers: MultiBu
                 else direction.cross(Vec3(0.0,0.0,1.0)).normalize()).scale(width*.5)
             var used = 0.0
             while (used < len-1e-6) {
-                val amount = minOf(1-phase,len-used,if (curtain!=null) .125 else 1.0)
-                fun fraction(t: Double) = if (edges == null) t/len else t*(1+2*start+t)/arc
+                val at=start+used
+                val cut=if (layer!=null) (floor(at*19.2+1e-8)+1)/19.2-at else 1.0 // .6 s × 32 rows/s
+                val amount = minOf(1-phase,len-used,cut)
+                fun fraction(t: Double) = if (!falling) t/len else (t*(1+2*start+t)/arc).coerceIn(.0,1.0)
                 val from = a.lerp(b,fraction(used)); val to = a.lerp(b,fraction(used+amount))
                 fun band(v: Vec3) = quad(from.subtract(v),from.add(v),to.add(v),to.subtract(v),phase,phase+amount,
-                    (edges?.first ?: 0)/16.0,(edges?.last ?: 16)/16.0,curtain,.6*(start+used),.6*(start+used+amount))
+                    (edges?.first ?: 0)/16.0,(edges?.last ?: 16)/16.0,layer,.6*(start+used),.6*(start+used+amount))
                 band(side)
                 if (crossed && sheet == null) band(side.cross(direction).normalize().scale(width*.5))
                 phase = (phase+amount).mod(1.0); used += amount
             }
         }
+    }
+    private companion object {
+        val WATER_STILL = ResourceLocation.withDefaultNamespace("block/water_still")
     }
 }

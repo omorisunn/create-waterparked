@@ -13,6 +13,7 @@ import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockBehaviour
 import net.minecraft.world.level.material.PushReaction
 import net.neoforged.bus.api.IEventBus
+import net.neoforged.bus.api.EventPriority
 import net.neoforged.neoforge.capabilities.Capabilities
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent
 import net.neoforged.neoforge.registries.DeferredHolder
@@ -32,18 +33,27 @@ object ParkworkRegistry {
     val cell: DeferredHolder<Block,SpillwayCell> = blocks.register("spillway_cell") { ->
         SpillwayCell(properties().dynamicShape().noLootTable())
     }
+    val flumeCell: DeferredHolder<Block,SpillwayCell> = blocks.register("flume_cell") { ->
+        SpillwayCell(properties().dynamicShape().noLootTable(),WorkKind.FLUME)
+    }
+    val drainCell: DeferredHolder<Block,SpillwayCell> = blocks.register("return_drain_cell") { ->
+        SpillwayCell(properties().dynamicShape().noLootTable(),WorkKind.RETURN_DRAIN)
+    }
     val cellEntity: DeferredHolder<BlockEntityType<*>,BlockEntityType<SpillwayCellEntity>> = types.register("spillway_cell") { ->
-        BlockEntityType.Builder.of(::SpillwayCellEntity,cell.get()).build(null)
+        BlockEntityType.Builder.of(::SpillwayCellEntity,cell.get(),flumeCell.get(),drainCell.get()).build(null)
     }
     val facilities = WorkSpec.all.associateWith { spec ->
         blocks.register(spec.id) { -> when {
             spec.isWheel -> WheelBlock(spec,properties())
+            spec.kind == WorkKind.FOUNTAIN_NOZZLE -> FountainBlock(spec,properties())
+            spec.flume -> FlumeBlock(spec,properties().dynamicShape().noLootTable())
+            spec.basin -> BasinBlock(spec,properties().dynamicShape().noLootTable())
             spec.spillway -> ParkworkBlock(spec,properties().noLootTable())
             else -> ParkworkBlock(spec,properties())
         } }
     }
     val itemsBySpec = facilities.mapValues { (spec,block) ->
-        items.register(spec.id) { -> if (spec.spillway) SpillwayItem(block.get()) else BlockItem(block.get(),Item.Properties()) }
+        items.register(spec.id) { -> if (spec.expandable) SpillwayItem(block.get()) else BlockItem(block.get(),Item.Properties()) }
     }
     private fun hosts(wheel: Boolean) = facilities.filterKeys { it.isWheel == wheel }.values.map { it.get() }.toTypedArray()
     val machine: DeferredHolder<BlockEntityType<*>,BlockEntityType<ParkworkBlockEntity>> = types.register("parkwork") { ->
@@ -54,14 +64,22 @@ object ParkworkRegistry {
     }
 
     fun orderedCreativeItems(): List<Item> = itemsBySpec.values.map { it.get() }
-    fun register(modBus: IEventBus, @Suppress("UNUSED_PARAMETER") gameBus: IEventBus) {
+    fun register(modBus: IEventBus, gameBus: IEventBus) {
         blocks.register(modBus); items.register(modBus); types.register(modBus)
         modBus.addListener(::capabilities)
+        gameBus.addListener(EventPriority.LOWEST,FlumeNetwork::tick)
     }
     private fun capabilities(event: RegisterCapabilitiesEvent) {
         fun port(host: WorkHost, side: Direction?) = host.work.let {
-            if (it.spec.spillway) it.spill?.inlet(side) else if (side == null || side == it.port) it else null
+            when {
+                it.spec.expandable -> it.spill?.inlet(side)
+                side == null || side == it.port -> it
+                else -> null
+            }
         }
+        event.registerBlock(Capabilities.FluidHandler.BLOCK, { level,pos,state,_,side ->
+            level.flumeAt(pos,state)?.takeIf { it.open(side) }
+        },proxy.get())
         event.registerBlockEntity(Capabilities.FluidHandler.BLOCK,cellEntity.get()) { cell,side -> cell.data.inlet(side) }
         event.registerBlockEntity(Capabilities.FluidHandler.BLOCK,machine.get(),::port)
         event.registerBlockEntity(Capabilities.FluidHandler.BLOCK,wheel.get(),::port)

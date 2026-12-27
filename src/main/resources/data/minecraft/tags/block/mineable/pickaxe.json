@@ -4,6 +4,10 @@
     "create_waterparked:waterslide_track_block",
     "create_waterparked:waterslide_anchor",
     "create_waterparked:creative_pump",
-    "create_waterparked:spillway_cell"
+    "create_waterparked:spillway_cell",
+    "create_waterparked:parkwork_proxy",
+    "create_waterparked:flume_medium",
+    "create_waterparked:flume_large",
+    "create_waterparked:flume_jumbo"
   ]
 }

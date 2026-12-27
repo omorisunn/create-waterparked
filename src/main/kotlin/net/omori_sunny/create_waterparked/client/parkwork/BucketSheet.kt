@@ -2,19 +2,29 @@ package net.omori_sunny.create_waterparked.client.parkwork
 
 import net.minecraft.core.Direction
 import net.minecraft.world.phys.Vec3
+import net.omori_sunny.create_waterparked.client.water.render.WaterFlecks
 import net.omori_sunny.create_waterparked.content.parkwork.ParkworkFlow
 import net.omori_sunny.create_waterparked.content.parkwork.WorkSpec
 import kotlin.math.*
 
 /** One unit is 16 model pixels, before the micro renderer's 1/3 scale. */
-internal class BucketSheet(private val right: Vec3, private val count: Int, private val sink: Sink) {
+internal class BucketSheet(private val right: Vec3, private val count: Int, private val sink: Sink,
+                           private val launch: Double = 1/.6) {
     fun interface Sink {
         fun emit(a: Vec3,b: Vec3,c: Vec3,d: Vec3,v0: Double,v1: Double,u0: Double,u1: Double)
     }
+    /** Preserve the geometry-only sink for static surfaces and mesh inspection. */
+    fun interface TimedSink : Sink {
+        fun timed(a: Vec3,b: Vec3,c: Vec3,d: Vec3,v0: Double,v1: Double,u0: Double,u1: Double,t0: Double,t1: Double)
+        override fun emit(a: Vec3,b: Vec3,c: Vec3,d: Vec3,v0: Double,v1: Double,u0: Double,u1: Double) =
+            timed(a,b,c,d,v0,v1,u0,u1,.0,.0)
+    }
     data class Row(val center: Vec3, val widthPx: Double)
     private var phase = 0.0
+    private var distance = 0.0
+    private var seconds = 0.0
 
-    private fun span(from: Row, to: Row, v0: Double, v1: Double, mask: Int) {
+    private fun span(from: Row, to: Row, v0: Double, v1: Double, mask: Int, t0: Double = .0, t1: Double = .0) {
         fun Row.edge(u: Double): Vec3 {
             val offset = (u-.5)*widthPx/16
             return center.add(right.x*offset,0.0,right.z*offset)
@@ -23,7 +33,11 @@ internal class BucketSheet(private val right: Vec3, private val count: Int, priv
         for (i in 0 until count) {
             val u = (i+1.0)/count
             val b = from.edge(u); val c = to.edge(u)
-            if (mask and (1 shl i) != 0) sink.emit(a,b,c,d,v0,v1,i.toDouble()/count,u)
+            if (mask and (1 shl i) != 0) {
+                val start=i.toDouble()/count
+                if (sink is TimedSink) sink.timed(a,b,c,d,v0,v1,start,u,t0,t1)
+                else sink.emit(a,b,c,d,v0,v1,start,u)
+            }
             a = b; d = c
         }
     }
@@ -44,6 +58,8 @@ internal class BucketSheet(private val right: Vec3, private val count: Int, priv
         }
         length += from.center.distanceTo(lip.center)
         phase = ((-time/12).mod(1.0)-length).mod(1.0)
+        distance = -length
+        seconds = -length/launch
         if (surface != null) connect(surface.first,front)
         from = front
         for (fold in folds) {
@@ -51,11 +67,13 @@ internal class BucketSheet(private val right: Vec3, private val count: Int, priv
             from = fold
         }
         connect(from,lip,mask)
+        distance = .0; seconds = .0
     }
 
-    fun connect(from: Row, to: Row, mask: Int = -1) {
+    fun connect(from: Row, to: Row, mask: Int = -1, flightEnd: Double? = null) {
         val length = from.center.distanceTo(to.center)
         var start = from
+        val initial = seconds
         var used = 0.0
         while (used < length-1e-10) {
             if (phase >= 1-1e-10) phase = 0.0
@@ -63,9 +81,18 @@ internal class BucketSheet(private val right: Vec3, private val count: Int, priv
             val t = end/length
             val next = if (end == length) to else Row(from.center.lerp(to.center,t),from.widthPx+(to.widthPx-from.widthPx)*t)
             val v = phase+(end-used)
-            span(start,next,phase,v,mask)
+            // The UV wrap cuts a chord; do not reset transport at the cut. Micro paths carry
+            // distances instead of flight times, so invert their acceleration from the lip.
+            val time = when {
+                flightEnd != null -> if (end==length) flightEnd else initial+(flightEnd-initial)*t
+                distance < .0 -> minOf(.0,distance+end)/launch
+                else -> WaterFlecks.microTime(distance+end)
+            }
+            span(start,next,phase,v,mask,seconds,time)
+            seconds = time
             start = next; used = end; phase = v
         }
+        distance += length
     }
 
     companion object {
@@ -75,7 +102,7 @@ internal class BucketSheet(private val right: Vec3, private val count: Int, priv
             val n = spec.size.span
             val count = spec.jets.size
             val jet = spec.jets[count/2]
-            val sheet = BucketSheet(Vec3(-face.stepZ.toDouble(),0.0,face.stepX.toDouble()),count,sink)
+            val sheet = BucketSheet(Vec3(-face.stepZ.toDouble(),0.0,face.stepX.toDouble()),count,sink,abs(jet.dz))
             val theta = Math.toRadians(angle); val s = sin(theta); val c = cos(theta)
             fun row(y: Double,z: Double,width: Double) = Row(
                 Vec3(.5-z*face.stepX/16,(spec.pivot+y)/16,.5-z*face.stepZ/16),width)
@@ -118,7 +145,7 @@ internal class BucketSheet(private val right: Vec3, private val count: Int, priv
                 for (i in ends.indices) if (mask and (1 shl i) != 0)
                     next = minOf(next,abs(ends[i])/ParkworkFlow.STEPS)
                 val to = Row(ParkworkFlow.point(jet,next,face),jet.width*count)
-                sheet.connect(from,to,mask)
+                sheet.connect(from,to,mask,next/16)
                 for (i in ends.indices) if (abs(ends[i])/ParkworkFlow.STEPS <= next) mask = mask and (1 shl i).inv()
                 from = to; t = next
             }

@@ -60,7 +60,7 @@ object CrossBladeTest {
         trajectory()
         mesh()
         configLayout()
-        println("CrossBladeTest: visibility, catalog (40/41 + 14), damage, phase, directional cuts, budgets, multi-edge sweep and UV OK")
+        println("CrossBladeTest: visibility, catalog (45/46 + 14), damage, phase, directional cuts, budgets, multi-edge sweep and UV OK")
     }
 
     private fun configLayout() {
@@ -75,7 +75,7 @@ object CrossBladeTest {
         val gear = List(5+9) { "gear$it" }
         val ordinary = CreativeCatalog(building,gear)
         val full = CreativeCatalog(building+BladeRules.PATH,gear)
-        check(ordinary.ordered.size == 56 && full.ordered.size == 57)
+        check(ordinary.ordered.size == 59 && full.ordered.size == 60)
         check(BladeRules.PATH !in ordinary.ordered && full.building.last() == BladeRules.PATH)
         for (nativeSize in 0..18) {
             val native = List(nativeSize) { "coaster$it" }

@@ -14,6 +14,7 @@ import net.neoforged.neoforge.network.PacketDistributor
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.compat.ragdoll.RagdollSlideCompat
 import net.omori_sunny.create_waterparked.config.ModConfig
+import net.omori_sunny.create_waterparked.content.parkwork.ParkworkFlow
 import net.omori_sunny.create_waterparked.content.waterslide.*
 import net.omori_sunny.create_waterparked.game.SlideAnchorIndex
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
@@ -381,5 +382,34 @@ object ServerWaterSimulation : SlideFlowReadView {
             return access.worldVector(hit.point,hit.tangent.scale(hit.speed)).add(access.worldVelocityAt(hit.point))
         }
         return null
+    }
+
+    /** Forward actually-drained source water to any flume basins caught under its terminal slide jets. */
+    fun deliverDrainedWaterToFlumes(level: ServerLevel, sourcePos: BlockPos, drained: Int) {
+        if (drained <= 0) return
+        val dim = level.dimension().location()
+        val targets = ArrayList<BlockPos>()
+        for ((key, snap) in published) {
+            if (key.dimension != dim) continue
+            val runId = sourcePos.asLong() xor (key.hashCode().toLong() shl 32)
+            for (field in snap.values.values) for (jet in field.exits) {
+                if (jet.runId != runId || jet.target != null || jet.fluid.category != FluidCategory.WATER) continue
+                if (jet.impact != JetImpact.WALL) continue
+                val end = jet.flight.lastOrNull()?.position ?: continue
+                val direct = BlockPos.containing(end)
+                val below = BlockPos.containing(end.x, end.y - 0.05, end.z)
+                targets += if (direct == below) direct else below
+            }
+        }
+        if (targets.isEmpty()) return
+        val share = drained / targets.size
+        var extra = drained % targets.size
+        for (pos in targets) {
+            val give = share + if (extra > 0) { extra--; 1 } else 0
+            if (give <= 0) continue
+            if (ParkworkFlow.collectFlume(level, pos, give) == 0) {
+                ParkworkFlow.collectFlume(level, pos.above(), give)
+            }
+        }
     }
 }

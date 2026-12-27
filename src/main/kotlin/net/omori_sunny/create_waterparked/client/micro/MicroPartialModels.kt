@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
 object MicroPartialModels {
     private val models = listOf("pipe_core","pipe_arm","pipe_flange","glass_pipe","pump_body","pump_rotor",
         "valve_body","valve_handle","port","flume_core","flume_arm","flume_wall","spillway","bucket_frame",
-        "bucket_drum","showerhead","nozzle","wheel_frame","wheel_rotor","drain","creative_pump_body","creative_pump_rotor",
+        "bucket_drum","showerhead","nozzle","nozzle_rim","wheel_frame","wheel_rotor","drain","creative_pump_body","creative_pump_rotor",
         "spillway_left_wall","spillway_left_join","spillway_left_flume","spillway_left_pipe",
         "spillway_right_wall","spillway_right_join","spillway_right_flume","spillway_right_pipe",
         "spillway_back_wall","spillway_back_flume","spillway_back_pipe","spillway_up_pipe","spillway_down_pipe").associateWith {

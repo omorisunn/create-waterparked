@@ -14,6 +14,7 @@ import kotlin.random.Random
 object MicroHydraulicsTest {
     @JvmStatic fun main(args: Array<String>) {
         coordinates()
+        fountain()
         creative()
         arbitraryFluidFalls()
         storage()
@@ -31,6 +32,54 @@ object MicroHydraulicsTest {
         circuit(false)
         circuit(true)
         println("PASS: 27 cells, 162 neighbours per origin, storage, pressure and 10000 closed steps")
+    }
+
+    private fun fountain() {
+        val up = FOUNTAIN_NOZZLE.id or (U.ordinal shl 8)
+        val cell = checkNotNull(MicroGrid.restore(1,intArrayOf(up),intArrayOf(25),IntArray(4))?.get(0)) {
+            "A straight-up micro nozzle must survive save/load"
+        }
+        val origin = MicroCoord.of(-3,2,11)
+        val start = origin.center().move(U,.25)
+        val pump = MicroCell(CREATIVE_PUMP.word(U)).apply { selected = PlainWater }
+        val drain = MicroCell(RETURN_DRAIN.word(E))
+        val nodes = mapOf(origin to cell,origin.next(D) to pump,origin.next(D).next(D) to drain)
+        val clear = MicroFallTracer(nodes) { _,b -> b }
+        check(FOUNTAIN_NOZZLE.word(U) == up && cell.face == U && cell.water == 25)
+        check(MicroPartDef.fromWord(FOUNTAIN_NOZZLE.id or (D.ordinal shl 8)) == null)
+        check(MicroPartDef.fromWord(SHOWERHEAD.id or (U.ordinal shl 8)) == null)
+        for (f in listOf(N,E,S,W,U)) {
+            cell.word = cell.facing(cell.face.nextNozzleFace())
+            check(cell.face == f && pump.feeds(U,cell))
+            check(cell.word == (FOUNTAIN_NOZZLE.id or (f.ordinal shl 8)))
+            if (f != U) check(clear.traceFall(origin,cell,24)!!.path.last() == start.move(f,2.0).move(D,12.0))
+        }
+        for (head in listOf(1,6,12,18,24,96)) {
+            val trace = clear.traceFall(origin,cell,head)!!
+            val height = minOf(4,1+head/6).toDouble()
+            check(trace.receiver == null && trace.path == listOf(start,start.move(U,height)))
+        }
+        val blocked = MicroFallTracer(nodes + (origin.next(U) to MicroCell(COPPER_PIPE.word(N)))) { _,b -> b }
+        check(blocked.traceFall(origin,cell,24)!!.path == listOf(start,start.move(U,.25)))
+        check(MicroFallTracer(nodes) { _,_ -> null }.traceFall(origin,cell,24) == null)
+        var ceiling = 0.625
+        val solver = MicroNetworkSolver(nodes) { _,b -> b.copy(y=minOf(b.y,start.y+ceiling)) }
+        var volume = cell.water
+        repeat(20) {
+            ceiling = if (it%2 == 0) .625 else 9.0
+            val step = solver.step(it.toLong())
+            volume += step.generated-step.loss
+            check(step.sprayed == 10 && step.loss == 10 && cell.water == volume && drain.water == 0)
+            check(cell.path == listOf(start,start.move(U,minOf(ceiling,4.0))))
+            check((cell.flowMask and U.bit != 0) == (ceiling < 4.0)) { "Only actual ceiling hits should splash" }
+            check(cell.urgentFlowChange) { "A moving ceiling must update the visible jet this step" }
+        }
+        solver.step(20)
+        check(!cell.urgentFlowChange)
+        val receiver = MicroCell(RETURN_DRAIN.word(E))
+        val caught = MicroNetworkSolver(nodes + (origin.next(U) to receiver)).step(21)
+        check(caught.sprayed == 10 && caught.loss == 0 && receiver.water == 10 && drain.water == 0)
+        check(cell.flowMask and U.bit != 0) { "A jet reaching a micro receiver should splash" }
     }
 
     private fun creative() {

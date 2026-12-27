@@ -2,8 +2,18 @@ package net.omori_sunny.create_waterparked.parkwork
 
 import com.google.gson.stream.JsonReader
 import net.minecraft.ChatFormatting
+import net.minecraft.core.Direction
+import net.minecraft.world.phys.Vec3
+import net.omori_sunny.create_waterparked.client.parkwork.BucketSheet
+import net.omori_sunny.create_waterparked.client.parkwork.grid
+import net.omori_sunny.create_waterparked.client.water.render.WaterFlecks
 import net.omori_sunny.create_waterparked.content.micro.MicroTranslations
 import net.omori_sunny.create_waterparked.content.park.WaterGauges
+import net.omori_sunny.create_waterparked.content.parkwork.ParkworkFlow
+import net.omori_sunny.create_waterparked.content.parkwork.WorkKind
+import net.omori_sunny.create_waterparked.content.parkwork.WorkSize
+import net.omori_sunny.create_waterparked.content.parkwork.WorkSpec
+import kotlin.math.abs
 
 object WaterDisplayTest {
     private fun language(id: String, micro: Map<String,String>): Map<String,String> {
@@ -28,8 +38,52 @@ object WaterDisplayTest {
         return keys
     }
 
+    private fun curtainGrid() {
+        val base=0xcc44c8f6.toInt()
+        val layer=WaterFlecks.Curtain(0,1599.75)
+        for (size in WorkSize.entries) {
+            val spec=WorkSpec(WorkKind.TIPPING_BUCKET,size)
+            val stops=IntArray(spec.jets.size) { -10241+it*237 }
+            val last=DoubleArray(stops.size) { Double.NaN }
+            val width=spec.jets.first().width*stops.size/16
+            var wraps=0; var peaks=0; var lip=false
+            BucketSheet.parkwork(spec,Direction.NORTH,-90.0,.45,stops,1599.75,BucketSheet.TimedSink {
+                a,b,c,d,v0,v1,u0,u1,t0,t1 ->
+                val lane=(u0*stops.size+.5).toInt()
+                if (!last[lane].isNaN()) check(abs(t0-last[lane])<1e-9)
+                check(t1>=t0); last[lane]=t1
+                if (t0==.0) lip=true
+                if (v0==.0 && t0>.0) wraps++
+                val x0=(u0-.5)*width; val x1=(u1-.5)*width
+                layer.grid(a,b,c,d,v0,v1,u0,u1,x0,x1,t0,t1,base,3.0,false,false) { p,u,v,tint,back ->
+                    check(!back && u in .0..1.0 && v in .0..1.0000001)
+                    if (tint!=base) peaks++
+                    if (p==a) check(tint==layer.tint(base,x0,t0,WaterFlecks.fallSpeed(3.0,t0)))
+                    if (p==c) check(tint==layer.tint(base,x1,t1,WaterFlecks.fallSpeed(3.0,t1)))
+                }
+            })
+            for (i in stops.indices) check(last[i]==abs(stops[i])/ParkworkFlow.STEPS/16)
+            check(wraps>0 && peaks>0 && lip)
+        }
+        // Simulate two adjacent microcells. The cutout back face must reuse each front tint.
+        val seen=mutableMapOf<Vec3,Int>()
+        var shared=0
+        for (cell in -1..0) {
+            val x=cell.toDouble()
+            WaterFlecks.Curtain(cell,1599.75).grid(Vec3(x,.0,.0),Vec3(x+1,.0,.0),Vec3(x+1,-1.0,.0),Vec3(x,-1.0,.0),
+                .0,1.0,.0,1.0,.0,1.0,.0,1.0,base,.0,true,true) { p,_,_,tint,back ->
+                if (back) check(seen[p]==tint)
+                if (cell==0 && p.x==.0) { check(seen[p]==tint); shared++ }
+                seen[p]=tint
+            }
+        }
+        check(shared>0 && seen.size==17*33)
+        println("PASS: timed bucket grids, UV cuts, clipped flight, micro joins and reverse faces")
+    }
+
     @JvmStatic fun main(args: Array<String>) {
         BucketSheetTest.run()
+        curtainGrid()
         val zh = language("zh_cn",MicroTranslations.zhCN)
         val en = language("en_us",MicroTranslations.enUS)
         check(zh.keys == en.keys)

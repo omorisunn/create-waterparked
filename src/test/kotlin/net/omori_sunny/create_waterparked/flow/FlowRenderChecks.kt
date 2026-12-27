@@ -269,14 +269,56 @@ object FlowRenderChecks {
         }
         println("Surface flecks: peaks=$peaks clear=$clear moving=$moved / 6144")
         for (x in listOf(-62,0,53,29999000)) {
-            val left=WaterFlecks.Curtain(x,3199.75)
-            val right=WaterFlecks.Curtain(x+1,3199.75)
+            val left=WaterFlecks.Curtain(x,1599.75)
+            val right=WaterFlecks.Curtain(x+1,1599.75)
             for (i in -40..40) {
                 val t=i*.025
                 near(left.sample(1.0,t),right.sample(.0,t))
+                near(left.sample(.5,t),WaterFlecks.Curtain(x,3199.75).sample(.5,t))
                 near(left.sample(.5,t),WaterFlecks.Curtain(x,.25).sample(.5,t+.025))
+                check(left.tint(0xb644c8f6.toInt(),1.0,t,12.0)==right.tint(0xb644c8f6.toInt(),.0,t,12.0))
             }
         }
+    }
+
+    private fun waterfallFlecks() {
+        val curtain=WaterFlecks.Curtain(-3,0.0)
+        val peak=(0..1024).maxBy { curtain.sample(.25,it/128.0) }/128.0
+        check(curtain.sample(.25,peak)>.5)
+        for (launch in listOf(.0,1.25,3.0)) {
+            var previous=.0
+            for (i in 0..320) {
+                val t=i/160.0
+                val speed=WaterFlecks.fallSpeed(launch,t)
+                near(speed,hypot(launch,32*t))
+                val gain=WaterFlecks.gain(speed)
+                check(gain in .48.. .64 && gain>=previous && (i==0 || gain-previous<.004))
+                previous=gain
+            }
+        }
+        near(WaterFlecks.gain(.0),.48); near(WaterFlecks.gain(12.0),.48+.16*.42)
+        near(WaterFlecks.gain(30.0),.64)
+        for (strength in 0..255) {
+            val alpha=WaterFlecks.spillwayAlpha(strength)
+            val base=(alpha shl 24) or 0x44c8f6
+            var last=base
+            for (v in listOf(.0,12.0,30.0)) {
+                val tint=curtain.tint(base,.25,peak,v)
+                val foam=curtain.sample(.25,peak)*WaterFlecks.gain(v)
+                check(tint ushr 24 == alpha+(.17*255*foam).roundToInt())
+                check((tint ushr 16 and 255)>(last ushr 16 and 255))
+                for (shift in listOf(0,8,16,24)) check((tint ushr shift and 255) in (base ushr shift and 255)..255)
+                last=tint
+            }
+        }
+        check(curtain.tint(-1,.25,peak,100.0) ushr 24==255)
+        for (i in 0..120) {
+            val distance=i*.1
+            val t=WaterFlecks.microTime(distance)
+            near(distance,t/.6*(1+t/.6))
+            near(WaterFlecks.microSpeed(t),(1+2*t/.6)/.6)
+        }
+        println("PASS: waterfall flecks, 256 flow strengths, launch/acceleration, joins, 80 s wrap and saturated alpha")
     }
 
     private fun jetProfile() {
@@ -341,7 +383,7 @@ object FlowRenderChecks {
     }
 
     @JvmStatic fun main(args: Array<String>) {
-        coordinates(); folding(); surfaceFlecks(); jetProfile()
+        coordinates(); folding(); surfaceFlecks(); waterfallFlecks(); jetProfile()
         val frames = DoubleArray(6) { it * .5 }
         val parts = mutableListOf<Triple<Int, Double, Double>>()
         fun collect(vararg ranges: Pair<Double, Double>) {

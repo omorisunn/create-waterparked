@@ -2,6 +2,7 @@ package net.omori_sunny.create_waterparked.client.micro
 
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.math.Axis
+import net.createmod.catnip.animation.AnimationTickHolder
 import net.createmod.ponder.api.level.PonderLevel
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.MultiBufferSource
@@ -20,6 +21,7 @@ import net.omori_sunny.create_waterparked.network.MicroStatePayload.Visual
 import net.omori_sunny.create_waterparked.client.fluids.ClientFluidVisualResolver
 import net.omori_sunny.create_waterparked.client.parkwork.ParkworkClient
 import net.omori_sunny.create_waterparked.client.parkwork.WaterRibbons
+import net.omori_sunny.create_waterparked.client.ponder.ponderBuffers
 import net.omori_sunny.create_waterparked.client.water.render.WaterFlecks
 import net.omori_sunny.create_waterparked.game.flow.api.ClientFluidVisual
 import net.omori_sunny.create_waterparked.game.water.micro.stack
@@ -43,7 +45,7 @@ class MicroWaterparkRenderer : BlockEntityRenderer<MicroWaterparkBlockEntity> {
                         light: Int, overlay: Int) {
         val world = be.level ?: return
         val defer = ParkworkClient.shouldDeferWorldWater(world)
-        drawPass(be, partial, stack, buffers, light, overlay, drawSolid = true, drawTranslucent = !defer,
+        drawPass(be, partial, stack, ponderBuffers(world, buffers), light, overlay, drawSolid = true, drawTranslucent = !defer,
             translucentType = RenderType.entityTranslucent(TextureAtlas.LOCATION_BLOCKS))
         if (defer) deferred[be] = Deferred(light, overlay)
     }
@@ -77,7 +79,7 @@ class MicroWaterparkRenderer : BlockEntityRenderer<MicroWaterparkBlockEntity> {
             val mc = Minecraft.getInstance()
         val scene = world is PonderLevel
         val distance = if (scene) 0.0 else mc.gameRenderer.mainCamera.position.distanceTo(Vec3.atCenterOf(be.blockPos))
-        val time = world.gameTime.toDouble()+partial
+        val time = if (scene) AnimationTickHolder.getRenderTime(world).toDouble() else world.gameTime.toDouble()+partial
         val visuals = mutableMapOf<FluidKey,ClientFluidVisual>()
         val near = distance <= 32
         fun model(name: String) {
@@ -157,7 +159,7 @@ class MicroWaterparkRenderer : BlockEntityRenderer<MicroWaterparkBlockEntity> {
                 c.face.centerIndex != i -> 0x686868; c.mode -> 0xff9a38; else -> 0x42fcff
             },true).arrow(c.mode)
             val content = v?.content
-            val curtain = if (near && edges!=null && v?.pathFluid===PlainWater && v.path.size>=2) {
+            val curtain = if (edges != null && (v?.pathFluid ?: content) === PlainWater) {
                 val at=MicroCoord(be.blockPos.asLong(),i)
                 WaterFlecks.Curtain(at.z*c.face.dx-at.x*c.face.dz,time)
             } else null
@@ -193,7 +195,7 @@ class MicroWaterparkRenderer : BlockEntityRenderer<MicroWaterparkBlockEntity> {
                 stack.pushPose(); stack.scale(1f/3,1f/3,1f/3)
                 mesh(key,flow = flow != null)?.let { water ->
                     val path = if (flow != null) v.path else emptyList()
-                    MicroBucketSheet.draw(i,c.face,angle,fill,path,time,water::quad)
+                    MicroBucketSheet.draw(i,c.face,angle,fill,path,time,water.bucketSink(time, key === PlainWater && flow != null))
                 }
                 stack.popPose()
                 if (flow != null && drawSolid && !scene && distance <= 24) MicroParticles.track(be)
@@ -210,7 +212,8 @@ class MicroWaterparkRenderer : BlockEntityRenderer<MicroWaterparkBlockEntity> {
                     val width = if (edges != null) (edges.last-edges.first).toDouble() else if (sheet != null) 8.0 else if (shower) .72 else 1.25
                     val shift = if (edges == null) 0.0 else (edges.first+edges.last)*.5-8
                     val offset = Vec3(-c.face.dz*shift,0.0,c.face.dx*shift)
-                    water.stream(v.path,width,time,offset,sheet,near,edges,curtain)
+                    val straightUp = c.part == FOUNTAIN_NOZZLE && c.face == MicroFace.U
+                    water.stream(v.path,width,time,offset,sheet,near || straightUp,edges,curtain)
                     if (shower) for (d in MicroFace.entries) if (d.dy == 0)
                         water.stream(v.path,width,time,Vec3(d.dx*2.7,0.0,d.dz*2.7),null,true)
                     stack.popPose()
@@ -262,6 +265,9 @@ object MicroParticles {
             for ((i,frame) in be.frames.withIndex()) {
                 val v = frame?.state ?: continue
                 if (!v.paid || v.pathFluid !== PlainWater) continue
+                // The UP bit distinguishes a real impact from a straight jet's free apex.
+                val cell = be.grid[i] ?: continue
+                if (cell.part == FOUNTAIN_NOZZLE && cell.face == MicroFace.U && v.flowMask and MicroFace.U.bit == 0) continue
                 val p = v.path.lastOrNull() ?: continue
                 val at = Vec3.atLowerCornerOf(be.blockPos).add(p.x/3,p.y/3,p.z/3)
                 if (at.distanceToSqr(mc.gameRenderer.mainCamera.position) > 24*24) continue

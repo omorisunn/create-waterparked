@@ -138,7 +138,7 @@ def liquidInstanceChecks = tasks.register('liquidInstanceChecks', JavaExec) {
 }
 def parkworkTest = tasks.register('parkworkTest', JavaExec) {
     group = 'verification'
-    description = 'Checks all 18 scaled working waterpark fixtures, proxy layout, and 6000-tick conservation.'
+    description = 'Checks all 21 scaled working waterpark fixtures, proxy layout, and 6000-tick conservation.'
     dependsOn tasks.named('testClasses')
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
     mainClass = 'net.omori_sunny.create_waterparked.parkwork.ParkworkTest'
@@ -196,6 +196,8 @@ def feedbackChecks = [
     slideHandleInputTest: 'client.editor.SlideHandleInputTest',
     ragdollSlideContactTest: 'compat.ragdoll.RagdollSlideContactTest',
     facilityGogglesTest: 'parkwork.FacilityGogglesTest',
+    flumeTest: 'parkwork.FlumeTest',
+    basinModelTest: 'parkwork.BasinModelTest',
     functionalGogglesTest: 'content.FunctionalGogglesTest',
     waterDisplayTest: 'parkwork.WaterDisplayTest',
     raftSlideEntryTest: 'game.physics.RaftSlideEntryTest',

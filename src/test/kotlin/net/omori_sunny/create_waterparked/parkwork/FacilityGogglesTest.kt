@@ -127,7 +127,7 @@ object FacilityGogglesTest {
     }
 
     private fun joiningObservers() {
-        check(WorkSpec.all.size == 18)
+        check(WorkSpec.all.size == 21)
         for (spec in WorkSpec.all) {
             val cycle = WorkCycle(spec)
             for (amount in listOf(0, spec.capacity / 2, spec.capacity)) {
@@ -158,6 +158,7 @@ object FacilityGogglesTest {
         selectedSlot()
         spillwayReadings()
         joiningObservers()
-        println("PASS: 18 native tanks, kinetic wheel, 4 bucket sizes, 13 micro slots, infinite sources, spillway deltas and late joins")
+        FlumeTest.run()
+        println("PASS: 21 native tanks, kinetic wheel, 4 bucket sizes, 13 micro slots, infinite sources, spillway deltas and late joins")
     }
 }

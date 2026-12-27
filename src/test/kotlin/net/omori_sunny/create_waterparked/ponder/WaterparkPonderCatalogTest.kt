@@ -24,7 +24,8 @@ object WaterparkPonderCatalogTest {
         check(listOf(Lesson.M0, Lesson.M1, Lesson.M2, Lesson.M3).map { it.captions.size } == listOf(4, 4, 4, 5))
         shells()
         links()
-        println("PASS: leisure routes excluded, boats and tools retained, micro shells and connections checked")
+        PonderRenderTest.main(args)
+        println("PASS: leisure routes excluded, boats and tools retained, micro shells, connections and Ponder render order checked")
     }
 
     private fun shells() {
@@ -38,6 +39,10 @@ object WaterparkPonderCatalogTest {
         )
         check(single.keys + COPPER_PIPE + FLUME + FLUME_SPILLWAY == MicroPartDef.entries.toSet())
         for ((part, name) in single) check(models(part) == listOf(name to E))
+        val upright = buildList {
+            FOUNTAIN_NOZZLE.forEachShell(U, D.bit) { name, face -> add(name to face) }
+        }
+        check(upright == listOf("nozzle" to N,"nozzle_rim" to N)) { "The joint must stay on the bottom when aiming up" }
         val spillwayClosed = models(FLUME_SPILLWAY, 0)
         check(spillwayClosed == listOf("spillway" to E, "spillway_left_wall" to E, "spillway_right_wall" to E, "spillway_back_wall" to E))
         val spillwayFull = models(

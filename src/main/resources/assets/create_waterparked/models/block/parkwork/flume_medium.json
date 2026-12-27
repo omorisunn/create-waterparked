@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "create_waterparked:block/parkwork/basin",
+    "basin": "create_waterparked:block/parkwork/basin"
+  },
+  "elements": [
+    {"from":[2,3,2],"to":[14,4,14],"faces":{"up":{"texture":"#basin","uv":[4.5,0.5,7.5,3.5]}}},
+    {"from":[0,0,0],"to":[16,1,16],"faces":{"down":{"texture":"#basin","uv":[12,0,16,4]}}},
+    {"from":[0,0,0],"to":[16,16,1],"faces":{"north":{"texture":"#basin","uv":[0,4,4,8]}}},
+    {"from":[0,15,0],"to":[16,16,2],"faces":{"up":{"texture":"#basin","uv":[8,8,12,8.5]}}},
+    {"from":[2,4,1],"to":[14,16,2],"faces":{"south":{"texture":"#basin","uv":[8.5,4,11.5,7]}}},
+    {"from":[0,0,15],"to":[16,16,16],"faces":{"south":{"texture":"#basin","uv":[0,4,4,8]}}},
+    {"from":[0,15,14],"to":[16,16,16],"faces":{"up":{"texture":"#basin","uv":[8,11.5,12,12]}}},
+    {"from":[2,4,14],"to":[14,16,15],"faces":{"north":{"texture":"#basin","uv":[8.5,4,11.5,7]}}},
+    {"from":[0,0,0],"to":[1,16,16],"faces":{"west":{"texture":"#basin","uv":[0,4,4,8]}}},
+    {"from":[0,15,2],"to":[2,16,14],"faces":{"up":{"texture":"#basin","uv":[8,8.5,8.5,11.5]}}},
+    {"from":[1,4,2],"to":[2,16,14],"faces":{"east":{"texture":"#basin","uv":[8.5,4,11.5,7]}}},
+    {"from":[15,0,0],"to":[16,16,16],"faces":{"east":{"texture":"#basin","uv":[0,4,4,8]}}},
+    {"from":[14,15,2],"to":[16,16,14],"faces":{"up":{"texture":"#basin","uv":[11.5,8.5,12,11.5]}}},
+    {"from":[14,4,2],"to":[15,16,14],"faces":{"west":{"texture":"#basin","uv":[8.5,4,11.5,7]}}}
+  ]
+}

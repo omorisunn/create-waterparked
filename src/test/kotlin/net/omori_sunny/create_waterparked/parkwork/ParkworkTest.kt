@@ -5,6 +5,37 @@ import net.omori_sunny.create_waterparked.content.parkwork.WorkKind.*
 
 /** No world bootstrap. Run on a JVM with just the Kotlin standard library. */
 object ParkworkTest {
+    private fun fountains() {
+        for (size in WorkSize.entries) {
+            val spec = WorkSpec(FOUNTAIN_NOZZLE,size)
+            check(spec.jets.first().dz == -1.25*size.span)
+            check(spec.verticalJets.size == spec.jets.size)
+            for ((i,arc) in spec.jets.withIndex()) {
+                val jet = spec.verticalJets[i]
+                check(jet == arc.copy(dx=0.0,dz=0.0) && jet.straightUp && !arc.vertical)
+                check(jet.end == jet.dy*.5) { "${spec.id}: straight jet continued through the nozzle" }
+                check(jet.height(jet.end) == jet.y+jet.dy*jet.dy*.25)
+                // Repeatedly lower and raise a ceiling: choose the rising root even at the apex.
+                for (k in 0..100) {
+                    val t = jet.end*k/100.0
+                    val hit = jet.verticalHitTime(jet.height(t))
+                    check(hit.isFinite() && kotlin.math.abs(hit-t) < 1e-9)
+                    check(jet.x + jet.dx*hit == arc.x && jet.z + jet.dz*hit == arc.z)
+                }
+            }
+            val tank = WorkCycle(spec)
+            tank.fill(spec.capacity,true)
+            var fired = 0
+            while (tank.water > 0) {
+                val amount = tank.tick()
+                check(amount in 1..spec.rate)
+                fired += spec.verticalJets.indices.sumOf { portion(amount,it,spec.verticalJets.size) }
+                check(tank.water + fired == spec.capacity)
+            }
+            check(fired == spec.capacity && tank.tick() == 0)
+        }
+    }
+
     private fun bucketMotion() {
         for (capacity in listOf(500,2000,8000,18000)) {
             val half = capacity/2
@@ -31,15 +62,16 @@ object ParkworkTest {
     }
 
     @JvmStatic fun main(args: Array<String>) {
+        fountains()
         bucketMotion()
-        check(WorkSpec.all.size == 18 && WorkSpec.all.map { it.id }.distinct().size == 18)
+        check(WorkSpec.all.size == 21 && WorkSpec.all.map { it.id }.distinct().size == 21)
         for (spec in WorkSpec.all) {
             val n = spec.size.span
             val layout = spec.cells
             check(layout.first() == Cell(0,0,0))
             check(layout.all { Cell.decode(it.index) == it })
             check(layout.map { it.index }.distinct().size == layout.size)
-            check(layout.count { it.y == 0 } == if (n == 1) 1 else 9)
+            check(layout.count { it.y == 0 } == if (spec.kind == FLUME) n*n else if (n == 1) 1 else 9)
             val pixels = mutableSetOf<Pair<Int,Int>>()
             for (cell in layout) {
                 check(cell + cell.back == Cell(0,0,0))
@@ -58,8 +90,9 @@ object ParkworkTest {
                 check(structure == setOf(adjacent))
             }
             check(pixels.size == 256*n*n)
-            check(pixels.all { (x,z) -> x in 8-8*n until 8+8*n && z in 8-8*n until 8+8*n })
-            check(layout.filter { spec.hasConnection(it) } == if (spec.kind==FLUME_SPILLWAY) layout else listOf(Cell.ORIGIN))
+            val start = if (spec.kind == FLUME && n == 2) 0 else 8-8*n
+            check(pixels.all { (x,z) -> x in start until start+16*n && z in start until start+16*n })
+            check(layout.filter { spec.hasConnection(it) } == if (spec.kind==FLUME_SPILLWAY || spec.kind==FLUME) layout else listOf(Cell.ORIGIN))
             val tank = WorkCycle(spec)
             check(tank.fill(Int.MAX_VALUE,false) == spec.capacity && tank.water == 0)
             check(tank.fill(Int.MAX_VALUE,true) == spec.capacity && tank.fill(1,true) == 0)
@@ -91,7 +124,7 @@ object ParkworkTest {
             check(paths.size == when (spec.kind) {
                 SHOWERHEAD -> listOf(5,9,25)[n-1]
                 FOUNTAIN_NOZZLE -> 1 + 4*(n-1)
-                RETURN_DRAIN -> 0
+                RETURN_DRAIN, FLUME -> 0
                 else -> n*2+1
             })
             if (paths.isNotEmpty()) for (amount in 0..1500) {
@@ -151,6 +184,6 @@ object ParkworkTest {
             }
             check(captured > 0)
         }
-        println("PASS: 18 specs, clipped footprints, proxy teardown, central and spillway ports, save/reload, rotation, 6000 closed-loop ticks")
+        println("PASS: 21 specs, clipped footprints, proxy teardown, central and distributed ports, save/reload, rotation, 6000 closed-loop ticks")
     }
 }

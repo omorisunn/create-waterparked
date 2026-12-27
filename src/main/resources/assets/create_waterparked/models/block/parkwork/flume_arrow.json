@@ -1,0 +1,10 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "create_waterparked:block/parkwork/flume_valve",
+    "valve": "create_waterparked:block/parkwork/flume_valve"
+  },
+  "elements": [
+    {"from":[4,3.02,4],"to":[12,4.02,12],"faces":{"up":{"texture":"#valve","uv":[0,0,8,8]}}}
+  ]
+}

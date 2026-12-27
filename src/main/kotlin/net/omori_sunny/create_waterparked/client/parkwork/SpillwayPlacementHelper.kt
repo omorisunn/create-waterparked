@@ -27,8 +27,8 @@ internal object SpillwayPlacementHelper : IPlacementHelper {
     private val registered by lazy { PlacementHelpers.register(this) }
     fun register() = registered
     private val plans=WeakHashMap<PlacementOffset,SpillwayTransaction.Preview>()
-    override fun getItemPredicate() = Predicate<ItemStack> { ((it.item as? BlockItem)?.block as? ParkworkBlock)?.spec?.spillway==true }
-    override fun getStatePredicate() = Predicate<BlockState> { (it.block as? WorkPart)?.isSpillway==true }
+    override fun getItemPredicate() = Predicate<ItemStack> { ((it.item as? BlockItem)?.block as? ParkworkBlock)?.spec?.expandable==true }
+    override fun getStatePredicate() = Predicate<BlockState> { (it.block as? WorkPart)?.expandable==true }
     override fun getOffset(player: Player,level: Level,state: BlockState,pos: BlockPos,ray: BlockHitResult) =
         getOffset(player,level,state,pos,ray,if (matchesItem(player.mainHandItem)) player.mainHandItem else player.offhandItem)
     override fun getOffset(player: Player,level: Level,state: BlockState,pos: BlockPos,ray: BlockHitResult,stack: ItemStack): PlacementOffset {
@@ -52,7 +52,8 @@ internal object SpillwayPlacementHelper : IPlacementHelper {
             val out=Faded(buffer.getEarlyBuffer(RenderType.translucent()),alpha)
             poses.pushPose()
             poses.translate(pos.x-camera.x,pos.y-camera.y,pos.z-camera.z)
-            for (quad in SpillwayModel.preview(shell)) out.putBulkData(poses.last(),quad,1f,1f,1f,1f,LightTexture.FULL_BRIGHT,OverlayTexture.NO_OVERLAY)
+            val quads=if (shell.kind==WorkKind.FLUME_SPILLWAY) SpillwayModel.preview(shell) else BasinModel.preview(shell)
+            for (quad in quads) out.putBulkData(poses.last(),quad,1f,1f,1f,1f,LightTexture.FULL_BRIGHT,OverlayTexture.NO_OVERLAY)
             poses.popPose()
         }
     }

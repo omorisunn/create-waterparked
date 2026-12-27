@@ -173,7 +173,7 @@ internal enum class Lesson(val key: String, val set: SetPiece, val rotation: Flo
         "Split the pipe into two branches after the pump.",
         "Right-click the valve empty-handed to toggle it. Redstone closes it.",
         "Feed the shower from above. Right-click empty-handed to change the spray angle.",
-        "Feed pressurized water from below and wrench the nozzle to turn it."),
+        "Feed pressurized water from below. Use a wrench to aim the jet sideways or straight up."),
     M3("micro_return_ponder_0", SetPiece.V, 30f, "Tipping, Turning and Returning Water",
         "The bucket tips when half full (250 mB).",
         "Falling water turns the wheel. Its speed sets the redstone output.",

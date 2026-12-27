@@ -42,7 +42,8 @@ internal fun BlockGetter.spillAt(pos: BlockPos) = if (this is Level && !isLoaded
 
 /** Only immutable, cell-local inputs cross the chunk baking thread boundary. */
 internal data class SpillwayShell(val face: Direction,val n: Int,val x0: Int,val x1: Int,val z0: Int,val z1: Int,
-                                  val edges: Int,val pipes: Int,val depth: Int) {
+                                  val edges: Int,val pipes: Int,val depth: Int,
+                                  val kind: WorkKind=WorkKind.FLUME_SPILLWAY,val caps: Int=0,val root: Boolean=false) {
     val left get() = edges and 1 != 0
     val right get() = edges and 2 != 0
     val front get() = edges and 4 != 0
@@ -56,6 +57,15 @@ internal data class SpillwayShell(val face: Direction,val n: Int,val x0: Int,val
 internal data class Bridge(val id: UUID,val partner: UUID,val distance: Int) {
     fun save() = CompoundTag().also { it.putUUID("Id",id); it.putUUID("Partner",partner); it.putInt("Offset",distance) }
 }
+
+internal fun SpillwayLayout.writeFootprint(tag: CompoundTag) {
+    tag.putInt("Left",left); tag.putInt("Right",right)
+    if (kind==WorkKind.FLUME) tag.putInt("Corner",corner)
+}
+
+internal fun WorkSpec.readFootprint(tag: CompoundTag,links: Set<Int>) = runCatching {
+    SpillwayLayout(size,tag.getInt("Left"),tag.getInt("Right"),-1 in links,1 in links,kind,tag.getInt("Corner"))
+}.getOrNull()
 
 internal class SpillwayData(val be: SyncedBlockEntity) {
     val pos get() = be.blockPos
@@ -71,6 +81,7 @@ internal class SpillwayData(val be: SyncedBlockEntity) {
     var checkStructure = true
     var unknown: CompoundTag? = null
     var shell: SpillwayShell? = null
+    var joins = 0
     var frame: SpillwaySlicePayload? = null
     var lost = 0L
     var copied = false
@@ -93,26 +104,31 @@ internal class SpillwayData(val be: SyncedBlockEntity) {
     fun root(): SpillwayData? {
         val world = be.level ?: return null
         if (be.isRemoved || readOnly || copied || world.spillAt(pos) !== this || SpillwayTransaction.busy(world,pos)) return null
-        if (machine != null) return this
+        if (machine != null) return this.takeUnless { legacy }
         val root = world.spillAt(rootPos) ?: return null
-        if (root.machine == null || root.be.isRemoved || root.readOnly || root.copied || root.rev != rev || root.id != id ||
+        if (root.machine == null || root.be.isRemoved || root.readOnly || root.legacy || root.copied || root.rev != rev || root.id != id ||
             root.face != face || i !in root.layout.columns || j !in root.layout.rows ||
             be.blockState !== SpillwayCell.state(root.layout,face,root.layout.tile(i,j))) return null
         return root
     }
     fun inlet(side: Direction?): IFluidHandler? {
         val facing = face
-        if (!SpillwayLayout.inlet(facing.ordinal,side?.ordinal) || root() == null) return null
+        fun connected() = root()?.machine?.takeIf { work -> when (work.spec.kind) {
+            WorkKind.FLUME -> work.open(side)
+            WorkKind.RETURN_DRAIN -> machine != null && (side == null || side == Direction.DOWN)
+            else -> SpillwayLayout.inlet(facing.ordinal,side?.ordinal)
+        } }
+        if (connected() == null) return null
         val owner = id; val generation = rev
         return object : IFluidHandler {
-            private fun current() = if (be.isRemoved || generation != rev || owner != id || facing != face) null else root()?.machine
+            private fun current() = if (be.isRemoved || generation != rev || owner != id || facing != face) null else connected()
             override fun getTanks() = 1
             override fun getTankCapacity(tank: Int) = current()?.getTankCapacity(tank) ?: 0
             override fun getFluidInTank(tank: Int) = current()?.getFluidInTank(tank) ?: FluidStack.EMPTY
             override fun isFluidValid(tank: Int,stack: FluidStack) = current()?.isFluidValid(tank,stack) ?: false
             override fun fill(resource: FluidStack,action: FluidAction) = current()?.fill(resource,action) ?: 0
-            override fun drain(resource: FluidStack,action: FluidAction) = FluidStack.EMPTY
-            override fun drain(maxDrain: Int,action: FluidAction) = FluidStack.EMPTY
+            override fun drain(resource: FluidStack,action: FluidAction) = current()?.drain(resource,action) ?: FluidStack.EMPTY
+            override fun drain(maxDrain: Int,action: FluidAction) = current()?.drain(maxDrain,action) ?: FluidStack.EMPTY
         }
     }
     fun save(tag: CompoundTag) {
@@ -121,7 +137,7 @@ internal class SpillwayData(val be: SyncedBlockEntity) {
         data.putInt("Version",1); data.putUUID("Id",id); data.putLong("Rev",rev); data.putLong("Origin",pos.asLong())
         data.putBoolean("Copied",copied)
         if (machine != null) {
-            data.putInt("Left",layout.left); data.putInt("Right",layout.right)
+            layout.writeFootprint(data)
             for ((s,bridge) in bridges) data.put("Bridge$s",bridge.save())
             data.putBoolean("Migrating",legacy); data.putLong("Lost",lost)
         } else {
@@ -134,7 +150,11 @@ internal class SpillwayData(val be: SyncedBlockEntity) {
     fun load(tag: CompoundTag) {
         checkStructure=true; resuming=true
         shell=null; frame=null
-        if (!tag.contains("SpillwayV1")) { legacy=machine != null; return }
+        if (!tag.contains("SpillwayV1")) {
+            legacy=machine != null
+            machine?.cycle?.let { it.layout=it.layout!!.oriented(face.turn) }
+            return
+        }
         val data=tag.getCompound("SpillwayV1")
         unknown=data.copy()
         if (data.getInt("Version") != 1 || !data.hasUUID("Id") || data.getLong("Rev") !in 0 until Long.MAX_VALUE) return
@@ -148,7 +168,7 @@ internal class SpillwayData(val be: SyncedBlockEntity) {
                 if (!b.hasUUID("Id") || !b.hasUUID("Partner") || b.getInt("Offset")*s !in 3..130) return
                 bridges[s]=Bridge(b.getUUID("Id"),b.getUUID("Partner"),b.getInt("Offset"))
             }
-            work.cycle.layout=runCatching { SpillwayLayout(work.spec.size,data.getInt("Left"),data.getInt("Right"),-1 in bridges,1 in bridges) }.getOrNull() ?: return
+            work.cycle.layout=work.spec.readFootprint(data,bridges.keys) ?: return
             legacy=data.getBoolean("Migrating"); lost=data.getLong("Lost").coerceAtLeast(0)
         } else {
             i=data.getInt("I"); j=data.getInt("J")
@@ -161,14 +181,18 @@ internal class SpillwayData(val be: SyncedBlockEntity) {
         unknown=null
     }
     fun writeVisual(tag: CompoundTag) {
-        shell?.let { tag.putIntArray("Shell",intArrayOf(it.edges,it.pipes,it.depth)) }
+        shell?.let {
+            tag.putIntArray("Shell",intArrayOf(it.edges,it.pipes,it.depth))
+            if (it.kind!=WorkKind.FLUME_SPILLWAY) { tag.putInt("BasinCaps",it.caps); tag.putInt("BasinJoins",joins) }
+        }
         frame?.writeTag(tag)
     }
     fun readVisual(tag: CompoundTag) {
         val values=tag.getIntArray("Shell")
         val state=be.blockState
         if (values.size != 3 || !state.hasProperty(FACING)) return
-        shell=SpillwayCell.shell(state,values[0],values[1],values[2])
+        joins=tag.getInt("BasinJoins") and 3
+        shell=SpillwayCell.shell(state,values[0],values[1],values[2],tag.getInt("BasinCaps"))
         frame=frame?.takeIf { it.owner==id && it.rev==rev }
         SpillwaySlicePayload.fromTag(tag,pos,id,rev)?.let(::accept)
         be.requestModelDataUpdate()
@@ -180,8 +204,14 @@ internal class SpillwayData(val be: SyncedBlockEntity) {
     }
     fun ports(level: ServerLevel): Int {
         var mask=0
+        val kind=(be.blockState.block as? SpillwayCell)?.kind ?: machine!!.spec.kind
+        val flume=if (kind==WorkKind.FLUME) root()?.machine else null
         for (d in Direction.entries) {
-            if (d == face) continue
+            when (kind) {
+                WorkKind.FLUME -> if (flume?.open(d) != true) continue
+                WorkKind.RETURN_DRAIN -> if (machine==null || d!=Direction.DOWN) continue
+                else -> if (d == face) continue
+            }
             val p=pos.relative(d)
             if (!level.isLoaded(p)) continue
             val pipe=FluidPropagator.getPipe(level,p) ?: continue
@@ -211,7 +241,7 @@ class SpillwayCellEntity(pos: BlockPos,state: BlockState) : SyncedBlockEntity(Pa
     override fun readClient(tag: CompoundTag,registries: HolderLookup.Provider) { super.readClient(tag,registries); data.readVisual(tag) }
 }
 
-class SpillwayCell(properties: Properties) : WorkPart(properties), EntityBlock, IProxyHoveringInformation {
+class SpillwayCell(properties: Properties, val kind: WorkKind=WorkKind.FLUME_SPILLWAY) : WorkPart(properties), EntityBlock, IProxyHoveringInformation {
     enum class Clip(val start: Int,val end: Int) : StringRepresentable {
         LOW(0,8),FULL(0,16),HIGH(8,16);
         override fun getSerializedName() = name.lowercase()
@@ -221,12 +251,19 @@ class SpillwayCell(properties: Properties) : WorkPart(properties), EntityBlock, 
         val Z=EnumProperty.create("clip_z",Clip::class.java)
         val SIZE=IntegerProperty.create("size",2,3)
         private fun clip(a: Int,b: Int) = if (a>0) Clip.HIGH else if (b<16) Clip.LOW else Clip.FULL
-        internal fun state(layout: SpillwayLayout,face: Direction,t: SpillwayLayout.Tile) = ParkworkRegistry.cell.get().defaultBlockState()
+        internal fun state(layout: SpillwayLayout,face: Direction,t: SpillwayLayout.Tile) = when (layout.kind) {
+            WorkKind.FLUME -> ParkworkRegistry.flumeCell
+            WorkKind.RETURN_DRAIN -> ParkworkRegistry.drainCell
+            else -> ParkworkRegistry.cell
+        }.get().defaultBlockState()
             .setValue(FACING,face).setValue(SIZE,layout.size.span).setValue(X,clip(t.x0,t.x1)).setValue(Z,clip(t.z0,t.z1))
-        internal fun shell(state: BlockState,edges: Int,pipes: Int,depth: Int): SpillwayShell {
+        internal fun shell(state: BlockState,edges: Int,pipes: Int,depth: Int,caps: Int=0): SpillwayShell {
             val x=state.getOptionalValue(X).orElse(Clip.FULL); val z=state.getOptionalValue(Z).orElse(Clip.FULL)
-            val n=(state.block as? ParkworkBlock)?.spec?.size?.span ?: state.getValue(SIZE)
-            return SpillwayShell(state.getValue(FACING),n,x.start,x.end,z.start,z.end,edges,pipes,depth)
+            val spec=(state.block as? ParkworkBlock)?.spec
+            val kind=spec?.kind ?: (state.block as SpillwayCell).kind
+            val n=spec?.size?.span ?: state.getValue(SIZE)
+            return SpillwayShell(state.getValue(FACING),n,x.start,x.end,z.start,z.end,edges,pipes,depth,
+                kind,caps,spec?.basin==true)
         }
     }
     override fun createBlockStateDefinition(builder: StateDefinition.Builder<Block,BlockState>) { builder.add(FACING,X,Z,SIZE) }
@@ -240,6 +277,7 @@ class SpillwayCell(properties: Properties) : WorkPart(properties), EntityBlock, 
     override fun getInformationSource(level: Level, pos: BlockPos, state: BlockState) =
         level.spillAt(pos)?.root()?.pos ?: pos
     override fun getShape(state: BlockState,level: BlockGetter,pos: BlockPos,context: CollisionContext): VoxelShape {
+        if (kind!=WorkKind.FLUME_SPILLWAY) return (level.spillAt(pos)?.shell ?: shell(state,0,0,0)).basinShape()
         val s=shell(state,0,level.spillAt(pos)?.shell?.pipes ?: 0,0)
         val b=SpillwayLayout.Tile(0,0,s.x0,s.x1,s.z0,s.z1).bounds(s.face.turn)
         var shape=box(b[0].toDouble(),0.0,b[1].toDouble(),b[2].toDouble(),16.0,b[3].toDouble())

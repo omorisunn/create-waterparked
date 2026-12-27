@@ -32,5 +32,8 @@ object SlideWaterManager {
         val drained = be.drainWater(want)
         be.addDrainAccum(-drained.toDouble())
         if (drained < want) be.resetDrainAccum()
+        if (drained > 0 && be.slideFluid().fluid.isSame(net.minecraft.world.level.material.Fluids.WATER)) {
+            ServerWaterSimulation.deliverDrainedWaterToFlumes(level, be.blockPos, drained)
+        }
     }
 }

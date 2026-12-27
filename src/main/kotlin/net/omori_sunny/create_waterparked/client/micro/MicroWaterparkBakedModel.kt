@@ -47,7 +47,11 @@ internal inline fun MicroPartDef.forEachShell(face: MicroFace, links: Int, draw:
         }
         TIPPING_BUCKET -> draw("bucket_frame", face)
         SHOWERHEAD -> draw("showerhead", face)
-        FOUNTAIN_NOZZLE -> draw("nozzle", face)
+        FOUNTAIN_NOZZLE -> if (face == MicroFace.U) {
+            // Close the angled guide's notch without turning the inlet onto its side.
+            draw("nozzle", MicroFace.N)
+            draw("nozzle_rim", MicroFace.N)
+        } else draw("nozzle", face)
         SPLASH_WHEEL -> draw("wheel_frame", face)
         RETURN_DRAIN -> draw("drain", face)
     }

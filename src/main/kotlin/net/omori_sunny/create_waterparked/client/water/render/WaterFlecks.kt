@@ -1,6 +1,8 @@
 package net.omori_sunny.create_waterparked.client.water.render
 
 import kotlin.math.floor
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import net.omori_sunny.create_waterparked.client.water.render.LiquidAdvection.mix
 import net.omori_sunny.create_waterparked.client.water.render.LiquidAdvection.smooth
 
@@ -34,19 +36,38 @@ internal object WaterFlecks {
         return .40*smooth(.205,.345,n) + .60*smooth(.34,.47,n)
     }
 
-    /** Coarser vertex lattice on spillways. The world column survives joins and atlas wraps;
-     * the lip is time zero for both the horizontal run and the falling sheet. */
+    // Jet.height(t) is in pixels; t = 16 * seconds. All curtain jets leave horizontally.
+    fun fallSpeed(launch: Double,seconds: Double): Double {
+        val down=32*maxOf(.0,seconds)
+        return sqrt(launch*launch+down*down)
+    }
+
+    // Micro fall tracer: s = u + u² microcells, one UV cycle takes .6 seconds.
+    fun microTime(distance: Double) = .3*(sqrt(1+4*distance)-1)
+    fun microSpeed(seconds: Double) = (1+2*maxOf(.0,seconds)/.6)/.6
+    fun spillwayAlpha(strength: Int) = if (strength>0) 170+strength.coerceAtMost(255)*46/255 else 182
+
+    /** Slide rush at full descent, without motion or distance gates: even a still lip has flecks. */
+    fun gain(speed: Double): Double {
+        val rush=.42*smooth(4.0,12.0,speed)+.58*smooth(12.0,30.0,speed)
+        return .48+.16*rush
+    }
+
+    /** Use a wider cross-flow cell on the vertex lattice, but the slide's exact 1/8 s travel
+     * coordinate. Local acceleration stretches patches without shearing the clock at joins. */
     class Curtain(private val column: Int, ticks: Double) {
-        private val clock = ticks.mod(3200.0)*.05
-        fun sample(u: Double, seconds: Double) = mask((column+u)*.25,(seconds-clock)*.5)
-        fun tint(rgb: Int, u: Double, seconds: Double): Int {
-            val w = .35*sample(u,seconds)
-            if (w==.0) return rgb
-            fun channel(shift: Int): Int {
-                val c = rgb ushr shift and 255
-                return (c+((255-c)*w).toInt()) shl shift
+        private val clock = ticks.mod(1600.0)*.05
+        fun sample(u: Double, seconds: Double) = mask((column+u)*.375,seconds-clock)
+        fun tint(argb: Int, u: Double, seconds: Double, speed: Double): Int {
+            val flecks=sample(u,seconds)
+            if (flecks==.0) return argb
+            val foam=flecks*gain(speed)
+            fun channel(shift: Int, froth: Int): Int {
+                val c=argb ushr shift and 255
+                return (c+((froth-c)*foam).roundToInt()) shl shift
             }
-            return (rgb and -0x1000000) or channel(16) or channel(8) or channel(0)
+            val alpha=minOf(255,(argb ushr 24)+(.17*255*foam).roundToInt())
+            return (alpha shl 24) or channel(16,242) or channel(8,252) or channel(0,255)
         }
     }
 }

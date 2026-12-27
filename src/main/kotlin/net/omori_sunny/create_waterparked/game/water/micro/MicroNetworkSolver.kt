@@ -34,7 +34,7 @@ class MicroNetworkSolver(
         var incoming = 0
         var incomingKey: FluidKey? = null
         var sheetFlow = 0
-        var previousPath = false
+        var previousEnd: MicroPoint? = null
         var row: List<Node>? = null
         var upstream: Node? = null
         var outgoingMb = 0
@@ -236,7 +236,7 @@ class MicroNetworkSolver(
         for (a in ordered) {
             a.incoming = 0; a.outgoingMb = 0; a.impact = 0; a.incomingKey = null; a.sheetFlow = 0
             a.c.feedHosts = emptySet()
-            a.previousPath = a.c.path.isNotEmpty(); a.c.pathFluid = null; a.c.creativeFeed = false
+            a.previousEnd = a.c.path.lastOrNull(); a.c.pathFluid = null; a.c.creativeFeed = false
             a.c.flowMask = 0; a.c.path = emptyList()
         }
         // First offer recirculated water; only then spend the IN reserve.
@@ -315,6 +315,8 @@ class MicroNetworkSolver(
             val amount = if (target == null || c.part == TIPPING_BUCKET) requested else accepted
             if (amount == 0) continue
             if (amount > accepted) lost.merge(key,amount-accepted,Int::plus)
+            // Nozzles have no pipe outputs. Reuse the visual UP bit for a paid jet's impact.
+            if (trace.upwardImpact) c.flowMask = c.flowMask or MicroFace.U.bit
             c.pathFluid = key
             c.path = trace.path; a.outgoingMb += amount
             c.spilled += amount-accepted
@@ -327,7 +329,8 @@ class MicroNetworkSolver(
             val remaining = c.remaining
             val nextFlow = if (c.part == FLUME_SPILLWAY) a.sheetFlow else a.outgoingMb
             // A one-step resumption between two deferred falls is shorter than the normal sync interval.
-            c.urgentFlowChange = (c.flow > 0 && nextFlow == 0) || (a.previousPath && c.path.isEmpty()) ||
+            c.urgentFlowChange = (c.flow > 0 && nextFlow == 0) || (a.previousEnd != null && c.path.isEmpty()) ||
+                (c.part == FOUNTAIN_NOZZLE && c.face == MicroFace.U && a.previousEnd != c.path.lastOrNull()) ||
                 (c.part == TIPPING_BUCKET && c.flow == 0 && nextFlow > 0)
             c.persistedChange = a.incoming != a.outgoingMb || c.manual > 0
             c.flow = nextFlow

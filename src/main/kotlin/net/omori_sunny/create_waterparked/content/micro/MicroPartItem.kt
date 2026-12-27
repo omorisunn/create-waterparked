@@ -203,6 +203,7 @@ object MicroEdit {
             }
             GLASS_PIPE -> c.facing(when { f.dx != 0 -> MicroFace.U; f.dy != 0 -> MicroFace.N; else -> MicroFace.E })
             CREATIVE_PUMP -> c.facing(CreativePumpOrientation.wrenchRotate(f.direction,d.direction).micro)
+            FOUNTAIN_NOZZLE -> c.facing(f.nextNozzleFace())
             else -> c.facing(MicroFace.entries[(f.ordinal+1) % if (c.part.horizontal) 4 else 6])
         }
     }
@@ -235,7 +236,14 @@ object MicroEdit {
             world.captureBlockSnapshots = false
             when {
                 remove -> removeOne(world,be,player,index,true)
-                word != c.word -> { c.word = word; be.structureChanged() }
+                word != c.word -> {
+                    c.word = word
+                    if (c.part == FOUNTAIN_NOZZLE) {
+                        // A structural update can be sent before the next hydraulic step.
+                        c.path = emptyList(); c.pathFluid = null; c.flow = 0
+                    }
+                    be.structureChanged()
+                }
                 else -> { c.manual = 200; be.setChanged(); MicroWaterWorld.wake(world,pos) }
             }
         } finally { world.captureBlockSnapshots = capture }

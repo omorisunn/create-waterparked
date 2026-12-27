@@ -18,6 +18,7 @@ import net.minecraft.sounds.SoundSource
 import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING
 import net.minecraft.world.level.material.Fluids
 import net.neoforged.neoforge.capabilities.Capabilities
 import net.neoforged.neoforge.client.model.data.ModelData
@@ -97,14 +98,22 @@ internal fun WorkCycle.spillwaySyncDue(time: Long, last: IntArray) =
 class ParkworkMachine(private val be: BlockEntity) : IFluidHandler {
     private val block = be.blockState.block as ParkworkBlock
     val spec = block.spec
-    val cycle = WorkCycle(spec)
-    internal val spill = if (spec.spillway) SpillwayData(be as ParkworkBlockEntity) else null
+    val cycle = WorkCycle(spec).also { it.layout=it.layout?.oriented(facing.turn) }
+    internal val spill = if (spec.expandable) SpillwayData(be as ParkworkBlockEntity) else null
     val port = if (spec.kind == SHOWERHEAD) Direction.UP else Direction.DOWN
     private val pos = be.blockPos
     private val outlet = spec.kind == RETURN_DRAIN
-    private val canCatch = outlet || spec.kind == TIPPING_BUCKET || spec.isWheel || spec.kind == FLUME_SPILLWAY
+    private val canCatch = outlet || spec.flume || spec.kind == TIPPING_BUCKET || spec.isWheel || spec.kind == FLUME_SPILLWAY
+    internal val facing get() = be.blockState.getValue(HORIZONTAL_FACING)
+    internal fun open(side: Direction?) = side == null || side == Direction.DOWN ||
+        (side.axis.isHorizontal && !be.blockState.getValue(FlumeBlock.caps.getValue(side)))
     private var flowing = false
     var ends = IntArray(0); private set
+    internal fun resetJetPaths() {
+        // A wrench update may reach tracking players before the next discharge.
+        ends = IntArray(0)
+        sent = IntArray(0)
+    }
     var clock = 0L; private set
     private var angle = 0.0
     private var displayRpm = 0f
@@ -116,14 +125,19 @@ class ParkworkMachine(private val be: BlockEntity) : IFluidHandler {
     private val speed get() = if (be is WheelEntity) be.speed else 0f
     val signal get() = when (spec.kind) {
         SPLASH_WHEEL -> (abs(speed)*15/(8+8*spec.size.span)).roundToInt().coerceIn(0,15)
-        RETURN_DRAIN -> if (cycle.water == spec.capacity) 15 else 0
+        RETURN_DRAIN -> if (cycle.water == cycle.capacity) 15 else 0
         else -> if (flowing) 15 else 0
     }
     val analog get() = if (spec.isWheel) signal else if (cycle.water == 0) 0 else 1+cycle.water*14/cycle.capacity
-    private fun valid() = !transferring && !be.isRemoved && be.level?.isLoaded(pos) == true && spill?.readOnly != true
+    private fun valid() = !transferring && !be.isRemoved && be.level?.isLoaded(pos) == true && (spill==null || spill.root()===spill)
     private fun water(stack: FluidStack) = !stack.isEmpty && stack.fluid === Fluids.WATER && stack.isComponentsPatchEmpty
     private fun stack(n: Int) = if (n>0) FluidStack(Fluids.WATER,n) else FluidStack.EMPTY
-    private fun changed() { dirty = true; be.setChanged() }
+    internal fun changed() {
+        dirty = true
+        be.setChanged()
+        // A pipe or a spillway can deliver after this block entity has already ticked.
+        if (spec.flume) (be.level as? ServerLevel)?.let { FlumeNetwork.submit(it,pos) }
+    }
     override fun getTanks() = 1
     override fun getTankCapacity(tank: Int) = if (tank == 0 && valid()) cycle.capacity else 0
     override fun getFluidInTank(tank: Int) = stack(if (tank == 0 && valid()) cycle.water else 0)
@@ -135,7 +149,7 @@ class ParkworkMachine(private val be: BlockEntity) : IFluidHandler {
     override fun drain(resource: FluidStack, action: FluidAction) =
         if (water(resource)) drain(resource.amount,action) else FluidStack.EMPTY
     override fun drain(maxDrain: Int, action: FluidAction): FluidStack {
-        if (!outlet || !valid() || action.execute() && be.level !is ServerLevel) return FluidStack.EMPTY
+        if ((!outlet && !spec.flume) || !valid() || action.execute() && be.level !is ServerLevel) return FluidStack.EMPTY
         return stack(cycle.take(maxDrain,action.execute()).also { if (it>0 && action.execute()) changed() })
     }
     fun collectFall(amount: Int): Int {
@@ -170,15 +184,23 @@ class ParkworkMachine(private val be: BlockEntity) : IFluidHandler {
     fun tick(world: ServerLevel) {
         val now = world.gameTime
         if (spill != null) {
+            val refresh=spill.checkStructure || spill.resuming || spill.shell==null || (now+pos.asLong())%40L==0L
             if (spill.readOnly || !SpillwayTransaction.validate(world,spill)) return
-            if ((now+pos.asLong())%4L == 0L) exchangeTank(world)
-            if (!be.isRemoved) SpillwayRows.submit(world,pos)
-            return
+            if (spec.spillway) {
+                if ((now+pos.asLong())%4L == 0L) exchangeTank(world)
+                if (!be.isRemoved) SpillwayRows.submit(world,pos)
+                return
+            }
+            if (refresh) spill.refreshBasin(world)
         }
-        if (spec.size != WorkSize.MEDIUM && (now+pos.asLong())%100L == 0L && !block.intact(world,pos)) {
+        if (spill==null && spec.size != WorkSize.MEDIUM && (now+pos.asLong())%100L == 0L && !block.intact(world,pos)) {
             world.destroyBlock(pos,true); return
         }
         if ((now+pos.asLong())%4L == 0L) exchangeTank(world)
+        if (spec.flume) {
+            if (!be.isRemoved && (dirty || now%4L == 0L)) FlumeNetwork.submit(world,pos)
+            return
+        }
         if (!dirty && !flowing && cycle.phase == Phase.FILL && cycle.rpm == 0 &&
             (cycle.water == 0 || outlet || spec.kind == TIPPING_BUCKET && !cycle.readyToTip) && signal == lastSignal) return
         val phase = cycle.phase
@@ -189,6 +211,7 @@ class ParkworkMachine(private val be: BlockEntity) : IFluidHandler {
             be.updateGeneratedRotation()
             if (be.isRemoved) return
         }
+        val previousEnds = ends
         flowing = amount>0
         if (flowing) ends = ParkworkFlow.discharge(world,pos,be.blockState,spec,amount)
         else if (wasFlowing) ends = IntArray(0)
@@ -196,7 +219,8 @@ class ParkworkMachine(private val be: BlockEntity) : IFluidHandler {
             world.playSound(null,pos,SoundEvents.GENERIC_SPLASH,SoundSource.BLOCKS,.5f+.2f*spec.size.span,1f-.1f*spec.size.span)
         if (wasFlowing != flowing || flowing || cycle.phase != Phase.FILL || phase != cycle.phase || rpm != cycle.rpm) changed()
         notifySignals(world)
-        if (flowing != wasFlowing || phase != cycle.phase || dirty && now%4L == 0L) {
+        val jetChanged = spec.kind == FOUNTAIN_NOZZLE && !ends.contentEquals(previousEnds)
+        if (jetChanged || flowing != wasFlowing || phase != cycle.phase || dirty && now%4L == 0L) {
             sendSnapshot(world)
         }
     }
@@ -215,6 +239,17 @@ class ParkworkMachine(private val be: BlockEntity) : IFluidHandler {
     }
     internal fun syncSpillway(world: ServerLevel) {
         if (!be.isRemoved && cycle.spillwaySyncDue(world.gameTime, sent)) sendSnapshot(world)
+    }
+    internal fun transferTo(other: ParkworkMachine, limit: Int) {
+        if (other === this || !valid() || limit <= 0) return
+        val moved = other.collectFall(minOf(cycle.water,limit))
+        if (moved > 0) { cycle.take(moved,true); changed() }
+    }
+    internal fun syncFlume(world: ServerLevel) {
+        if (be.isRemoved || !dirty) return
+        notifySignals(world)
+        // Physics uses this same volume on the prediction and authority sides, including the last mB.
+        if (!be.isRemoved) sendSnapshot(world)
     }
     internal fun settle(world: ServerLevel, active: Boolean) {
         if (flowing != active || active) changed()
@@ -250,6 +285,8 @@ class ParkworkMachine(private val be: BlockEntity) : IFluidHandler {
     }
     private fun unpackEnds(data: IntArray): IntArray {
         if (spec.spillway || data.size != 5+spec.jets.size) return IntArray(0)
+        // Keep the wider arc range on receipt: the new cutoff can precede its blockstate packet.
+        // Each renderer clamps it to the currently selected jet before sampling.
         return IntArray(spec.jets.size) { i ->
             val limit = (spec.jets[i].end*ParkworkFlow.STEPS).roundToInt()
             data[i+5].coerceIn(-limit,limit)
