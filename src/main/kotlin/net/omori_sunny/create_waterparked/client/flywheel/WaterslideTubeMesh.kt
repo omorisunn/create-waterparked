@@ -20,6 +20,7 @@ import dev.silvergold.simulatedcoasters.track.CoasterOpenEndExtension
 import dev.silvergold.simulatedcoasters.track.anchor.CoasterAnchorpointBlockEntity
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.client.compat.IrisColorwheelCompat
+import net.omori_sunny.create_waterparked.client.fusion.TileRect
 import net.omori_sunny.create_waterparked.config.ModClientConfig
 import net.omori_sunny.create_waterparked.config.ModConfig
 import net.omori_sunny.create_waterparked.content.waterslide.PlacedSector
@@ -28,6 +29,7 @@ import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlo
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSupportPart
 import net.omori_sunny.create_waterparked.game.flow.solver.SupportFace
 import net.omori_sunny.create_waterparked.game.flow.solver.SupportGeometry
+import net.omori_sunny.create_waterparked.game.flow.solver.SupportUV
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorConfig
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorLayout
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
@@ -1006,7 +1008,7 @@ object WaterslideTubeMesh {
         if (!visible) return@buildList
         add(be.supportMaterial(WaterslideSupportPart.BEAM))
         add(be.supportMaterial(WaterslideSupportPart.BRACKET))
-        add(ModConfig.wallThickness()); add(ModConfig.defaultSlideRadius())
+        add(ModConfig.wallThickness()); add(ModConfig.defaultSlideRadius()); add(ModClientConfig.fusionConnectedTextures())
         fun endpoint(anchor: WaterslideAnchorBlockEntity) {
             add(anchor.radius)
             for (pos in anchor.anchorPeerCurvesView.keys) {
@@ -1072,8 +1074,7 @@ object WaterslideTubeMesh {
         }
     }
 
-    private class SupportSkin(val sprite: TextureAtlasSprite, val tint: Int, val glass: Boolean,
-                              val uAxis: Vec3, val vAxis: Vec3)
+    private class SupportSkin(val sprite: TileRect, val tint: Int, val glass: Boolean, val swap: Boolean)
 
     private fun skin(level: Level, be: WaterslideAnchorBlockEntity, state: BlockState, dir: Direction): SupportSkin {
         val mc = Minecraft.getInstance()
@@ -1081,27 +1082,19 @@ object WaterslideTubeMesh {
         val seed = state.getSeed(be.blockPos)
         val quad = model.getQuads(state, dir, RandomSource.create(seed), ModelData.EMPTY, null).firstOrNull()
             ?: model.getQuads(state, null, RandomSource.create(seed), ModelData.EMPTY, null).firstOrNull { it.direction == dir }
-        val sprite = quad?.sprite ?: model.getParticleIcon(ModelData.EMPTY)
+        val raw = quad?.sprite ?: model.getParticleIcon(ModelData.EMPTY)
+        val tiles = net.omori_sunny.create_waterparked.client.fusion.FusionCompat.tiles(raw)
+        val sprite = tiles?.isolated ?: TileRect(raw)
         val tint = if (quad != null && quad.isTinted) mc.blockColors.getColor(state, level, be.blockPos, quad.tintIndex) else -1
-        val glass = model.getRenderTypes(state, RandomSource.create(seed), ModelData.EMPTY).contains(RenderType.translucent())
-        // Read the baked texture axes as well as the sprite: rotating a log can rotate its side grain.
-        val normal = Vec3.atLowerCornerOf(dir.normal)
-        val u = if (dir.axis == Direction.Axis.Y) Vec3(1.0, 0.0, 0.0) else Vec3(0.0, 1.0, 0.0).cross(normal)
-        fun axis(offset: Int, fallback: Vec3): Vec3 {
-            val data = quad?.vertices ?: return fallback
+        val glass = tiles?.translucent == true || model.getRenderTypes(state, RandomSource.create(seed), ModelData.EMPTY).contains(RenderType.translucent())
+        // Preserve quarter-turns of a rotated copycat material, never project the actual mesh
+        // onto the baked block face. Both reference faces (NORTH and UP) have horizontal X.
+        val swap = quad?.vertices?.let { data ->
             val stride = data.size / 4
-            fun value(i: Int, k: Int) = Float.fromBits(data[i * stride + k]).toDouble()
-            val low = (0..3).minOf { value(it, offset) }
-            val high = (0..3).maxOf { value(it, offset) }
-            if (high - low < 1e-9) return fallback
-            var sum = Vec3.ZERO
-            for (i in 0..3) {
-                val sign = if (value(i, offset) > (low + high) * .5) 1.0 else -1.0
-                sum = sum.add(value(i, 0) * sign, value(i, 1) * sign, value(i, 2) * sign)
-            }
-            return if (sum.lengthSqr() > 1e-8) sum.normalize() else fallback
-        }
-        return SupportSkin(sprite, tint, glass, axis(4, u), axis(5, u.cross(normal)))
+            fun span(i: Int, k: Int) = abs(Float.fromBits(data[i * stride + k]) - Float.fromBits(data[k]))
+            (span(1, 0) > span(3, 0)) != (span(1, 4) > span(3, 4))
+        } ?: false
+        return SupportSkin(sprite, tint, glass, swap)
     }
 
     private fun bakeSupport(level: Level, be: WaterslideAnchorBlockEntity, faces: List<SupportFace>): List<SupportBatch> {
@@ -1111,16 +1104,15 @@ object WaterslideTubeMesh {
         val groups = linkedMapOf<Triple<WaterslideSupportPart, Int, Boolean>, MutableList<V>>()
         for (face in faces) {
             val state = be.supportMaterial(face.part)
-            SupportTriangles.each(face, origin) { a, b, c, normal ->
-                val dir = Direction.getNearest(normal.x, normal.y, normal.z)
-                val skin = skins.getOrPut(state to dir) { skin(level, be, state, dir) }
-                val sprite = skin.sprite
-                val out = groups.getOrPut(Triple(face.part, skin.tint, skin.glass)) { ArrayList() }
-                SupportTriangles.tile(a, b, c, skin.uAxis, skin.vAxis) { p, u, v ->
-                    out += V(p.x.toFloat(), p.y.toFloat(), p.z.toFloat(), 1f, 1f, 1f, 1f,
-                        Mth.lerp(u, sprite.u0, sprite.u1), Mth.lerp(v, sprite.v0, sprite.v1), 0, 0,
-                        normal.x.toFloat(), normal.y.toFloat(), normal.z.toFloat())
-                }
+            val dir = if (face.chart?.endCap == true) Direction.UP else Direction.NORTH
+            val skin = skins.getOrPut(state to dir) { skin(level, be, state, dir) }
+            val sprite = skin.sprite
+            val out = groups.getOrPut(Triple(face.part, skin.tint, skin.glass)) { ArrayList() }
+            SupportTriangles.emit(face, origin) { p, normal, u, v ->
+                out += V(p.x.toFloat(), p.y.toFloat(), p.z.toFloat(), 1f, 1f, 1f, 1f,
+                    SupportTriangles.atlas(if (skin.swap) v else u, sprite.u0, sprite.u1),
+                    SupportTriangles.atlas(if (skin.swap) u else v, sprite.v0, sprite.v1), 0, 0,
+                    normal.x.toFloat(), normal.y.toFloat(), normal.z.toFloat())
             }
         }
         return groups.mapNotNull { (key, vertices) ->
@@ -1166,60 +1158,79 @@ object WaterslideTubeMesh {
     ): Model = emptySupport
 }
 
-/** Both consumers use QUADS. Pad triangles with a repeated last vertex; never flip the AC diagonal. */
+/** Both consumers use QUADS. Clip in chart space before folding, including for shader packs that
+ * sample the atlas directly. All fragments remain on the same two AC triangles used for hits. */
 internal object SupportTriangles {
-    fun each(face: SupportFace, origin: Vec3, emit: (Vec3, Vec3, Vec3, Vec3) -> Unit) {
-        val a = face.a.subtract(origin)
-        val c = face.c.subtract(origin)
-        fun triangle(y: Vec3, z: Vec3) {
-            val n = y.subtract(a).cross(z.subtract(a))
-            val length = n.length()
-            if (!length.isFinite() || length < 1e-12) return
-            // The secondary strip runs backwards. Like SupportFace.hit, expose the normal facing
-            // the viewer; culling keeps just one winding, including on translucent materials.
-            emit(a, y, z, n.scale(1.0 / length))
-            emit(a, z, y, n.scale(-1.0 / length))
-        }
-        triangle(face.b.subtract(origin), c)
-        triangle(c, face.d.subtract(origin))
+    private class Vertex(val p: Vec3, val n: Vec3, val u: Double, val v: Double) {
+        fun lerp(q: Vertex, t: Double) = Vertex(p.lerp(q.p, t), n.lerp(q.n, t),
+            u + (q.u - u) * t, v + (q.v - v) * t)
     }
 
-    // Split each original triangle on block texture boundaries in its own plane. Repeating by
-    // wrapping vertex UVs alone would stretch the last tile or bleed into adjacent atlas sprites.
-    fun tile(a: Vec3, b: Vec3, c: Vec3, u: Vec3, v: Vec3, emit: (Vec3, Float, Float) -> Unit) {
-        fun split(poly: List<Vec3>, axis: Vec3, visit: (List<Vec3>, Double) -> Unit) {
-            var min = floor(poly.minOf { it.dot(axis) })
-            val max = poly.maxOf { it.dot(axis) }
-            var rest = poly
-            while (min + 1.0 < max) {
-                val left = ArrayList<Vec3>(5)
-                val right = ArrayList<Vec3>(5)
-                var p = rest.last()
-                var d = p.dot(axis) - (min + 1.0)
-                for (q in rest) {
-                    val e = q.dot(axis) - (min + 1.0)
-                    if (d * e < 0.0) {
-                        val cut = p.lerp(q, d / (d - e))
-                        left += cut; right += cut
+    fun atlas(t: Float, lo: Float, hi: Float): Float {
+        // Keep the integer fold just inside the sprite even after GPU interpolation/rounding.
+        val pad = (hi - lo) / 4096f
+        return Mth.lerp(t, lo, hi).coerceIn(max(lo + pad, Math.nextUp(lo)), min(hi - pad, Math.nextDown(hi)))
+    }
+
+    private fun mirror(s: Double): Float = abs(s - 2.0 * floor((s + 1.0) * .5)).toFloat().coerceIn(0f, 1f)
+
+    private fun split(poly: List<Vertex>, value: (Vertex) -> Double, visit: (List<Vertex>) -> Unit) {
+        var border = floor(poly.minOf(value) + 1e-8) + 1.0
+        val max = poly.maxOf(value)
+        var rest = poly
+        while (border < max - 1e-8) {
+            val left = ArrayList<Vertex>(5)
+            val right = ArrayList<Vertex>(5)
+            fun distance(v: Vertex) = (value(v) - border).let { if (abs(it) < 1e-8) 0.0 else it }
+            var p = rest.last()
+            var d = distance(p)
+            for (q in rest) {
+                val e = distance(q)
+                if (d * e < 0.0) {
+                    val cut = p.lerp(q, d / (d - e))
+                    left += cut; right += cut
+                }
+                if (e <= 0.0) left += q
+                if (e >= 0.0) right += q
+                p = q; d = e
+            }
+            if (left.size >= 3) visit(left)
+            rest = right
+            border += 1.0
+        }
+        if (rest.size >= 3) visit(rest)
+    }
+
+    fun emit(face: SupportFace, origin: Vec3, emit: (Vec3, Vec3, Float, Float) -> Unit) {
+        val chart = requireNotNull(face.chart)
+        val normal = face.c.subtract(face.a).cross(face.d.subtract(face.b))
+        val size = normal.length()
+        if (!size.isFinite() || size < 1e-12) return
+        val flat = normal.scale(1.0 / size)
+        fun corner(p: Vec3, uv: SupportUV) = Vertex(p.subtract(origin), uv.normal ?: flat, uv.u, uv.v)
+        val a = corner(face.a, chart.a); val b = corner(face.b, chart.b)
+        val c = corner(face.c, chart.c); val d = corner(face.d, chart.d)
+        fun vertex(p: Vertex) = emit(p.p, p.n.normalize(), mirror(p.u), mirror(p.v))
+        fun sameTile(lo: Double, hi: Double) = hi <= floor(lo + 1e-8) + 1.0 + 1e-8
+        if (sameTile(minOf(a.u,b.u,c.u,d.u), maxOf(a.u,b.u,c.u,d.u)) &&
+            sameTile(minOf(a.v,b.v,c.v,d.v), maxOf(a.v,b.v,c.v,d.v))) {
+            vertex(a); vertex(b); vertex(c); vertex(d)
+            return
+        }
+        fun triangle(y: Vertex, z: Vertex) {
+            split(listOf(a, y, z), { it.u }) { strip ->
+                split(strip, { it.v }) { polygon ->
+                    for (i in 1 until polygon.lastIndex) {
+                        val p = polygon[0]; val q = polygon[i]; val r = polygon[i+1]
+                        if (q.p.subtract(p.p).cross(r.p.subtract(p.p)).lengthSqr() < 1e-24) continue
+                        // Two real triangles, not a duplicated vertex. Colorwheel computes tangents
+                        // from the first three vertices; Iris also sees a well-defined quad normal.
+                        vertex(p); vertex(q); vertex(q.lerp(r, .5)); vertex(r)
                     }
-                    if (e <= 0.0) left += q
-                    if (e >= 0.0) right += q
-                    p = q; d = e
-                }
-                if (left.size >= 3) visit(left, min)
-                rest = right
-                min += 1.0
-            }
-            if (rest.size >= 3) visit(rest, min)
-        }
-        split(listOf(a, b, c), u) { strip, u0 ->
-            split(strip, v) { polygon, v0 ->
-                fun vertex(p: Vec3) = emit(p, (p.dot(u) - u0).toFloat().coerceIn(.0005f, .9995f),
-                    (p.dot(v) - v0).toFloat().coerceIn(.0005f, .9995f))
-                for (i in 1 until polygon.lastIndex) {
-                    vertex(polygon[0]); vertex(polygon[i]); vertex(polygon[i + 1]); vertex(polygon[i + 1])
                 }
             }
         }
+        triangle(b, c)
+        triangle(c, d)
     }
 }

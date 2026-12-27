@@ -7,7 +7,8 @@
 void flw_instanceVertex(in FlwInstance i) {
     vec3 worldPos = flw_vertexPos.xyz + i.origin;
     flw_vertexPos = vec4(worldPos, 1.0);
-    flw_vertexNormal = flw_vertexNormal;
+    // FullVertexView packs the supplied unit normal into signed bytes.
+    flw_vertexNormal = normalize(flw_vertexNormal);
     flw_vertexColor = i.color;
     flw_vertexOverlay = i.overlay;
     flw_vertexLight = vec2(i.light) / 256.0;

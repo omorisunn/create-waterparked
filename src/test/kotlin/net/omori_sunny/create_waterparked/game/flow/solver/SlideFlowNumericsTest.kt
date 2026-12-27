@@ -210,6 +210,7 @@ object SlideFlowNumericsTest {
         gravity()
         anchorEdits()
         sectorEdits()
+        SupportGeometryTest.run()
         fun near(a: Double, b: Double, tolerance: Double = 1e-7) = check(abs(a - b) <= tolerance) { "$a != $b" }
         // An unchanged snapshot must not suppress recreation of lost liquid instances.
         val shape = Any()
