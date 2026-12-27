@@ -44,7 +44,11 @@ object SplashMotion {
     // Credits are individual particles, not batches. At default density a fast near stream spans
     // consecutive ticks; distant or slow rates keep their fraction rather than forcing a minimum.
     fun intakeRate(energy: Double, flux: Double) = .16 + .29*energy + min(.11, flux*.06)
-    fun edgeRate(v: Double, length: Double) = (.052 + .26*energy(v))*sqrt(length/6).coerceIn(.55,1.6)
+    /** Credits per side per tick. Integrate over wet arc length, not the number of mesh rows. */
+    fun edgeRate(v: Double, length: Double): Double {
+        val u = max(.0, abs(v)-.35)
+        return .8 * u*u / (144 + u*u) * (length/6)
+    }
     fun bendRate(energy: Double, power: Double) = .12 + .18*energy + .25*power
     fun lipRate(energy: Double) = .14 + .38*energy
     fun landingRate(power: Double) = .31 + .32*power
@@ -129,6 +133,73 @@ object SplashMotion {
         val rise = min(1.0, t*4)
         val fall = max(.0, (t-.25)/.75)
         return (.16 + .84*rise*(2-rise))*(1-.94*fall*fall)
+    }
+}
+
+/** Snapshot of the two transformed edges already sampled by the contact grid. Pick directly from
+ * the local rate distribution: a fast row can never pay for a droplet on a stationary one. */
+internal class RimBand(capacity: Int) {
+    private val x = DoubleArray(2*capacity); private val y = DoubleArray(x.size); private val z = DoubleArray(x.size)
+    private val velocity = DoubleArray(capacity); private val rate = DoubleArray(capacity)
+    private val cumulative = DoubleArray(capacity)
+    var size = 0; private set
+
+    fun clear() { size = 0 }
+
+    fun add(lx: Double, ly: Double, lz: Double, rx: Double, ry: Double, rz: Double,
+            signedV: Double, depth: Double, length: Double) {
+        val i = size++; val j = 2*i
+        x[j] = lx; y[j] = ly; z[j] = lz
+        x[j+1] = rx; y[j+1] = ry; z[j+1] = rz
+        velocity[i] = signedV
+        rate[i] = SplashMotion.edgeRate(signedV,length) * ((depth-.001)/.024).coerceIn(.0,1.0)
+    }
+
+    /** Both banks use independent fractional clocks. Alternate who goes first on a tight budget. */
+    inline fun emit(start: Int, end: Int, key: Long, section: Int, phases: FxPhases, tick: Long,
+                    density: Double, rate: Double, cx: Double, cy: Double, cz: Double, out: SplashCoordinates,
+                    request: (row: Int, side: Int, source: Long, id: Long, ordinal: Int) -> Unit) {
+        for (j in 0..1) {
+            val side = j xor (tick.toInt() and 1)
+            val amount = weigh(start,end,side,cx,cy,cz)
+            if (amount <= .0) continue
+            val source = key xor (0x1e4bL+side*137L)
+            val id = FxKeys.fold(source,section.toLong())
+            val count = phases.emit(id,tick,amount,density,min(40.0,rate))
+            repeat(count) { k ->
+                val ordinal = phases.ordinal+k
+                val i = pick(start,end,side,SplashMotion.along(id,ordinal),out)
+                request(i,side,source,id,ordinal)
+            }
+        }
+    }
+
+    private fun weigh(start: Int, end: Int, side: Int, cx: Double, cy: Double, cz: Double): Double {
+        var sum = .0
+        for (i in start until end) {
+            val j = 2*i+side
+            val dx = x[j]-cx; val dy = y[j]-cy; val dz = z[j]-cz
+            val d2 = dx*dx+dy*dy+dz*dz
+            if (d2 < 48*48) {
+                val lod = ((48-sqrt(d2))/38).coerceAtMost(1.0)
+                sum += rate[i]*lod*lod
+            }
+            cumulative[i] = sum
+        }
+        return sum
+    }
+
+    /** Call only after a positive weight. Skip zero-weight plateaus including a dry first row. */
+    private fun pick(start: Int, end: Int, side: Int, fraction: Double, out: SplashCoordinates): Int {
+        val target = fraction*cumulative[end-1]
+        var lo = start; var hi = end-1
+        while (lo < hi) {
+            val mid = (lo+hi) ushr 1
+            if (cumulative[mid] <= target) lo = mid+1 else hi = mid
+        }
+        val j = 2*lo+side
+        out.x = x[j]; out.y = y[j]; out.z = z[j]; out.speed = velocity[lo]
+        return lo
     }
 }
 

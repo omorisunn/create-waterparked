@@ -146,7 +146,7 @@ internal class FxEmitter : SlideFxPool.Constraint {
     fun request(a: FxPoint, route: Long, source: Long, layer: Int, seed: Long, side: Double = 0.0,
                 power: Double = 1.0, priority: Boolean = false, inward: Boolean = false, scale: Double = 1.0,
                 maxTicks: Int = Int.MAX_VALUE, stream: Boolean = false, strand: Boolean = false,
-                distantImpact: Boolean = false) {
+                distantImpact: Boolean = false, rim: Boolean = false) {
         if (!enabled || !power.isFinite() || power <= 0 || minimal && !priority ||
             !visible(a.x,a.y,a.z,1.5,SlideFxPool.range(layer,distantImpact))) return
         if (strand) {
@@ -161,8 +161,8 @@ internal class FxEmitter : SlideFxPool.Constraint {
                 category == FluidCategory.GENERIC || (category == FluidCategory.CHOCOLATE || category == FluidCategory.HONEY) && mix(seed) and 15 != 0)) return
         if ((kind == WAKE || kind == FIZZ) && (d >= 32 || detail > 0 && d > 16)) return
         if (kind == CROWN && (minimal || d > 40 || detail > 1 && d > 16)) return
-        if (d >= 32 && !priority && !distantImpact && kind != RING && mix(seed) and 1 == 0) return
-        val i = budget.request(route, source, if (kind == MIST || distantImpact) 2 else if (priority) 0 else 1,
+        if (d >= 32 && !priority && !distantImpact && !rim && kind != RING && mix(seed) and 1 == 0) return
+        val i = if (rim) budget.requestRim(source) else budget.request(route, source, if (kind == MIST || distantImpact) 2 else if (priority) 0 else 1,
             1 + (if (d < 16) 2 else if (d < 32) 1 else 0) + if (power > 1 || abs(a.speed) > 12) 1 else 0)
         if (i < 0) return
         requestCount = i + 1
@@ -177,7 +177,7 @@ internal class FxEmitter : SlideFxPool.Constraint {
         q.sprite[i] = -1; specs[i] = a.fluid; runs[i] = a.run
         q.strand[i] = strand; continuous[i] = stream; domains[i] = if (category == FluidCategory.WATER) a.domain else null
         // Detached spray must survive crossing the wet span's end and the very narrow rim.
-        edges[i] = if (kind == DROP || SlideFxPool.surface(kind) || kind == CROWN) a.field?.edge else null
+        edges[i] = if (!rim && (kind == DROP || SlideFxPool.surface(kind) || kind == CROWN)) a.field?.edge else null
     }
 
     /** Vanilla /particle commands also pass through the shared caps when the batch is installed. */

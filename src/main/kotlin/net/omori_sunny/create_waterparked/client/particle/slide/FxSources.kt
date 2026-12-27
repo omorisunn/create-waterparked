@@ -31,6 +31,7 @@ internal class FxSources(private val fx: FxEmitter) {
     private val later = FxPoint()
     private val sample = FxPoint()
     private val strip = JetSample()
+    private val rimPhases = FxPhases()
     private val cargoVisitor: (Long, SlideEdgeKey, Double) -> Unit = ::cargo
     private val history = LongArray(2048) { Long.MIN_VALUE }
     private val previousS = DoubleArray(history.size)
@@ -68,7 +69,7 @@ internal class FxSources(private val fx: FxEmitter) {
 
     private fun edgeKey(edge: SlideEdgeKey) = FxKeys.edge(spaceKey(edge.space),edge.primaryStart,edge.primaryEnd,edge.branch)
     private fun route(f: SlideSurfaceField, span: WetSpan) = if (span.sourceId != 0L) span.sourceId else edgeKey(f.edge)
-    fun clear() { history.fill(Long.MIN_VALUE); previousEdge.fill(null); streams.clear() }
+    fun clear() { history.fill(Long.MIN_VALUE); previousEdge.fill(null); streams.clear(); rimPhases.clear() }
 
     private fun flow(id: Long, rate: Double, distance: Double = fx.distance(p)) =
         phases.emit(id, tick, rate, fx.density, fx.rate, distance, smooth = true)
@@ -224,10 +225,7 @@ internal class FxSources(private val fx: FxEmitter) {
                 val join = if (atEnd) f.junctions.any { it.anchor == anchor && it.runId == span.runId }
                     else prev != null && (if (forward) prev.s1 else prev.s0) == start
                 if (!join) intake(f,span,key xor 117L,route)
-                if (open) {
-                    rim(f,span,key,route,sqrt(d2))
-                    bends(f,span,key,route)
-                }
+                if (open) bends(f,span,key,route)
             }
             if ((record?.jetBounds?.distanceToSqr(fx.camera.position) ?: Double.MAX_VALUE) < 4096)
                 for (j in f.exits.indices) jet(f,f.exits[j],edge,j)
@@ -371,23 +369,29 @@ internal class FxSources(private val fx: FxEmitter) {
         }
     }
 
-    /** Probe speed cheaply each tick. Sample the narrow inner rim only on earned credits. */
-    private fun rim(f: SlideSurfaceField, span: WetSpan, key: Long, route: Long, distance: Double) {
-        for (j in 0..1) {
-            val id = key xor (0x1e4bL+j*137L)
-            val s = SplashMotion.edgeArc(span.s0,span.s1,id,tick.toInt())
-            val v = span.signedSpeedAt(s) ?: continue
-            val amount = SplashMotion.edgeRate(v,span.arc.length)
-            // Approximate LOD between expensive cross-section samples; final position is culled again.
-            val count = flow(id,amount,distance)
-            repeat(count) { k ->
-                val ordinal = phases.ordinal+k
-                val arc = SplashMotion.edgeArc(span.s0,span.s1,id,ordinal)
-                if (!p.sample(input,f,arc,SplashMotion.rimSide(j.toDouble(),id,ordinal))) return@repeat
+    /** Open and covered tubes share the solver's clipped waterline. Rotate the first section and
+     * first side so a crowded view never permanently favours the same end or bank. */
+    fun rims(grid: FxContactGrid) {
+        if (fx.minimal || grid.rimCount == 0) return
+        val eye = fx.camera.position
+        val offset = (SplashMotion.along(0x1e4bL,tick.toInt())*grid.rimCount).toInt()
+        for (n in 0 until grid.rimCount) {
+            if (!fx.budget.acceptsRim) break
+            val group = (offset+n)%grid.rimCount
+            val start = grid.rimGroups[group]; val end = grid.rimGroups[group+1]
+            val f = grid.rimFields[start] ?: continue
+            val index = grid.rimSpans[start]; val span = f.wetSpans[index]
+            val key = FxKeys.channel(edgeKey(f.edge),span.runId,index)
+            grid.rims.emit(start,end,key,grid.rimSections[group],rimPhases,tick,fx.density,fx.rate,
+                eye.x,eye.y,eye.z,p) { i,side,source,id,ordinal ->
+                val a = grid.rimSamples[i] ?: return@emit
+                if (!p.rim(input,f,grid.rimArcs[i],side,a)) return@emit
                 val e = SplashMotion.energy(p.speed)
-                val sign = j*2.0-1
-                val size = SplashMotion.rimScale(id,ordinal,false)
-                fx.request(p,route,id,SplashMotion.rimLayer(e),tick*7+k,sign,.45+e*.66,scale=size,stream=true)
+                val size = SplashMotion.rimScale(id,ordinal,false) + .18*e
+                // N × T points right even in reverse flow. Throw both banks into the trough.
+                val layer = if (f.edge.space is FlowSpaceKey.Main) SplashMotion.rimLayer(e) else SKIM
+                fx.request(p,key,source,layer,id+ordinal,1.0-2*side,.55+e*.72,
+                    scale=size,maxTicks=7,stream=true,rim=true)
             }
         }
     }

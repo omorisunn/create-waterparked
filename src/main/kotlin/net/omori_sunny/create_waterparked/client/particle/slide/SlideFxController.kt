@@ -164,6 +164,7 @@ object SlideFxController : SlideFxSink {
             for (i in 0 until commandCount) {
                 val a = commands[i]; fx.legacy(a[0],a[1],a[2],a[3],a[4],a[5],a[6].toInt())
             }
+            sources.rims(grid)
         }
         if (active) fx.finish() // even a skipped catch-up tick must retire stale fusion links
         commandCount = 0

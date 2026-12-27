@@ -20,6 +20,10 @@ class SlideSplashBudget {
     private val source = IntArray(REQUESTS)
     private val sourceIds = LongArray(REQUESTS * 2)
     private val sourceCount = IntArray(sourceIds.size)
+    private val rim = IntArray(64)
+    private var rimCount = 0
+    private var rimLimit = 0
+    internal val acceptsRim get() = rimLimit > 0 && rimCount < rim.size && count < REQUESTS
     private var lanes = 0
     private var cursor = 0
     private var count = 0
@@ -65,6 +69,7 @@ class SlideSplashBudget {
     fun begin(perTick: Int, perFrame: Int, free: Int, perSource: Int) {
         limit = minOf(perTick, perFrame.coerceAtLeast(0) - frameBirths, free).coerceIn(0, REQUESTS)
         single = perSource.coerceAtLeast(0)
+        rimCount = 0; rimLimit = minOf(16,limit/3,free/8)
         count = 0; lanes = 0; granted = 0; overflow = 0
         sourceCount.fill(-1); head.fill(-1); served.fill(0); requested.fill(0); capped.fill(0)
     }
@@ -77,13 +82,25 @@ class SlideSplashBudget {
         if (l == LANES) { overflow++; return -1 }
         if (l == lanes) { lanes++; lane[l] = route; weight[l] = 1 }
         weight[l] = maxOf(weight[l], importance.coerceIn(1, 4)); requested[l]++
-        var slot = mix(id) and sourceIds.lastIndex
-        while (sourceCount[slot] >= 0 && sourceIds[slot] != id) slot = (slot + 1) and sourceIds.lastIndex
-        if (sourceCount[slot] < 0) { sourceIds[slot] = id; sourceCount[slot] = 0 }
-        source[count] = slot
+        source[count] = sourceSlot(id)
         val q = l * 3 + priority
         if (head[q] < 0) head[q] = count else next[tail[q]] = count
         tail[q] = count; next[count] = -1
+        return count++
+    }
+
+    private fun sourceSlot(id: Long): Int {
+        var slot = mix(id) and sourceIds.lastIndex
+        while (sourceCount[slot] >= 0 && sourceIds[slot] != id) slot = (slot + 1) and sourceIds.lastIndex
+        if (sourceCount[slot] < 0) { sourceIds[slot] = id; sourceCount[slot] = 0 }
+        return slot
+    }
+
+    /** Submitted last. Never add a route, change its weight, or compete in the event passes. */
+    internal fun requestRim(id: Long): Int {
+        if (!acceptsRim) return -1
+        source[count] = sourceSlot(id)
+        rim[rimCount++] = count
         return count++
     }
 
@@ -101,9 +118,9 @@ class SlideSplashBudget {
     }
 
     fun resolve() {
-        if (lanes == 0 || limit == 0) return
-        val start = cursor % lanes
-        cursor = (start + 1) % lanes
+        if (limit == 0) return
+        val start = cursor % maxOf(1,lanes)
+        if (lanes > 0) cursor = (start + 1) % lanes
         // Reserve at most 24 in circular passes. Borrow unused priority slots immediately.
         repeat(4) {
             for (k in 0 until lanes) {
@@ -123,6 +140,13 @@ class SlideSplashBudget {
                 }
                 if (before == granted) break
             }
+        }
+        val rimEnd = minOf(limit,granted + rimLimit)
+        for (j in 0 until rimCount) {
+            if (granted >= rimEnd) break
+            val i = rim[j]; val s = source[i]
+            if (sourceCount[s] >= single) continue
+            sourceCount[s]++; winner[granted++] = i
         }
         frameBirths += granted
         limit = 0

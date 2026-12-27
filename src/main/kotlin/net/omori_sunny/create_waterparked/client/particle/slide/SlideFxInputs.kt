@@ -48,17 +48,28 @@ internal class FxPoint : SplashCoordinates() {
     }
 
     fun sample(input: SlideFxInputs, f: SlideSurfaceField, arc: Double, side: Double, bottom: Boolean = false): Boolean {
-        mouthEnd = null
         val a = ClientFlowViews.surface(f, arc, side) ?: return false
-        val space = f.edge.space
         val local = if (bottom) a.bottom else a.surface
-        val p = input.position(space, local) ?: return false
+        val p = input.position(f.edge.space, local) ?: return false
+        x = p.x; y = p.y; z = p.z
+        return fromSurface(input,f,arc,side,a,local)
+    }
+
+    /** The grid has already transformed the chosen edge into x/y/z. Evaluate carrier velocity
+     * at that same local edge, not at the centre (rotating contraptions). */
+    fun rim(input: SlideFxInputs, f: SlideSurfaceField, arc: Double, side: Int, a: SurfaceSample): Boolean =
+        fromSurface(input,f,arc,side.toDouble(),a,if (side == 0) a.leftEdge else a.rightEdge)
+
+    private fun fromSurface(input: SlideFxInputs, f: SlideSurfaceField, arc: Double, side: Double,
+                            a: SurfaceSample, local: Vec3): Boolean {
+        mouthEnd = null
+        val space = f.edge.space
         val normal = input.direction(space, a.normal) ?: return false
         val tangent = input.direction(space, a.tangent) ?: return false
         val v = input.carrierVelocity(space, local) ?: return false
-        if (!p.lengthSqr().isFinite() || !v.lengthSqr().isFinite() || normal.lengthSqr() < 1e-8 || tangent.lengthSqr() < 1e-8) return false
+        if (!(x*x+y*y+z*z).isFinite() || !v.lengthSqr().isFinite() || normal.lengthSqr() < 1e-8 || tangent.lengthSqr() < 1e-8) return false
         basis(normal, tangent)
-        field = f; domain = f.edge; fluid = a.fluid; x = p.x; y = p.y; z = p.z
+        field = f; domain = f.edge; fluid = a.fluid
         speed = a.signedV.coerceIn(-64.0, 64.0)
         vx = speed * tx + v.x; vy = speed * ty + v.y; vz = speed * tz + v.z
         width = a.leftEdge.distanceTo(a.rightEdge); s = arc; lateral = side; run = a.runId
@@ -138,6 +149,21 @@ internal object FxMouth {
 /** Two snapshots: build into the spare only when immutable fields or their world poses change.
  * Cell chains contain short wet cross-sections and actual truncated jet segments, never dry chords. */
 internal class FxContactGrid {
+    private companion object { const val SAMPLES = 8192 }
+    val rims = RimBand(SAMPLES)
+    val rimSamples = arrayOfNulls<SurfaceSample>(SAMPLES)
+    val rimFields = arrayOfNulls<SlideSurfaceField>(SAMPLES)
+    val rimArcs = DoubleArray(SAMPLES)
+    val rimSpans = IntArray(SAMPLES)
+    val rimGroups = IntArray(SAMPLES+1)
+    val rimSections = IntArray(SAMPLES)
+    var rimCount = 0; private set
+
+    private fun clearRims() {
+        rimSamples.fill(null,0,rims.size); rimFields.fill(null,0,rims.size)
+        rims.clear(); rimCount = 0
+    }
+
     private class Node {
         var field: SlideSurfaceField? = null
         var jet: JetExitInfo? = null
@@ -165,6 +191,7 @@ internal class FxContactGrid {
         fields[size++] = f
     }
     fun clear() {
+        clearRims()
         fields.fill(null); size = 0
         for (i in 0 until used) { nodes[i].field = null; nodes[i].jet = null }
         heads.fill(-1); used = 0
@@ -175,7 +202,8 @@ internal class FxContactGrid {
         var same = size == old.size
         for (i in 0 until size) if (fields[i] !== old.fields[i] || fields[i]?.edge?.space !is FlowSpaceKey.Main) same = false
         if (same) return false
-        heads.fill(-1); val previous = used; used = 0; sampleBudget = 8192
+        clearRims()
+        heads.fill(-1); val previous = used; used = 0; sampleBudget = SAMPLES
         // Share the construction cap across long edges rather than exhausting it on one tube.
         for (i in 0 until size) {
             val f = fields[i] ?: continue
@@ -184,6 +212,9 @@ internal class FxContactGrid {
             for (w in f.wetSpans.indices) {
                 val span = f.wetSpans[w]
                 val steps = ceil(span.arc.length / stride).toInt().coerceIn(1, quota)
+                val length = span.arc.length / steps
+                val groups = ceil(span.arc.length / 6).toInt().coerceIn(1,steps)
+                var previousGroup = -1
                 for (j in 0 until steps) {
                     if (used == nodes.size || sampleBudget <= 0) break
                     sampleBudget--
@@ -192,6 +223,17 @@ internal class FxContactGrid {
                     val l = input.position(f.edge.space, a.leftEdge) ?: continue
                     val r = input.position(f.edge.space, a.rightEdge) ?: continue
                     val mid = input.position(f.edge.space, a.surface) ?: continue
+                    // Keep immutable samples from this pose only. No new surface queries per tick.
+                    if (abs(a.signedV) > .35 && l.distanceToSqr(r) > 1e-6) {
+                        val i = rims.size
+                        val group = j*groups/steps
+                        if (group != previousGroup) {
+                            rimGroups[rimCount] = i; rimSections[rimCount++] = group
+                            previousGroup = group
+                        }
+                        rimSamples[i] = a; rimFields[i] = f; rimArcs[i] = s; rimSpans[i] = w
+                        rims.add(l.x,l.y,l.z,r.x,r.y,r.z,a.signedV,a.surface.distanceTo(a.bottom),length)
+                    }
                     line(f, l, mid, s, 0.0, .5, null, -1, .0)
                     line(f, mid, r, s, .5, 1.0, null, -1, .0)
                 }
@@ -209,6 +251,7 @@ internal class FxContactGrid {
                 }
             }
         }
+        rimGroups[rimCount] = rims.size
         for (i in used until previous) { nodes[i].field = null; nodes[i].jet = null }
         return true
     }

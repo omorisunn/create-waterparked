@@ -116,7 +116,7 @@ object SlideFxTest {
             }
             check(tick == 239 && total in 59..60)
         }
-        sources(); geometry(); bounce(); SlideFlowFxTest.run()
+        sources(); rims(); geometry(); bounce(); SlideFlowFxTest.run()
         b.frame(2, 7)
         check(b.drawGroup(8, 4) == 7 && b.faces == 7 && b.drawn == 1)
         check(b.drawGroup(5, 4) == 0 && b.drawn == 1)
@@ -126,6 +126,69 @@ object SlideFxTest {
     }
 
     private fun close(a: Double, b: Double) = check(abs(a-b) < 1e-8) { "$a != $b" }
+
+    private fun rims() = with(SplashMotion) {
+        check(edgeRate(.0, 6.0) == .0 && edgeRate(.1, 6.0) == .0) { "Still water cannot spray" }
+        fun count(speed: Double, depth: Double = .08): Int {
+            val clock = FxPhases(); val band = RimBand(12); val p = SplashCoordinates()
+            repeat(12) { i -> band.add(-1.0,.0,i*.5,1.0,.0,i*.5,speed,depth,.5) }
+            val totals = IntArray(2)
+            repeat(240) { t ->
+                band.emit(0,12,18L,0,clock,t.toLong(),2.0,40.0,.0,.0,.0,p) { i,side,_,_,_ ->
+                    close(p.x,side*2.0-1); close(p.y,.0); close(p.z,i*.5)
+                    totals[side]++
+                }
+            }
+            check(abs(totals[0]-totals[1]) <= 1)
+            return totals[0]
+        }
+        val slow = count(2.0); val medium = count(8.0); val fast = count(20.0)
+        check(slow in 1 until medium && medium < fast && fast == count(-20.0) && fast < count(30.0))
+        check(count(.0) == 0 && count(20.0,.0) == 0 && count(20.0,.005) in 1 until fast)
+        val band = RimBand(12); val p = SplashCoordinates()
+        // An asymmetric bank whose two wet edges curve independently. Middle third is dry/still.
+        repeat(12) { i ->
+            val s = i*.5
+            band.add(s*s*.1-2,1+s,.5*s, s*s*.1+1,3+s,.25*s,
+                when (i) { in 0..3 -> -4.0; in 4..7 -> .0; else -> -18.0 }, .08, .5)
+        }
+        fun trace(eye: Double): Array<IntArray> {
+            val clock = FxPhases(); val hits = Array(2) { IntArray(12) }
+            repeat(720) { t ->
+                band.emit(0,12,18L,0,clock,t.toLong(),2.0,40.0,eye,.0,.0,p) { i,side,_,_,_ ->
+                    hits[side][i]++
+                    val s = i*.5
+                    close(p.x,s*s*.1+if (side == 0) -2.0 else 1.0)
+                    close(p.y,1+s+2*side); close(p.z,s*if (side == 0) .5 else .25)
+                    close(p.speed,if (i < 4) -4.0 else -18.0)
+                }
+            }
+            return hits
+        }
+        val near = trace(.0); val far = trace(25.0); val hidden = trace(80.0)
+        for (side in 0..1) {
+            val hits = near[side]
+            check((0..3).all { hits[it] > 0 && hits[it+8] > hits[it] && hits[it+4] == 0 })
+            check(far[side].sum() in 1 until hits.sum() && hidden[side].sum() == 0)
+        }
+        val b = SlideSplashBudget(); val pool = SlideFxPool(96)
+        repeat(400) { t ->
+            pool.advance(1); b.frame(320,640); b.begin(48,64,pool.free,12)
+            // Entry, outlet and landing keep every available request, even on the same route.
+            val core = if (t % 8 == 0) 30 else 3
+            repeat(core) { b.request(1L,(it%3).toLong(),it%3,1) }
+            repeat(3000) { b.requestRim(100L+it) }
+            b.resolve()
+            check(b.overflow == 0 && b.granted <= minOf(48,pool.free) && b.frameBirths == b.granted)
+            check((0 until minOf(core,b.granted)).all { b.winner[it] < core })
+            check(b.granted in core..core+16)
+            repeat(b.granted) { pool.life[pool.take()] = if (it < core) 2 else 7 }
+            check(pool.free >= 0 && pool.count + pool.free == 96)
+        }
+        b.frame(320,640); b.begin(48,64,512,1)
+        repeat(100) { b.requestRim(12L) }; b.resolve(); check(b.granted == 1)
+        println("Rim births per side in 240 ticks: slow=$slow medium=$medium fast=$fast")
+    }
 
     private fun sources() = with(SplashMotion) {
         close(intake(5.0, 8.0, 1), 5.04); close(intake(5.0, 8.0, -1), 7.96)
