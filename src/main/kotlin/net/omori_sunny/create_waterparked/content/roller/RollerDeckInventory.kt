@@ -30,7 +30,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-internal class RaftRetry(private val loadId: Int, private val forward: Boolean, private val until: Long) {
+internal class RaftRetry(val loadId: Int, val forward: Boolean, val until: Long) {
     fun holds(id: Int, direction: Boolean, now: Long) = id == loadId && direction == forward && now < until
 }
 
@@ -149,6 +149,8 @@ class RollerDeckInventory(var deck: RollerConveyorBlockEntity) {
         }
         val transported = TransportedItemStack(stack)
         (transported as RollerMomentumAccess).`waterparked$setDeckLane`(face.lane)
+        // A thrown boat takes its drive from the rollers, just like a deployed hull.
+        if (stack.item is InflatableBoat1x2Item) transported.`waterparked$setRollerSpeed`(RollerMomentum.NO_LANDING)
         transported.insertedAt = segment
         transported.insertedFrom = from
         transported.beltPosition = hullOffset ?: (segment + .5f + (if (positiveOrder) -1 else 1) / 16f)
@@ -407,6 +409,10 @@ class RollerDeckInventory(var deck: RollerConveyorBlockEntity) {
             }
         nextLoadId = max(nextLoadId, nbt.getInt("NextLoadId"))
         syncTick = nbt.getLong("SyncTick")
+        // Only the server retries deployment. Predicting past a held lip made the boat
+        // appear to leave and get pulled back on each position update.
+        raftRetry = if (deck.level?.isClientSide == true && nbt.contains("RaftHold"))
+            RaftRetry(nbt.getInt("RaftHold"), nbt.getBoolean("RaftForward"), Long.MAX_VALUE) else null
         if (nbt.contains("LazyItem")) lazyClientItem = TransportedItemStack.read(nbt.getCompound("LazyItem"), registries)
         positiveOrder = nbt.getBoolean("PositiveOrder")
         sortItems()
@@ -431,6 +437,10 @@ class RollerDeckInventory(var deck: RollerConveyorBlockEntity) {
         }
         nbt.put("Items", itemsNBT)
         nbt.putIntArray("LoadIds", idsNBT)
+        raftRetry?.let {
+            nbt.putInt("RaftHold", it.loadId)
+            nbt.putBoolean("RaftForward", it.forward)
+        }
         nbt.putInt("NextLoadId", nextLoadId)
         nbt.putLong("SyncTick", deck.level?.gameTime ?: 0L)
         lazyClientItem?.let { nbt.put("LazyItem", it.serializeNBT(registries)) }
@@ -486,6 +496,8 @@ class RollerDeckInventory(var deck: RollerConveyorBlockEntity) {
             previous = transported
         }
         var ended = false
+        val held = raftRetry
+        if (held != null && world.gameTime >= held.until) raftRetry = null
         val iterator = transportedItems.iterator()
         while (iterator.hasNext()) {
             val transported = iterator.next()
@@ -515,7 +527,8 @@ class RollerDeckInventory(var deck: RollerConveyorBlockEntity) {
         // next keyframe, since both sides compute it themselves
         RollerPayloadTrace.afterAdvance(deck)
         if (ended && !world.isClientSide) deck.setChanged()
-        if (ended || transportedItems.isNotEmpty()) deck.syncRun(ended)
+        val holdChanged = held?.loadId != raftRetry?.loadId || held?.forward != raftRetry?.forward
+        if (ended || holdChanged || transportedItems.isNotEmpty()) deck.syncRun(ended || holdChanged)
     }
 
     // does - the whole way from where it stands to the end, the gap to the car ahead, a hook that takes it and a
@@ -552,7 +565,8 @@ class RollerDeckInventory(var deck: RollerConveyorBlockEntity) {
     ): Boolean {
         val carried = carriedSpeed(transported)
         val sliding = slideAccel != 0f
-        val belt = deck.loadBeltSpeed(carried, sliding)
+        val raft = transported.stack.item is InflatableBoat1x2Item
+        val belt = if (raft && !sliding) deck.runDeckSpeed() else deck.loadBeltSpeed(carried, sliding)
         var movement = belt + if (sliding) carried else 0f
         val currentPos = transported.beltPosition
         // a load counted outside the run is pulled back onto it, so it can only ever leave at a real end
@@ -584,7 +598,9 @@ class RollerDeckInventory(var deck: RollerConveyorBlockEntity) {
             diffToEnd += if (forward) -ending.margin else ending.margin
             traceEnd(world, transported, currentPos, movement, diffToEnd, ending, forward)
         }
-        val limited = if (forward) min(movement, diffToEnd) else max(movement, diffToEnd)
+        // An end that became blocked under a hull may stop it, never tow it backwards.
+        val limited = if (raft && (movement == 0f || movement * diffToEnd < 0f)) 0f
+            else if (forward) min(movement, diffToEnd) else max(movement, diffToEnd)
         // the end clamp can turn the step around on its own (a blocked or inserting end reaches margin deep), so
         // the cap is applied to the very delta that is written, after every other term has had its say
         val advance = limited.coerceIn(-step, step)
@@ -593,11 +609,10 @@ class RollerDeckInventory(var deck: RollerConveyorBlockEntity) {
         if (transported.locked) return false
         // The terminal step can cross an extended lip *before* reaching the end.
         // Keep the unsent stack on this side of the crossing for the next attempt.
-        if (world is ServerLevel && lane == UPPER_LANE && ending == Ending.EJECT &&
-            transported.stack.item is InflatableBoat1x2Item && movement != 0f) {
+        if (lane == UPPER_LANE && raft && movement != 0f) {
             val id = idOf(transported)
             if (raftRetry?.holds(id, forward, world.gameTime) == true) return false
-            if (BeltSlideFeeder.feedRaft(world, deck, transported, movement)) {
+            if (world is ServerLevel && ending == Ending.EJECT && BeltSlideFeeder.feedRaft(world, deck, transported, movement)) {
                 // No locked flag or detached copy: players and handlers can still take the load.
                 if (!transported.stack.isEmpty) raftRetry = RaftRetry(id, forward, world.gameTime + 5)
                 return transported.stack.isEmpty

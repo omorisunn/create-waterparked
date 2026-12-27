@@ -2,6 +2,7 @@ package net.omori_sunny.create_waterparked.client.renderer
 
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.math.Axis
+import com.simibubi.create.content.kinetics.base.RotatingInstance
 import com.simibubi.create.content.kinetics.belt.BeltHelper
 import com.simibubi.create.content.kinetics.belt.transport.TransportedItemStack
 import com.simibubi.create.content.logistics.box.PackageItem
@@ -9,6 +10,7 @@ import com.simibubi.create.foundation.blockEntity.renderer.SafeBlockEntityRender
 import com.simibubi.create.foundation.render.ShadowRenderHelper
 import dev.engine_room.flywheel.api.visualization.VisualizationManager
 import dev.engine_room.flywheel.lib.transform.TransformStack
+import net.createmod.catnip.animation.AnimationTickHolder
 import net.createmod.catnip.levelWrappers.WrappedLevel
 import net.createmod.catnip.render.CachedBuffers
 import net.createmod.ponder.api.level.PonderLevel
@@ -51,11 +53,14 @@ class RollerConveyorBlockEntityRenderer(
         light: Int,
         overlay: Int
     ) {
-        if (!be.isController) return
-        if (be.deckLength == 0) return
+        val world = be.level ?: return
+        val scene = world is PonderLevel
+        // A section can show or rotate individual segments. Only the inventory belongs to the controller.
+        if (scene) renderRollers(be, partialTicks, ms, buffer, light)
+        if (!be.isController || be.deckLength == 0) return
         // a plot copy is never ticked by the world, so the run is stepped from here as the fallback; the client
         // tick steps it too, and both entries step it at most once per game tick
-        be.mirrorTick()
+        if (!scene) be.mirrorTick()
         val inventory = be.inventory ?: return
 
         ms.pushPose()
@@ -82,8 +87,7 @@ class RollerConveyorBlockEntityRenderer(
 
         // the flywheel visual owns the rollers wherever it can run; this stands in when it cannot, the same way
         // Create's own kinetic renderers fall back, and draws every segment's rollers from the controller
-        val world = be.level
-        if (world == null || !VisualizationManager.supportsVisualization(world)) {
+        if (!scene && !VisualizationManager.supportsVisualization(world)) {
             renderRollers(be, partialTicks, ms, buffer, light)
         }
     }
@@ -98,10 +102,13 @@ class RollerConveyorBlockEntityRenderer(
         light: Int
     ) {
         val world = be.level ?: return
-        val seconds = (Minecraft.getInstance().levelRenderer.ticks + partialTicks) / 20f
+        val scene = world is PonderLevel
+        val seconds = (if (scene) AnimationTickHolder.getRenderTime(world)
+            else Minecraft.getInstance().levelRenderer.ticks + partialTicks) / 20f
         val vb = buffer.getBuffer(RenderType.cutoutMipped())
 
-        for (segment in 0 until be.deckLength) {
+        val count = if (scene) 1 else be.deckLength
+        for (segment in 0 until count) {
             val segPos = be.positionForOffset(segment)
             val state = world.getBlockState(segPos)
             if (state.block !is RollerConveyorBlock) continue
@@ -109,6 +116,9 @@ class RollerConveyorBlockEntityRenderer(
             val yRad = -facing.toYRot() * Mth.DEG_TO_RAD
             val segBe = (world.getBlockEntity(segPos) as? RollerConveyorBlockEntity) ?: be
             val key = segPos.asLong()
+            // Don't touch the world's position-keyed spin cache or query the carrier of a schematic.
+            val sceneAngle = if (scene) seconds * segBe.runDeckSpeed() * RollerConveyorSpin.ROLL_SPEED_PER_BLOCK *
+                RotatingInstance.SPEED_MULTIPLIER else null
 
             ms.pushPose()
             val step = Vec3.atLowerCornerOf(facing.normal).scale(segment.toDouble())
@@ -116,8 +126,11 @@ class RollerConveyorBlockEntityRenderer(
             ms.translate(0.5, 0.5, 0.5)
             ms.mulPose(Axis.YP.rotation(yRad))
             for (slot in 0 until RollerConveyorSpin.ROLLER_COUNT) {
-                val speed = RollerConveyorSpin.loadSpeed(segBe, slot) * RollerConveyorSpin.ROLL_SPEED_PER_BLOCK
-                val spin = RollerConveyorSpin.advance(key, slot, speed, seconds)
+                val angle = sceneAngle ?: run {
+                    val speed = RollerConveyorSpin.targetSpeed(segBe, slot)
+                    val spin = RollerConveyorSpin.advance(key, slot, speed, seconds)
+                    spin.offset + seconds * spin.speed
+                }
                 val localZ = (RollerConveyorSpin.MIN_ROLLER_OFFSET + slot * RollerConveyorSpin.ROLLER_PITCH) /
                     RollerConveyorSpin.BLOCK_LENGTH
                 // flywheel places a baked mesh by translating its own origin, so the mesh centre lands at
@@ -125,7 +138,7 @@ class RollerConveyorBlockEntityRenderer(
                 // centred mesh before the offset and the facing yaw
                 ms.pushPose()
                 ms.translate(0.0, RollerConveyorSpin.ROLLER_CENTRE_Y - 0.5, localZ - 0.5)
-                ms.mulPose(Axis.XP.rotation(spin.offset * Mth.DEG_TO_RAD))
+                ms.mulPose(Axis.XP.rotation(angle * Mth.DEG_TO_RAD))
                 ms.translate(-0.5, -0.5, -0.5)
                 val roller: net.createmod.catnip.render.SuperByteBuffer =
                     CachedBuffers.partial(ModPartialModels.ROLLER, state)
@@ -154,6 +167,7 @@ class RollerConveyorBlockEntityRenderer(
 
     // the same world side read the visual's own stub does: a deck inside a plot never draws its own stub
     private fun stubHidden(world: net.minecraft.world.level.Level, pos: BlockPos): Boolean {
+        if (world is PonderLevel) return false
         if (RollerConveyorBlock.insideSubLevel(world, pos)) return true
         return abs(pos.x) > PLOT_COORD_LIMIT || abs(pos.z) > PLOT_COORD_LIMIT
     }
@@ -173,11 +187,16 @@ class RollerConveyorBlockEntityRenderer(
         beltStartOffset: Vec3
     ) {
         val boat = transported.stack.item is InflatableBoat1x2Item
-        if (boat) {
-            transported.angle = Math.round(
-                Math.toDegrees(atan2(beltFacing.stepX.toDouble(), beltFacing.stepZ.toDouble())).toFloat()
-            )
-        }
+        val angle = if (boat) {
+            // Gravity can carry a boat against the motor. Keep item positions in the original deck frame.
+            val facing = when {
+                be.level is PonderLevel -> beltFacing
+                transported.beltPosition < transported.prevBeltPosition -> beltFacing.opposite
+                transported.beltPosition > transported.prevBeltPosition -> beltFacing
+                else -> be.movementFacing
+            }
+            Math.round(Math.toDegrees(atan2(facing.stepX.toDouble(), facing.stepZ.toDouble())).toFloat())
+        } else transported.angle
         val mc = Minecraft.getInstance()
         val itemRenderer = mc.itemRenderer
         val mutablePos = BlockPos.MutableBlockPos()
@@ -186,13 +205,13 @@ class RollerConveyorBlockEntityRenderer(
         var offset = Mth.lerp(partialTicks, transported.prevBeltPosition, transported.beltPosition)
         var sideOffset = Mth.lerp(partialTicks, transported.prevSideOffset, transported.sideOffset)
 
-        if (be.travelSpeed == 0f) {
+        if (be.travelSpeed == 0f && !be.hingeOffLevel()) {
             offset = transported.beltPosition
             sideOffset = transported.sideOffset
         }
 
         // temporary: the log reads the very offset this frame draws the load at
-        RollerPayloadTrace.sample(be, transported, partialTicks, offset)
+        if (be.level !is PonderLevel) RollerPayloadTrace.sample(be, transported, partialTicks, offset)
         val offsetVec = Vec3.atLowerCornerOf(directionVec).scale(offset.toDouble())
         val itemPos = beltStartOffset
             .add(be.blockPos.x.toDouble(), be.blockPos.y.toDouble(), be.blockPos.z.toDouble())
@@ -200,7 +219,7 @@ class RollerConveyorBlockEntityRenderer(
         if (shouldCullItem(itemPos, be.level)) return
 
         ms.pushPose()
-        TransformStack.of(ms).nudge(transported.angle)
+        TransformStack.of(ms).nudge(angle)
         ms.translate(offsetVec.x, offsetVec.y, offsetVec.z)
 
         val alongX = beltFacing.clockWise.axis == Direction.Axis.X
@@ -229,16 +248,21 @@ class RollerConveyorBlockEntityRenderer(
             count = Mth.log2(transported.stack.count) / 2
         }
 
-        val r = Random(transported.angle.toLong())
+        val r = Random(angle.toLong())
         ms.pushPose()
         ms.translate(0.0, (PLATE_TOP_Y - ITEM_RIDE_Y + SHADOW_LIFT).toDouble(), 0.0)
         ShadowRenderHelper.renderShadow(ms, buffer, .75f, .2f)
         ms.popPose()
 
         if (renderUpright) {
-            val cameraPosition = mc.gameRenderer.mainCamera.position
-            val diff = be.vectorForOffset(offset).subtract(cameraPosition)
-            ms.mulPose(Axis.YP.rotation((Mth.atan2(diff.x, diff.z) + Math.PI).toFloat()))
+            val yaw = if (be.level is PonderLevel) {
+                val pose = ms.last().pose()
+                atan2(pose.m02(), pose.m22())
+            } else {
+                val diff = be.vectorForOffset(offset).subtract(mc.gameRenderer.mainCamera.position)
+                (Mth.atan2(diff.x, diff.z) + Math.PI).toFloat()
+            }
+            ms.mulPose(Axis.YP.rotation(yaw))
             ms.translate(0.0, 3 / 32.0, 1 / 16.0)
         }
 
@@ -246,7 +270,7 @@ class RollerConveyorBlockEntityRenderer(
             ms.pushPose()
 
             val box = PackageItem.isPackage(transported.stack) || boat
-            ms.mulPose(Axis.YP.rotationDegrees(transported.angle.toFloat()))
+            ms.mulPose(Axis.YP.rotationDegrees(angle.toFloat()))
             if (!blockItem && !renderUpright) {
                 ms.translate(0.0, -.09375, 0.0)
                 ms.mulPose(Axis.XP.rotationDegrees(90f))

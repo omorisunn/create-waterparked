@@ -37,16 +37,21 @@ internal object RaftSlideEntry {
         val advance = move.dot(inward)
         val a = start.subtract(frame.center).dot(inward)
         val b = end.subtract(frame.center).dot(inward)
+        if (launch?.projected == true && (a > .0 || launch.axis.dot(inward) <= 1e-6 || move.lengthSqr() > 1.000002)) return null
         if (!advance.isFinite() || advance <= 1e-6 || !a.isFinite() || !b.isFinite() ||
             b < .0 || a > .0 && (airborne || b > OVERLAP && (launch == null || !launch.straddles(frame, inward, start, end)))) return null
 
         // Ignore heave when comparing the heading and the approach. A vertical drop has no yaw.
         val vertical = inward.dot(pose.up)
         val along = inward.subtract(pose.up.scale(vertical))
-        val facing = pose.forward.dot(inward)
+        // A driven hull may still face the old way on the first move after reversal.
+        // Its long axis is symmetric; a free boat still has to enter bow first.
+        val forward = if (launch != null && launch.axis.dot(inward) > .0 && pose.forward.dot(launch.axis) < .0)
+            pose.forward.reverse() else pose.forward
+        val facing = forward.dot(inward)
         if (along.lengthSqr() <= 1e-8) {
             if (advance * advance <= .5 * move.lengthSqr()) return null
-        } else if (facing <= abs(pose.right.dot(inward)) || move.dot(pose.forward) <= .0 ||
+        } else if (facing <= abs(pose.right.dot(inward)) || move.dot(forward) <= .0 ||
             move.dot(along) <= abs(move.dot(pose.up.cross(along)))) return null
 
         val fraction = if (a <= .0) (-a / advance).coerceIn(.0, 1.0) else 1.0
@@ -58,7 +63,7 @@ internal object RaftSlideEntry {
         // Intersect along the larger projected half-extent. A vertical shaft must
         // admit the whole horizontal bow and stern, not just the 3/16-high deck.
         val steep = abs(vertical) * RaftClearance.HALF_HEIGHT > facing
-        val axis = if (steep) pose.up else pose.forward
+        val axis = if (steep) pose.up else forward
         val projection = if (steep) vertical else facing
         val depth = if (steep) RaftClearance.HALF_HEIGHT else 1.0
         val span = if (steep) pose.forward else pose.up.scale(RaftClearance.HALF_HEIGHT)
@@ -156,11 +161,21 @@ internal class RaftMouths {
 
 /** The measured upper face of one run in slide-local coordinates, not a grace timer. */
 class RaftLaunch internal constructor(val space: SlideSpace, private val last: BlockPos,
-                                      private val travel: Direction, private val length: Int) {
-    internal val axis = Vec3.atLowerCornerOf(travel.normal)
+                                      private val travel: Direction, private val length: Int,
+                                      internal val axis: Vec3 = Vec3.atLowerCornerOf(travel.normal),
+                                      projectedExit: Vec3? = null) {
+    internal val projected = projectedExit != null
     private val top = last.y + RollerDeckFace.UPPER.surface
-    internal val exit = Vec3.atBottomCenterOf(last).relative(travel, .5)
+    internal val exit = projectedExit ?: Vec3.atBottomCenterOf(last).relative(travel, .5)
         .add(.0, RollerDeckFace.UPPER.surface + RaftClearance.HALF_HEIGHT, .0)
+
+    // Carry only the measured horizontal support into the world, never plot block IDs
+    // as collision exemptions, predictive item sweeps, or a grace period behind the lip.
+    internal fun onMain(center: Vec3, direction: Vec3, up: Vec3): RaftLaunch? {
+        if (space !is SlideSpace.SubLevel || up.y < .999999 || abs(direction.y) > 1e-6 ||
+            !center.lengthSqr().isFinite() || direction.lengthSqr() !in .99999..1.00001) return null
+        return RaftLaunch(SlideSpace.Main, last, travel, length, direction, center)
+    }
 
     internal companion object {
         fun under(boat: InflatableBoat1x2Entity): RaftLaunch? {
@@ -182,11 +197,20 @@ class RaftLaunch internal constructor(val space: SlideSpace, private val last: B
 
     internal fun crossing(target: SlideSpace, frame: Frame, inward: Vec3, remaining: Double,
                           step: Double, halfWidth: Double): RaftSlideEntry.Hit? {
-        if (space != target || step <= .0 || remaining !in .0..length.toDouble()) return null
+        if (projected || space != target || step <= .0 || remaining !in .0..length.toDouble()) return null
         val start = exit.subtract(axis.scale(remaining))
         val end = start.add(axis.scale(step))
         if (start.subtract(frame.center).dot(inward) > .0 || exit.subtract(frame.center).dot(inward) < .0) return null
         return RaftSlideEntry.hit(frame, inward, start, end, RaftPose.flat(travel.toYRot()), halfWidth)
+    }
+
+    // No mouth on this step. Deploy exactly at the edge, never at a downstream mouth.
+    // True reserves the load even if the world refused it, so it can be retried in place.
+    internal inline fun release(remaining: Double, step: Double, deploy: (Vec3, Vec3) -> Boolean,
+                                consume: () -> Unit): Boolean {
+        if (step <= .0 || step > 1.0 || remaining !in .0..step) return false
+        if (deploy(exit, axis.scale(step))) consume()
+        return true
     }
 
     internal fun straddles(frame: Frame, inward: Vec3, start: Vec3, end: Vec3): Boolean {
@@ -225,11 +249,11 @@ class RaftLaunch internal constructor(val space: SlideSpace, private val last: B
 
     internal fun cleared(p: Vec3) = p.subtract(exit).dot(axis) >= 1.05
 
-    internal fun live(access: SlideSpaceAccess) = space == access.space &&
+    internal fun live(access: SlideSpaceAccess) = !projected && space == access.space &&
         access.getBlockEntity(last) is RollerConveyorBlockEntity
 
     internal fun isTop(cell: BlockPos, box: AABB): Boolean {
-        if (cell.y != last.y || abs(box.maxY - top) > 1e-6) return false
+        if (projected || cell.y != last.y || abs(box.maxY - top) > 1e-6) return false
         val index = (last.x - cell.x) * travel.stepX + (last.z - cell.z) * travel.stepZ
         return index in 0 until length && last.relative(travel.opposite, index) == cell
     }

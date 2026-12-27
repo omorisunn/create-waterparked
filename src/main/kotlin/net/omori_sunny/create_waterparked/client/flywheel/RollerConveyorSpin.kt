@@ -2,6 +2,8 @@ package net.omori_sunny.create_waterparked.client.flywheel
 
 import com.simibubi.create.content.kinetics.base.RotatingInstance
 import com.simibubi.create.foundation.utility.ServerSpeedProvider
+import net.omori_sunny.create_waterparked.config.ModConfig
+import net.omori_sunny.create_waterparked.content.raft.InflatableBoat1x2Item
 import net.omori_sunny.create_waterparked.content.roller.RollerConveyorBlockEntity
 import net.omori_sunny.create_waterparked.content.roller.RollerDeckFace
 import net.omori_sunny.create_waterparked.content.roller.RollerDeckGravity
@@ -38,7 +40,12 @@ internal object RollerConveyorSpin {
         20f * (16f / 1.4f) * (180f / Math.PI.toFloat()) / RotatingInstance.SPEED_MULTIPLIER
 
     internal fun rollerSlice(slot: Int): Float =
-        (1.0 - (MIN_ROLLER_OFFSET + slot * ROLLER_PITCH) / BLOCK_LENGTH).toFloat()
+        ((MIN_ROLLER_OFFSET + slot * ROLLER_PITCH) / BLOCK_LENGTH).toFloat()
+
+    internal fun targetSpeed(be: RollerConveyorBlockEntity, slot: Int): Float {
+        val deck = decks.computeIfAbsent(be.blockPos.asLong()) { Deck() }
+        return deck.riders.speed(be, slot, loadSpeed(be, slot)) * ROLL_SPEED_PER_BLOCK
+    }
 
     // the load part of a roller's target speed, before riders and before the render multiplier: the two faces of
     // one roller move opposite ways, so a load under the deck turns it the other way round
@@ -46,7 +53,7 @@ internal object RollerConveyorSpin {
         val inventory = be.inventory ?: return 0f
         val slice = rollerSlice(slot)
         val gravity = RollerDeckGravity.localGravity(be.plotPose())
-        val sliding = RollerDeckGravity.accelerationAlong(gravity, be.deckFacing) != 0f
+        val sliding = RollerDeckGravity.accelerationAlong(gravity, be.deckFacing) * ModConfig.rollerHingeSlideScale().toFloat() != 0f
         val laneSpeeds = FloatArray(RollerDeckFace.entries.size)
         for (transported in inventory.transportedItems) {
             val gap = abs(transported.beltPosition - be.index - slice)
@@ -55,7 +62,9 @@ internal object RollerConveyorSpin {
             val landing = (transported as RollerMomentumAccess).`waterparked$rollerSpeed`()
             val carried = if (landing == RollerMomentum.NO_LANDING) 0f
             else landing.coerceIn(-RollerMomentum.speedLimit(), RollerMomentum.speedLimit())
-            val item = be.loadTravelSpeed(carried, sliding) * face.lift.toFloat() *
+            val travel = if (!sliding && transported.stack.item is InflatableBoat1x2Item) be.runDeckSpeed()
+                else be.loadTravelSpeed(carried, sliding)
+            val item = travel * face.lift.toFloat() *
                 ServerSpeedProvider.get() * (1f - FALLOFF * gap)
             if (abs(item) > abs(laneSpeeds[face.ordinal])) laneSpeeds[face.ordinal] = item
         }
@@ -73,6 +82,7 @@ internal object RollerConveyorSpin {
     }
 
     private class Deck {
+        val riders = RollerConveyorVisual.RiderScan()
         val states = Array(ROLLER_COUNT) { State() }
         @Volatile
         var lastUsed = 0f

@@ -113,6 +113,58 @@ object RaftSlideEntryTest {
             val a = extended.center.add(run.axis.scale(.27083))
             val b = extended.center.add(run.axis.scale(.33750))
             val pose = RaftPose.flat(travel.toYRot())
+            // A remote plot origin must never enter the main-world sweep. Transform only
+            // the support of a deployed boat; the inventory cannot bridge the two spaces.
+            val plot = RaftLaunch(SlideSpace.SubLevel(java.util.UUID(0, 1)), BlockPos(5000000, 12, 20), Direction.WEST, 2)
+            val world = checkNotNull(plot.onMain(run.exit, run.axis, up))
+            check(plot.onMain(run.exit, run.axis, up.reverse()) == null)
+            check(world.crossing(SlideSpace.Main, frame, run.axis, .01, .1, width / 2) == null)
+            for (gap in listOf(.0, .5)) {
+                val lip = frame.copy(center = run.exit.add(run.axis.scale(gap)))
+                val from = lip.center.subtract(run.axis.scale(.04))
+                val to = lip.center.add(run.axis.scale(.04))
+                fun sweepWorld(a: Vec3, b: Vec3) = RaftSlideEntry.hit(lip, run.axis, a, b, pose, width / 2, world)
+                check(sweepWorld(from, to) != null && sweepWorld(lip.center, to) != null)
+                check(sweepWorld(to, to.add(run.axis.scale(.04))) == null && sweepWorld(to, from) == null)
+                check(sweepWorld(from.add(side), to.add(side)) == null)
+                check(world.support(to.subtract(up.scale(.01)), run.axis)?.first?.y == run.exit.y)
+            }
+            // Immediately after a reversal the roller can drive a still backwards-facing hull.
+            // Only an actual sweep along this run may use its heading instead of the yaw.
+            for (rpm in listOf(32.0, 192.0)) {
+                val step = run.axis.scale(rpm / 480)
+                val speed = rpm / 480
+                // A lip beyond the deck must be reached by the deployed hull, not a
+                // synthetic crossing or a second item throw. A blocked spawn consumes nothing.
+                var count = 3
+                var placements = 0
+                fun release(remaining: Double, clear: Boolean) = run.release(remaining, speed, { center, velocity ->
+                    check(center == run.exit && velocity == step)
+                    placements++
+                    clear
+                }, { count-- })
+                check(!release(speed + .001, true) && !release(-.001, true) && placements == 0)
+                check(release(speed, false) && count == 3 && placements == 1)
+                check(release(speed / 2, true) && count == 2 && placements == 2)
+                check(release(.0, true) && count == 1 && placements == 3)
+                val start = run.exit.subtract(step.scale(.5))
+                val end = start.add(step)
+                val stern = RaftPose.flat(travel.opposite.toYRot())
+                val sideways = RaftPose.flat(travel.clockWise.toYRot())
+                fun driven(from: Vec3, to: Vec3, hull: RaftPose, bar: Boolean = false) =
+                    RaftSlideEntry.hit(frame, run.axis, from, to, hull, width / 2, run, blocked = { bar })
+                val clear = checkNotNull(driven(start, end, pose)).clearance
+                check(abs((driven(start, end, stern)?.clearance ?: -1.0) - clear) < 1e-6) {
+                    "A $width-wide boat driven $travel by $rpm RPM must follow its movement, not stale yaw"
+                }
+                check(driven(start, end, sideways) == null && driven(end, start, stern) == null)
+                check(driven(start, end, stern, true) == null && driven(start.add(side), end.add(side), stern) == null)
+                val ahead = frame.copy(center = run.exit.add(run.axis.scale(.5)))
+                val beforeLip = ahead.center.subtract(step.scale(.5))
+                val afterLip = beforeLip.add(step)
+                check(run.crossed(ahead, run.axis, beforeLip, afterLip, pose, width / 2))
+                check(!run.crossed(ahead, run.axis, start, end, pose, width / 2))
+            }
             val before = run.exit.add(run.axis.scale(.6 + 13 * 32.0 / 480 - 2.0))
             val after = before.add(run.axis.scale(32.0 / 480))
             check(run.crossed(extended, run.axis, before, after, pose, width / 2)) { "Fifteenth contact must not pack before Post" }
@@ -230,6 +282,14 @@ object RaftSlideEntryTest {
             check(!drop(s = 1.11, yaw = 10f, blocked = true)) { "Oblique stern still overlaps the bar" }
             check(drop(s = 3.0, motion = z, blocked = true)) { "The lip guard must leave distant side entries alone" }
             check(!drop(lateral = 1.0) && !drop(motion = y) && !drop(motion = z.reverse()))
+            val radial = y.scale(.62625)
+            val gravity = y.scale(-32.0)
+            val wall = first.radius - SLIDE_WALL_THICKNESS
+            check(RaftClearance.settling(radial, z, gravity, wall)) { "Stern still on the roller, bow under an open rim" }
+            check(RaftClearance.settling(radial, y.reverse(), gravity, wall))
+            check(!RaftClearance.settling(radial, y, gravity, wall)) { "Leaving upwards through the opening" }
+            check(!RaftClearance.settling(radial.reverse(), y.reverse(), gravity, wall)) { "An open bottom is not a floor" }
+            check(!RaftClearance.settling(radial, z, gravity, .5)) { "Outside the rim" }
         }
     }
 

@@ -93,24 +93,12 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
 
     val isController: Boolean get() = controller == null || controller == worldPosition
 
-    // the deck travels the way its front looks, reversing with the drive sense rather than with an axis
+    // Every segment uses one signed speed relative to the run, never the segment's own kinetic state.
     val movementFacing: Direction get() = if (directionAwareTravelSpeed < 0f) deckFacing.opposite else deckFacing
 
-    // the speed a load on the deck sees, with the idle drive already folded in
-    val travelSpeed: Float get() = getSpeed()
-
-    // the run's one belt source: a locked run is carried by its shaft, an unlocked one by the swing the
-    // physics measured on its own body. Both inputs are read here and nowhere else.
-    val deckMovementSpeed: Float get() = if (hingeUnlocked()) swingBeltSpeed() else shaftBeltSpeed()
-
-    val directionAwareTravelSpeed: Float get() = deckMovementSpeed
-
-    // the shaft side of the belt source: the run's own kinetic speed, in blocks per tick
-    private fun shaftBeltSpeed(): Float = travelSpeed / 480f
-
-    // the swing side of the belt source: the rate the tilt driver measured on the run's own body, which
-    // reaches a client with the run's own state
-    private fun swingBeltSpeed(): Float = (controllerBE() ?: this).swingSpeed
+    val travelSpeed: Float get() = runDeckSpeed() * 480f
+    val deckMovementSpeed: Float get() = runDeckSpeed()
+    val directionAwareTravelSpeed: Float get() = runDeckSpeed()
 
     val inventory: RollerDeckInventory?
         get() {
@@ -119,13 +107,7 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
             return deckInventory
         }
 
-    // the deck is self driven: an idle speed keeps travel facing, insertion gates and boat carry alive
-    override fun getSpeed(): Float {
-        val kineticSpeed = super.getSpeed()
-        return if (kineticSpeed == 0f) DEFAULT_SPEED else kineticSpeed
-    }
-
-    // the raw network speed, without the idle speed the deck keeps for itself
+    // Keep the idle motor out of Create's kinetic network.
     fun kineticSpeed(): Float = super.getSpeed()
 
     // the run drags whoever stands on it the way its own loads travel, so only the magnitude is needed
@@ -148,13 +130,15 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
     // the run's deck speed is the one its controller holds, and a run with no incoming speed stays still —
     // unless it is unlocked, whose belt comes from its own swing and not from the shaft
     fun runDeckSpeed(): Float {
-        val head = controllerBE() ?: this
-        if (head.hingeAssembled() && !head.hingeUnlocked() && head.kineticSpeed() == 0f) return 0f
-        return head.deckMovementSpeed
+        val head = if (isController) this else controllerBE() ?: this
+        val assembled = head.hingeSub.isNotEmpty()
+        if (assembled && !head.hingeLocked && !head.hingeFallback)
+            return RollerMotion.alongRun(head.deckFacing, head.swingSpeed)
+        return RollerMotion.shaftSpeed(head.deckFacing, head.kineticSpeed(), assembled, head.isVirtual)
     }
 
     // the travel direction of the run is the controller's as well
-    fun runTravelSpeed(): Float = (controllerBE() ?: this).directionAwareTravelSpeed
+    fun runTravelSpeed(): Float = runDeckSpeed()
 
     // a hinged run reads as level inside the tilt band its latch already uses, so gravity only pulls outside it
     fun hingeOffLevel(): Boolean {
@@ -163,7 +147,7 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
     }
 
     // a hinged run whose shaft stands still moves nothing but what gravity takes, on the bare speed
-    fun gravityOnly(): Boolean = hingeAssembled() && kineticSpeed() == 0f
+    fun gravityOnly(): Boolean = hingeAssembled() && runDeckSpeed() == 0f
 
     // gravity takes the loads over past the enter angle and only hands them back below the exit angle
     fun hingeTilted(): Boolean {
@@ -184,7 +168,7 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
     // the speed a load travels at along the deck: a turning shaft picks the way, and otherwise its own momentum does
     fun loadBeltSpeed(carried: Float, sliding: Boolean): Float {
         val drive = runDeckSpeed()
-        val direction = if (runKineticSpeed() != 0f || carried == 0f) Math.signum(drive) else Math.signum(carried)
+        val direction = if (hingeAssembled() || runKineticSpeed() != 0f || carried == 0f) Math.signum(drive) else Math.signum(carried)
         return (if (sliding) abs(drive) else max(abs(drive), abs(carried))) * direction
     }
 
@@ -268,14 +252,18 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
     }
 
     // the assembled run keeps its sub-level link, its swing angle and where it lands again
-    fun setHingeAssembly(sub: String, facing: Direction, pivotIndex: Int, worldPivot: BlockPos) {
+    fun setHingeAssembly(sub: String, facing: Direction, pivotIndex: Int, worldPivot: BlockPos,
+                         side: RollerHinge.Side, owned: Boolean, angle: Float = 0f) {
+        hingeSide = side
+        hingeOwned = owned
+        hingePivot = positionForOffset(pivotIndex)
         hingeSub = sub
         hingeGravity = false
         hingeFacing = facing
         hingeIndex = pivotIndex
         hingeWorldPivot = worldPivot
-        hingeAngle = 0f
-        inventory?.clearSlopeSpeeds()
+        hingeAngle = angle
+        if (abs(angle) <= HINGE_TILT_EXIT) inventory?.clearSlopeSpeeds()
         alignSync()
         setChanged()
         sendData()
@@ -369,6 +357,8 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
     // the deck ticks its loads and then drags whoever stands on it, at the speed the run really carries
     override fun tick() {
         val world = level ?: return
+        // A transferred controller has no local Create source for validateKinetics to check.
+        if (!world.isClientSide && hingeSub.isNotEmpty()) return
         if (deckLength == 0) RollerDeck.init(world, worldPosition)
         super.tick()
         if (world.isClientSide) {
@@ -378,14 +368,13 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
             return
         }
         if (!isController) return
-        if (!world.isClientSide) {
-            healChain()
-            RollerEntry.tick(world.gameTime)
-            if (hingeSide != RollerHinge.Side.NONE && hingeSub.isEmpty()) {
-                RollerHingeTilt.tryAssemble(world, this)
-            } else if (world.gameTime % HINGE_CHECK_TICKS == 0L) {
-                if (hingeSide == RollerHinge.Side.NONE) RollerHingeTilt.restoreHinge(world, this)
-            }
+        healChain()
+        RollerEntry.tick(world.gameTime)
+        if (hingeSide != RollerHinge.Side.NONE) {
+            RollerHingeTilt.tryAssemble(world, this)
+            if (isRemoved) return // the shaft owns the transferred inventory now
+        } else if (world.gameTime % HINGE_CHECK_TICKS == 0L) {
+            RollerHingeTilt.restoreHinge(world, this)
         }
         invalidateRenderBoundingBox()
         inventory?.tick()
@@ -393,10 +382,10 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
     }
 
     // sable never ticks plot entities, so the hinge driver runs this side: a level idle run keeps still, a tilted one slides
-    fun tickPlotDeck() {
+    fun tickPlotDeck(speedChanged: Boolean) {
         val world = level ?: return
         if (deckLength == 0) RollerDeck.init(world, worldPosition)
-        if (hingeAssembled() && world.gameTime % HINGE_SYNC_TICKS == 0L) sendData()
+        if (speedChanged || world.gameTime % HINGE_SYNC_TICKS == 0L) syncRun(true)
         grabLowerLane(world)
         // an unlocked run is carried by its own swing, so a still shaft never stops its loads
         if (hingeAssembled() && !hingeUnlocked() && kineticSpeed() == 0f && !hingeOffLevel()) return
@@ -411,7 +400,7 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
     // catches up tick by tick, up to a bound; past that bound it keeps the numbers the last keyframe gave it.
     fun mirrorTick() {
         val world = level ?: return
-        if (!world.isClientSide) return
+        if (!world.isClientSide || isVirtual) return
         val head = controllerBE() ?: this
         val loads = head.inventory ?: return
         val now = world.gameTime
@@ -605,7 +594,8 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
     }
 
     override fun destroy() {
-        if (isController) inventory?.ejectAll()
+        // Sable already copied the inventory before removing the old block with isMoving=true.
+        if (isController && !RollerSubLevelScope.active()) inventory?.ejectAll()
         super.destroy()
     }
 
@@ -653,7 +643,7 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
     private fun runKineticSpeed(): Float = (controllerBE() ?: this).kineticSpeed()
 
     // a run moves its loads by its drive, or by its own slope while the drive stands still
-    private fun runMoves(): Boolean = runKineticSpeed() != 0f || hingeOffLevel()
+    private fun runMoves(): Boolean = runDeckSpeed() != 0f || hingeOffLevel()
 
     // a load that touches a deck is taken in on the face it touched, whichever face that is
     fun absorb(stack: ItemStack, face: RollerDeckFace): ItemStack =
@@ -736,7 +726,7 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
         if (exemptFromCarry(entity)) return skipCarry(entity, info, "exempt")
         val pos = info.lastCollidedPos
         val state = info.lastCollidedState
-        if (abs(getSpeed()) < 1f) return
+        if (abs(travelSpeed) < 1f) return
         val fall = entity.deltaMovement.y
         val pose = plotPose()
         val foot = Vec3(entity.x, entity.boundingBox.minY, entity.z)
@@ -833,7 +823,6 @@ class RollerConveyorBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state: 
     }
 
     companion object {
-        private const val DEFAULT_SPEED = 32f
         // how many ticks a client copy may catch up in one go before it keeps its keyframe instead
         private const val MIRROR_CATCH_UP_TICKS = 20L
         // the decks a client holds, drawn or not: a plot copy is never ticked by the world, so the client steps it

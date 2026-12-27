@@ -111,18 +111,24 @@ class RollerMotion {
             if (!entity.decreaseInsertionTimer(null)) return
             val offset = hit.offset(pos, segment.index, deck.deckFacing)
             val inventory = deck.inventory ?: return
-            // Post must see the deployed hull if this very move crossed a lip.
-            if (hit.face == RollerDeckFace.UPPER && PlayerSlideController.crossedRaftMouth(entity)) return
+            // Never turn a departing hull back into a load while its bow is over the edge.
+            // Post must also see crossings of an extended mouth further up the run.
+            if (hit.face == RollerDeckFace.UPPER) {
+                val speed = deck.runDeckSpeed()
+                if (speed > 0 && deck.deckLength - offset <= 1f || speed < 0 && offset <= 1f ||
+                    PlayerSlideController.crossedRaftMouth(entity)) return
+            }
             if (inventory.insertOn(hit.face, segment.index, entity.createItemStack(), hit.face.side, offset).isEmpty) {
                 entity.discard()
             }
         }
 
         private fun support(entity: Entity, segment: RollerConveyorBlockEntity, deck: RollerConveyorBlockEntity): Contact? {
-            // The bow may enter and the stern finish leaving, but neither can be captured.
+            // Only the trailing end may still be carried outside the run. An opposite drive
+            // under an overhanging bow (or a reversal behind the stern) must not pull it back.
             val boat = entity is InflatableBoat1x2Entity
-            val first = if (boat && segment.index == 0) deck.deckFacing.opposite else null
-            val last = if (boat && segment.index == deck.deckLength - 1) deck.deckFacing else null
+            val first = if (boat && segment.index == 0 && deck.runDeckSpeed() < 0f) deck.deckFacing.opposite else null
+            val last = if (boat && segment.index == deck.deckLength - 1 && deck.runDeckSpeed() > 0f) deck.deckFacing else null
             val hit = surface(entity.boundingBox, segment.blockPos, segment.plotPose(), first, last) ?: return null
             if (!hit.centered) {
                 val center = BlockPos.containing(hit.local.x, segment.blockPos.y.toDouble(), hit.local.z)
@@ -157,6 +163,16 @@ class RollerMotion {
             if (!centered && !overlaps(first) && !overlaps(last)) return null
             return Contact(face, local, centered)
         }
+
+        // Create's positive axle drives the top along +Z or -X. The idle motor and Ponder already
+        // specify a speed along the run, not an axle speed.
+        internal fun shaftSpeed(facing: Direction, rpm: Float, assembled: Boolean, virtual: Boolean): Float {
+            if (rpm == 0f) return if (assembled) 0f else 32f / 480f
+            return if (virtual) rpm / 480f else alongRun(facing, rpm / 480f)
+        }
+
+        internal fun alongRun(facing: Direction, surfaceSpeed: Float): Float =
+            surfaceSpeed * (facing.stepZ - facing.stepX)
 
         internal fun step(movement: Vec3, boat: Boolean, facing: Direction, speed: Double, pose: Pose3d?, limit: Double): Vec3 {
             if (speed == 0.0 || !speed.isFinite() || movement.y > 0.0) return movement

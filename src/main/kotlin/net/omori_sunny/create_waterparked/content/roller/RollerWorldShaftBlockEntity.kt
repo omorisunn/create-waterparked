@@ -46,7 +46,7 @@ class RollerWorldShaftBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state
             RollerHingeTilt.forgetRun(id)
             return
         }
-        RollerHingeTilt.driveFromShaft(world, sub, speed)
+        RollerHingeTilt.driveFromShaft(world, sub, getSpeed())
         val latch = RollerHingeTilt.latchOf(sub)
         setRunLatch(latch.first, latch.second)
     }

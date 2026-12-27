@@ -27,6 +27,8 @@ object RollerMotionTest {
         launchSupport()
         retryAfterObstruction()
         tickOwnership()
+        hingeAssembly()
+        shaftMotion()
         motion()
         wall()
         tilt()
@@ -110,6 +112,37 @@ object RollerMotionTest {
             val box = AABB(.1, TOP, .03125, .9, .5, .96875)
             val move = RollerMotion.step(gravity, boat, Direction.SOUTH, sense * .5, null, .5)
             close(Shapes.collide(Direction.Axis.Z, box, listOf(wall), move.z), sense * .03125)
+        }
+    }
+
+    private fun hingeAssembly() {
+        val head = BlockPos(17, 64, -29)
+        val center = BlockPos(5_000_008, 128, -7_000_008)
+        for (facing in Direction.Plane.HORIZONTAL) {
+            val run = (0..20).map { head.relative(facing, it) }
+            for (index in listOf(0, 2, 4, 20)) {
+                val chain = RollerHingeTilt.plotChain(run, center, run[index])
+                check(chain[index] == center) { "Sable anchors the clicked segment, not the head" }
+                check(chain.first() == center.relative(facing, -index))
+                check(chain.indices.all { chain[it] == chain.first().relative(facing, it) })
+            }
+        }
+    }
+
+    private fun shaftMotion() {
+        val pose = Pose3d().apply { orientation().rotateY(Math.PI / 2).rotateX(-Math.PI / 6) }
+        for (facing in Direction.Plane.HORIZONTAL) {
+            // A positive shaft turns the top towards +Z (X axle) or -X (Z axle), regardless of build order.
+            val top = if (facing.axis == Direction.Axis.Z) Direction.SOUTH else Direction.WEST
+            for (rpm in listOf(-192f, -32f, 32f, 192f)) {
+                val drive = RollerMotion.shaftSpeed(facing, rpm, assembled = true, virtual = false).toDouble()
+                val expected = Vec3.atLowerCornerOf(top.normal).scale(rpm / 480.0)
+                near(RollerMotion.step(gravity, false, facing, drive, null, .5), gravity.add(expected))
+                near(RollerMotion.step(gravity, true, facing, drive, pose, .5), gravity.add(pose.transformNormal(expected)))
+                close(RollerMotion.shaftSpeed(facing, rpm, assembled = false, virtual = true).toDouble(), rpm / 480.0)
+            }
+            check(RollerMotion.shaftSpeed(facing, 0f, assembled = true, virtual = false) == 0f)
+            close(RollerMotion.shaftSpeed(facing, 0f, assembled = false, virtual = false).toDouble(), 32.0 / 480)
         }
     }
 

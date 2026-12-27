@@ -1,10 +1,8 @@
 package net.omori_sunny.create_waterparked.content.raft
 
 import net.omori_sunny.create_waterparked.content.registry.ModItems
-import net.omori_sunny.create_waterparked.content.roller.RollerConveyorBlockEntity
 import net.omori_sunny.create_waterparked.content.roller.RollerMotion
 import net.minecraft.core.BlockPos
-import net.minecraft.core.Direction
 import net.minecraft.core.component.DataComponents
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.server.level.ServerPlayer
@@ -119,9 +117,11 @@ open class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Le
         // turning the short way around), everything else follows the actual
         // horizontal movement; a slide session owns the pose while active
         if (slidePose == null && pose != Pose.SITTING && !steered) {
-            travelYawTarget()?.let { target ->
-                turnTo(Mth.rotLerp(0.3f, yRot, target))
-            }
+            // A short roller may reach the mouth before a random toss yaw can lerp
+            // into line. turnTo still checks the whole resulting box for collisions.
+            val drive = rollerYaw()
+            if (drive != null) turnTo(drive)
+            else travelYawTarget()?.let { target -> turnTo(Mth.rotLerp(0.3f, yRot, target)) }
         }
         if (slidePose == null) xRot = 0f
         lastTickX = x
@@ -158,7 +158,7 @@ open class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Le
         }
         var velocity = deltaMovement
         val driver = firstPassenger as? ServerPlayer
-        if (driver != null && !driver.isSpectator && conveyorYaw() == null) {
+        if (driver != null && !driver.isSpectator && rollerYaw() == null && conveyorYaw() == null) {
             // Vanilla syncs xxa/zza for every passenger. Do not grant the client
             // vehicle authority: the server owns movement and the slide handoff.
             steered = true
@@ -204,20 +204,17 @@ open class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Le
                 ).toFloat()
             }
         }
-        val deck = RollerMotion.steeringDeck(this)
-        if (deck != null) {
-            val facing = deckTravelFacing(deck)
-            val ahead = level().getBlockEntity(deck.blockPos.relative(facing))
-                as? RollerConveyorBlockEntity
-            val aheadFacing = if (ahead != null) deckTravelFacing(ahead) else null
-            val steer = if (aheadFacing != null && aheadFacing.axis != facing.axis)
-                aheadFacing
-            else facing
-            val axis = Vec3.atLowerCornerOf(steer.normal)
-            val world = deck.plotPose()?.transformNormal(axis) ?: axis
-            return Math.toDegrees(kotlin.math.atan2(-world.x, world.z)).toFloat()
-        }
         return null
+    }
+
+    private fun rollerYaw(): Float? {
+        val deck = RollerMotion.steeringDeck(this) ?: return null
+        val speed = deck.runDeckSpeed()
+        if (!speed.isFinite() || speed == 0f) return null
+        val facing = if (speed > 0f) deck.deckFacing else deck.deckFacing.opposite
+        val axis = Vec3.atLowerCornerOf(facing.normal)
+        val world = deck.plotPose()?.transformNormal(axis) ?: axis
+        return Math.toDegrees(kotlin.math.atan2(-world.x, world.z)).toFloat()
     }
 
     private fun travelYawTarget(): Float? {
@@ -228,14 +225,6 @@ open class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Le
             return Math.toDegrees(kotlin.math.atan2(-dx, dz)).toFloat()
         }
         return null
-    }
-
-    // a deck steers by its controller, which carries the run's travel sense
-    private fun deckTravelFacing(deck: RollerConveyorBlockEntity): Direction {
-        val controllerPos = deck.controllerPosition() ?: return deck.movementFacing
-        val controller = level().getBlockEntity(controllerPos) as? RollerConveyorBlockEntity
-            ?: return deck.movementFacing
-        return controller.movementFacing
     }
 
     // package-style insertion countdown, see PackageEntity: while an absorbing

@@ -75,8 +75,7 @@ object RollerHinge {
             )
             return false
         }
-        controller.setHinge(side, pos, true)
-        level.setBlockAndUpdate(pos, state.setValue(RollerConveyorBlock.HINGE, side))
+        if (!mark(level, pos, state, controller, side, true)) return false
         if (!player.isCreative) stack.shrink(1)
         return true
     }
@@ -97,10 +96,17 @@ object RollerHinge {
             val controller = controllerAt(level, pos) ?: return false
             if (controller.hingeSide != Side.NONE) return false
             if (controller.deckLength > ModConfig.rollerDeckMaxLength()) return false
-            controller.setHinge(side, pos, false)
-            level.setBlockAndUpdate(pos, state.setValue(RollerConveyorBlock.HINGE, side))
-            return true
+            return mark(level, pos, state, controller, side, false)
         }
+        return false
+    }
+
+    // onPlace must see the pending hinge before it tries to adopt a neighbouring shaft.
+    private fun mark(level: Level, pos: BlockPos, state: BlockState, controller: RollerConveyorBlockEntity,
+                     side: Side, owned: Boolean): Boolean {
+        controller.setHinge(side, pos, owned)
+        if (level.setBlockAndUpdate(pos, state.setValue(RollerConveyorBlock.HINGE, side))) return true
+        controller.setHinge(Side.NONE, null, false)
         return false
     }
 

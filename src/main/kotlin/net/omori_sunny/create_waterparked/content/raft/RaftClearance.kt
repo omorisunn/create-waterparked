@@ -20,6 +20,11 @@ class RaftClearance internal constructor(private val halfWidth: Double, private 
         const val HALF_HEIGHT = .09375
         fun minimumRadius(halfWidth: Double) = hypot(halfWidth, HALF_HEIGHT) + 1.0 / 32
 
+        // A flat hull may fit under an open rim while its bounding disk protrudes.
+        // Never hold an outward jump, a fall through the floor or a hull above the rim.
+        fun settling(radial: Vec3, move: Vec3, gravity: Vec3, wall: Double) =
+            radial.dot(gravity) < .0 && radial.dot(move) <= 1e-9 && radial.lengthSqr() <= wall * wall
+
         // An obstruction on the first step is a failed entry, not a one-frame ride.
         fun stopped(safe: List<SlideSample>) = if (safe.size < 2) null else
             SlideTrajectory(safe, SlideEndReason.BLOCKED, false, Vec3.ZERO)

@@ -17,9 +17,11 @@ import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.util.Mth
 import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.player.Player
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import net.omori_sunny.create_waterparked.CreateWaterparked
+import net.omori_sunny.create_waterparked.content.raft.InflatableBoat1x2Entity
 import net.omori_sunny.create_waterparked.content.roller.RollerConveyorBlock
 import net.omori_sunny.create_waterparked.content.roller.RollerConveyorBlockEntity
 import net.omori_sunny.create_waterparked.content.roller.RollerDeckFace
@@ -44,8 +46,6 @@ class RollerConveyorVisual(
         .createInstance()
     private val appliedSpeed = FloatArray(ROLLER_COUNT) { Float.NaN }
     private val appliedOffset = FloatArray(ROLLER_COUNT) { Float.NaN }
-    private val riders = ArrayList<Rider>()
-    private var riderTick = -1
     private var shaftVisible = false
     private var lastHingeAngle = Float.NaN
     private var lastStubHidden = false
@@ -80,7 +80,7 @@ class RollerConveyorVisual(
         val seconds = renderSeconds(ctx.partialTick())
         var changed = false
         for (slot in 0 until ROLLER_COUNT) {
-            val rollerSpin = RollerConveyorSpin.advance(key, slot, targetSpeed(slot), seconds)
+            val rollerSpin = RollerConveyorSpin.advance(key, slot, RollerConveyorSpin.targetSpeed(blockEntity, slot), seconds)
             if (rollerSpin.speed == appliedSpeed[slot] && rollerSpin.offset == appliedOffset[slot]) continue
             appliedSpeed[slot] = rollerSpin.speed
             appliedOffset[slot] = rollerSpin.offset
@@ -114,59 +114,66 @@ class RollerConveyorVisual(
         consumer.accept(hingeShaft)
     }
 
-    // the block rolls with the loads of both lanes. The two faces of one roller move opposite ways, so a load
-    // under the deck turns it the other way round - the load part is shared with the plain renderer fallback
-    private fun targetSpeed(slot: Int): Float {
-        val slice = RollerConveyorSpin.rollerSlice(slot)
-        var speed = RollerConveyorSpin.loadSpeed(blockEntity, slot)
-        if (blockEntity.kineticSpeed() == 0f) for (rider in riders()) {
-            val gap = abs(rider.slice - slice)
-            if (gap >= REACH) continue
-            val riderSpeed = rider.speed * falloff(gap)
-            if (abs(riderSpeed) > abs(speed)) speed = riderSpeed
+    // Only numbers survive this frame: no deck, level, or entity is retained in the shared spin cache.
+    internal class RiderScan {
+        private val riders = ArrayList<Rider>()
+        private var riderTick = -1
+        private var owner = 0
+
+        @Synchronized
+        fun speed(blockEntity: RollerConveyorBlockEntity, slot: Int, load: Float): Float {
+            val tick = Minecraft.getInstance().levelRenderer.ticks
+            val identity = System.identityHashCode(blockEntity)
+            if (tick != riderTick || owner != identity) {
+                riderTick = tick
+                owner = identity
+                riders.clear()
+                scanRiders(blockEntity)
+            }
+            val slice = RollerConveyorSpin.rollerSlice(slot)
+            var speed = load
+            for (rider in riders) {
+                val gap = abs(rider.slice - slice)
+                if (gap >= REACH) continue
+                val riderSpeed = rider.speed * (1f - FALLOFF * gap)
+                if (abs(riderSpeed) > abs(speed)) speed = riderSpeed
+            }
+            return speed
         }
-        return speed * RollerConveyorSpin.ROLL_SPEED_PER_BLOCK
-    }
 
-    // a load keeps turning rollers a whole block away, at a quarter of its speed
-    private fun falloff(gap: Float): Float = 1f - FALLOFF * gap
-
-    // riders move at the tick rate, so their slices are scanned once a tick and reused for the frames in between
-    private fun riders(): List<Rider> {
-        val tick = Minecraft.getInstance().levelRenderer.ticks
-        if (tick == riderTick) return riders
-        riderTick = tick
-        riders.clear()
-        scanRiders()
-        return riders
-    }
-
-    private fun scanRiders() {
+    private fun scanRiders(blockEntity: RollerConveyorBlockEntity) {
         val world = blockEntity.level ?: return
         if (world !== Minecraft.getInstance().level) return
         val deck = blockEntity.blockPos
-        val facing = blockState.getValue(RollerConveyorBlock.HORIZONTAL_FACING)
+        val facing = blockEntity.deckFacing
         val pose = Sable.HELPER.getContaining(world, deck)?.lastPose()
         // both faces are scanned: the band reaches from the lower lane under the run to the upper one over it,
         // and the box is folded from every corner of that band, so a run its hinge has turned still covers the
         // space it really sits in instead of the one corner its block base happens to land on
         val box = bandBox(deck, pose, RollerDeckFace.LOWER.surface - RIDER_REACH, RollerDeckFace.UPPER.surface + RIDER_REACH)
         for (entity in world.getEntitiesOfClass(Entity::class.java, box)) {
+            if (entity.isPassenger) continue
             val local = localBox(entity, pose, deck)
             if (local.maxX <= 0.0 || local.minX >= 1.0 || local.maxZ <= 0.0 || local.minZ >= 1.0) continue
             // a rider either stands on the top face with their feet or hangs on the underside with the far edge
             // of their own box, so both faces read off the one surface that is nearest, inside the same band
             val upper = abs(local.minY - RollerDeckFace.UPPER.surface)
             val lower = abs(local.maxY - RollerDeckFace.LOWER.surface)
-            if (minOf(upper, lower) > RollerDeckFace.BAND) continue
+            val carried = entity is Player || entity is InflatableBoat1x2Entity
+            val band = if (carried && pose == null) 1.0 / 16 else RollerDeckFace.BAND
+            if (minOf(upper, lower) > band) continue
             val face = if (upper <= lower) RollerDeckFace.UPPER else RollerDeckFace.LOWER
-            val velocity = if (pose == null) entity.deltaMovement else pose.transformNormalInverse(entity.deltaMovement)
-            // the one speed this face sees: the rider walks the surface they ride, and the two faces of one roller
-            // move opposite ways, which is exactly the lift the face already carries
-            val along = (velocity.x * facing.stepX + velocity.z * facing.stepZ).toFloat() * face.lift.toFloat()
+            // A carried hull's deltaMovement can be zero or oppose the drive. Its contact, not its
+            // inertia, decides which rollers display the run's signed surface speed.
+            val travel = if (carried || blockEntity.hingeAssembled() || blockEntity.kineticSpeed() != 0f) {
+                blockEntity.runDeckSpeed() * ServerSpeedProvider.get()
+            } else {
+                val velocity = pose?.transformNormalInverse(entity.deltaMovement) ?: entity.deltaMovement
+                (velocity.x * facing.stepX + velocity.z * facing.stepZ).toFloat()
+            }
             val centre = if (pose == null) entity.position() else pose.transformPositionInverse(entity.position())
             val slice = 0.5 + (centre.x - deck.x - 0.5) * facing.stepX + (centre.z - deck.z - 0.5) * facing.stepZ
-            riders.add(Rider(slice.toFloat(), along))
+            riders.add(Rider(slice.toFloat().coerceIn(0f, 1f), travel * face.lift.toFloat()))
         }
     }
 
@@ -228,12 +235,13 @@ class RollerConveyorVisual(
         }
         return AABB(minX - deck.x, minY - deck.y, minZ - deck.z, maxX - deck.x, maxY - deck.y, maxZ - deck.z)
     }
+    }
 
     private fun readSpin(partialTick: Float) {
         val key = blockEntity.blockPos.asLong()
         val seconds = renderSeconds(partialTick)
         for (slot in 0 until ROLLER_COUNT) {
-            val rollerSpin = RollerConveyorSpin.advance(key, slot, targetSpeed(slot), seconds)
+            val rollerSpin = RollerConveyorSpin.advance(key, slot, RollerConveyorSpin.targetSpeed(blockEntity, slot), seconds)
             appliedSpeed[slot] = rollerSpin.speed
             appliedOffset[slot] = rollerSpin.offset
         }
