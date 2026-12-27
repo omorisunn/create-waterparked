@@ -27,6 +27,8 @@ internal fun Story.mount(pos: BlockPos, name: String, a: BlockPos, b: BlockPos, 
     val axis = if (port) Direction.Axis.X else Direction.Axis.Z
     world.setBlock(pos,type.block.get().defaultBlockState().setValue(RotatedPillarBlock.AXIS,axis),false)
     world.modifyBlockEntity(pos,SlideAttachmentBlockEntity::class.java) { be ->
+        // Created after template restoration, so it did not go through Ponder's restore hook.
+        be.markVirtual()
         be.bind(SlideAttachmentEntry(type.id.toString(),a,b,type.site,t,270f))
     }
     if (name == "slide_extractor") world.modifyBlockEntityNBT(util.select().position(pos),SlideAttachmentBlockEntity::class.java) {

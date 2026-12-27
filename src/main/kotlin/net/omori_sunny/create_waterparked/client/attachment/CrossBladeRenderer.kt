@@ -2,6 +2,8 @@ package net.omori_sunny.create_waterparked.client.attachment
 
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.math.Axis
+import net.createmod.catnip.animation.AnimationTickHolder
+import net.createmod.ponder.api.level.PonderLevel
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.LightTexture
 import net.minecraft.client.renderer.MultiBufferSource
@@ -17,6 +19,7 @@ import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentGeom
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentModelContext
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentModelProvider.Quad
 import net.omori_sunny.create_waterparked.content.attachment.cross_blade.BladePhase
+import net.omori_sunny.create_waterparked.content.attachment.cross_blade.BladeRules
 import net.omori_sunny.create_waterparked.content.attachment.cross_blade.CrossBladeModelProvider
 import net.omori_sunny.create_waterparked.content.waterslide.SectorMaterial
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorLayout
@@ -83,14 +86,16 @@ internal object CrossBladeRenderer {
                 solidAt = ::solidAt
             )
         }
-        val phase = phases.getOrPut(be) { BladePhase().also { it.tick(be.speed) } }
+        val world = be.level
+        val rotation = if (world is PonderLevel) (AnimationTickHolder.getRenderTime(world) * BladeRules.rpm(be.speed) * .3) % 360.0
+            else phases.getOrPut(be) { BladePhase().also { it.tick(be.speed) } }.at(partial)
         poses.translate(pivot.x,pivot.y,pivot.z)
         poses.pushPose()
         try {
             poses.mulPose(Axis.ZP.rotation(atan2(-pivot.y,-pivot.x).toFloat()))
             emit(mesh.fixed, poses.last(), buffers, light, alpha, material)
         } finally { poses.popPose() }
-        poses.mulPose(Axis.ZP.rotationDegrees(phase.at(partial).toFloat()))
+        poses.mulPose(Axis.ZP.rotationDegrees(rotation.toFloat()))
         emit(mesh.rotor, poses.last(), buffers, light, alpha, null)
     }
 

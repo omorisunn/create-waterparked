@@ -9,6 +9,7 @@ import dev.engine_room.flywheel.lib.model.QuadMesh
 import dev.engine_room.flywheel.lib.model.SimpleQuadMesh
 import dev.engine_room.flywheel.lib.model.SingleMeshModel
 import dev.engine_room.flywheel.lib.vertex.FullVertexView
+import net.createmod.ponder.api.level.PonderLevel
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.LevelRenderer
 import net.minecraft.client.renderer.LightTexture
@@ -298,7 +299,8 @@ object LiquidMesh {
      * Carrier transforms use the logical pose, so only mobile streams expire each game tick. */
     @Synchronized private fun streams(c: Store.CurveWater): Streams? {
         val space = c.field.edge.space
-        val fixed = space is FlowSpaceKey.Main
+        val scene = space is FlowSpaceKey.Ponder
+        val fixed = scene || space is FlowSpaceKey.Main
         val tick = if (fixed) 0L else Minecraft.getInstance().level?.gameTime ?: return null
         jets[c]?.let { if (it.tick == tick) return it }
         val result = ArrayList<Batch>()
@@ -311,15 +313,15 @@ object LiquidMesh {
             val atEnd = lip.run.s1 == exit.s
             val row = (if (atEnd) lip.endLip else lip.startLip) ?: continue
             val start = path.first()
-            val worldLip = Store.toWorldPosition(space,exit.origin) ?: continue
-            val launch = Store.toWorldDirection(space,exit.velocity) ?: continue
+            val worldLip = if (scene) exit.origin else Store.toWorldPosition(space,exit.origin) ?: continue
+            val launch = if (scene) exit.velocity else Store.toWorldDirection(space,exit.velocity) ?: continue
             val frame = JetTransport(launch)
             // Reuse the tube's exact local coordinates in the main world. On a moving carrier
             // transform BOTH skins at the live mouth, not at the last replicated launch position.
             val origin = if (fixed) lip.origin else worldLip
             val pivot = worldLip.subtract(origin)
             val batch = Batch(origin,lip.run,lip.columns,jet=true)
-            batch.probe=Store.toWorldPosition(space,lip.probe) ?: worldLip
+            batch.probe=if (scene) lip.probe else Store.toWorldPosition(space,lip.probe) ?: worldLip
             val waves = ModClientConfig.dynamicWaterLayer() && ModClientConfig.gpuWaterWaves() && lip.run.flowSign!=0
             fun transform(point: Point): Point? {
                 if (fixed) return point
@@ -401,6 +403,9 @@ object LiquidMesh {
     fun emit(c: Store.CurveWater?, origin: Vec3, pose: PoseStack.Pose, buf: VertexConsumer, time: Float, level: net.minecraft.world.level.Level) {
         if (c?.exists != true) return
         draw(batches(c),origin,pose,buf,time,level)
+        // Only the real world has a separate late world event for jets.
+        if (c.field.edge.space is FlowSpaceKey.Ponder && c.field.exits.isNotEmpty())
+            streams(c)?.let { draw(it.draws,origin,pose,buf,time,level) }
     }
     private fun lerp(a: Double,b: Double,t: Double) = when (t) {
         0.0 -> a
@@ -465,16 +470,19 @@ object LiquidMesh {
     private fun draw(batches: Array<Batch>, origin: Vec3, pose: PoseStack.Pose, buf: VertexConsumer, time: Float, level: Level) {
         if (batches.isEmpty()) return
         val work=scratch.get(); val row=work.row; val cuts=work.cuts
-        // BER uses the vanilla translucent shader. Recover the eye in the emitter's coordinates
-        // so its NO_CULL quads follow the same underside rule as slide_liquid.frag.
-        val eye = work.matrix.set(pose.pose()).invert().transformPosition(work.eye.zero())
+        // The GUI is orthographic. Translation (including the window centre) must not affect sidedness.
+        val scene = level is PonderLevel
+        val inverse = work.matrix.set(pose.pose()).invert()
+        val eye = if (scene) inverse.transformDirection(work.eye.set(0f,0f,1f)) else inverse.transformPosition(work.eye.zero())
         for (b in batches) {
             val dx = (b.origin.x-origin.x).toFloat(); val dy = (b.origin.y-origin.y).toFloat(); val dz = (b.origin.z-origin.z).toFloat()
             val env = LevelRenderer.getLightColor(level,BlockPos.containing(b.probe))
             val light = maxOf(env and 65535,b.light and 65535) or maxOf(env and -65536,b.light and -65536)
             val clock = if (b.run.flowSign==0) .0 else time.toDouble()
             val cx=(eye.x-dx).toDouble(); val cy=(eye.y-dy).toDouble(); val cz=(eye.z-dz).toDouble()
-            val near=cx*cx+cy*cy+cz*cz<48*48
+            val near=scene || cx*cx+cy*cy+cz*cz<48*48
+            fun underside(p: Vec3, q: Vec3, r: Vec3) = if (scene)
+                back(p,q,r,p.x+eye.x,p.y+eye.y,p.z+eye.z) else back(p,q,r,cx,cy,cz)
             fun emit(a: Corner,alpha: Double) {
                 val color=if (alpha==1.0) a.color else (a.color and 0xffffff) or (((a.color ushr 24)*alpha).roundToInt() shl 24)
                 buf.addVertex(pose,dx+a.x.toFloat(),dy+a.y.toFloat(),dz+a.z.toFloat())
@@ -494,21 +502,27 @@ object LiquidMesh {
                     row.set(x,t,lerp(a.speed,c.speed,if (b.jet) x else Flow.smooth(x)),clock,mu)
                     for (i in strip.first until strip.caps step 4) {
                         val n=i-strip.first; val p=b.points[i]; val q=b.points[i+1]; val r=b.points[i+3]
-                        val underside=back(p.p,q.p,r.p,cx,cy,cz)
-                        if (underside && p.face==BOTTOM) continue
+                        val reverse=underside(p.p,q.p,r.p)
+                        if (reverse && p.face==BOTTOM) continue
                         work.next[n].prepare(b,p,q,row,near)
                         work.next[n+1].prepare(b,r,b.points[i+2],row,near)
                         if (j>0) {
-                            val alpha=if (!underside) 1.0 else if (p.face==TOP) .68 else .80
-                            emit(work.prev[n],alpha); emit(work.next[n],alpha); emit(work.next[n+1],alpha); emit(work.prev[n+1],alpha)
+                            val alpha=if (!reverse) 1.0 else if (p.face==TOP) .68 else .80
+                            // Ponder shares culled glass, unlike the world's NO_CULL liquid layer.
+                            if (scene && reverse) {
+                                emit(work.prev[n],alpha); emit(work.prev[n+1],alpha); emit(work.next[n+1],alpha); emit(work.next[n],alpha)
+                            } else {
+                                emit(work.prev[n],alpha); emit(work.next[n],alpha); emit(work.next[n+1],alpha); emit(work.prev[n+1],alpha)
+                            }
                         }
                     }
                     val swap=work.prev; work.prev=work.next; work.next=swap
                 }
                 for (i in strip.caps until strip.end step 4) {
                     val p=b.points[i]; row.set(.0,p.transportT,p.speed,clock,mu)
-                    val alpha=if (back(p.p,b.points[i+1].p,b.points[i+3].p,cx,cy,cz)) .80 else 1.0
-                    for (k in i..i+3) {
+                    val reverse=underside(p.p,b.points[i+1].p,b.points[i+3].p)
+                    val alpha=if (reverse) .80 else 1.0
+                    for (k in if (scene && reverse) i+3 downTo i else i..i+3) {
                         val v=b.points[k]; work.next[0].prepare(b,v,v,row,near); emit(work.next[0],alpha)
                     }
                 }

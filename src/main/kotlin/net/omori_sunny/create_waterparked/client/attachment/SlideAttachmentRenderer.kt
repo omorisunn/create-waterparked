@@ -2,6 +2,8 @@ package net.omori_sunny.create_waterparked.client.attachment
 
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.blaze3d.vertex.VertexConsumer
+import net.createmod.catnip.animation.AnimationTickHolder
+import net.createmod.ponder.api.level.PonderLevel
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.LevelRenderer
 import net.minecraft.client.renderer.LightTexture
@@ -66,7 +68,7 @@ object SlideAttachmentRenderer {
 
     fun renderAll(poseStack: PoseStack, buffers: MultiBufferSource, origin: Vec3, partialTick: Float) {
         for (be in SlideAttachmentClientIndex.all()) {
-            if (be.isRemoved || be.level is net.createmod.ponder.api.level.PonderLevel) continue
+            if (be.isRemoved || be.level is PonderLevel) continue
             val at = Vec3.atCenterOf(be.blockPos)
             val world = renderTransform(be.level ?: continue,be.entry?.curveA ?: continue)?.point(at) ?: at
             if (world.distanceToSqr(origin) > 144.0*144.0) continue
@@ -84,11 +86,13 @@ object SlideAttachmentRenderer {
         val entry = be.entry ?: return
         val type = SlideAttachmentTypes.byTypeIdString(entry.typeId) ?: return
         val level = be.level ?: return
+        val scene = level is PonderLevel
         val resolved = SlideAttachmentGeometry.resolve(
             level, entry.curveA, entry.curveB, entry.t, entry.angle, be.blockPos, entry.data,
-            renderTransform(level, entry.curveA)
+            if (scene) null else renderTransform(level, entry.curveA)
         ) ?: return
-        val actual = if (!entry.data.contains(MechanicalDoorAttachment.TAG_OPEN)) resolved.context else {
+        // PonderDoorSweepInstruction already interpolates the opening; no client packet smoothing here.
+        val actual = if (scene || !entry.data.contains(MechanicalDoorAttachment.TAG_OPEN)) resolved.context else {
             val data = entry.data.copy()
             data.putFloat(MechanicalDoorAttachment.TAG_OPEN,be.doorOpen(partialTick,data.getFloat(MechanicalDoorAttachment.TAG_OPEN)))
             resolved.context.copy(data=data)
@@ -108,9 +112,9 @@ object SlideAttachmentRenderer {
             null
         }
 
-        val editing = net.omori_sunny.create_waterparked.client.editor.controlpoint
+        val editing = !scene && (net.omori_sunny.create_waterparked.client.editor.controlpoint
             .SlideControlPointEditor.isEditingAt(be.blockPos) ||
-            net.omori_sunny.create_waterparked.client.editor.SlideAttachmentEdit.isEditing(be)
+            net.omori_sunny.create_waterparked.client.editor.SlideAttachmentEdit.isEditing(be))
         val alpha = if (editing) (0.35f * 255).toInt() else 255
         val prevAlpha = editAlpha
         editAlpha = alpha
@@ -171,7 +175,8 @@ object SlideAttachmentRenderer {
             for (part in tiledParts) {
                 val type = tiledRenderType(part.texture)
                 val consumer3 = buffers.getBuffer(type)
-                val scroll = part.scroll * ((level.gameTime + partialTick) / 20.0f)
+                val ticks = if (scene) AnimationTickHolder.getRenderTime(level) else level.gameTime + partialTick
+                val scroll = part.scroll * (ticks / 20.0f)
                 for (q in part.quads) {
                     emitTiledQuad(q, basis, ctx.position, light, poseStack.last(), consumer3, scroll)
                 }

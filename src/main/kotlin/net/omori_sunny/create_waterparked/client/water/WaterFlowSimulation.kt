@@ -22,6 +22,7 @@ import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
 import net.omori_sunny.create_waterparked.game.flow.api.*
 import net.omori_sunny.create_waterparked.game.flow.solver.FrozenEdge
 import net.omori_sunny.create_waterparked.game.flow.solver.FlowSource
+import net.omori_sunny.create_waterparked.game.flow.solver.JetSweep
 import net.omori_sunny.create_waterparked.game.flow.solver.SweptFlowSolver
 import net.omori_sunny.create_waterparked.game.flow.solver.SurfaceProfileBuilder
 import net.omori_sunny.create_waterparked.game.physics.SlideSpace
@@ -120,12 +121,13 @@ object WaterFlowSimulation {
         if (speed==null) { scene(level)?.let { publish(it,emptyList()) }; return }
         val k = scene(level) ?: beginScene(level)
         val fluid = spec ?: SlideFluidSpec(FluidStack(Fluids.WATER,1), FluidCategory.WATER)
+        val degree = curves.flatMap { listOf(it.bePositions.first,it.bePositions.second) }.groupingBy { it }.eachCount()
         val edges = curves.mapNotNull { primary ->
             val a = primary.bePositions.first; val b = primary.bePositions.second
             val frames = SlideCurveGeometry.sampleFrames(level,primary,SlideCurveGeometry.radiusAt(level,a),SlideCurveGeometry.radiusAt(level,b))
             if (frames.size<2) return@mapNotNull null
             val cfg = (level.getBlockEntity(a) as? WaterslideAnchorBlockEntity)?.sectorConfigFor(b) ?: WaterslideSectorConfig.defaultConfig()
-            FrozenEdge(SlideEdgeKey(k,a,b),frames,cfg,Vec3(.0,-32.0,.0),false,false)
+            FrozenEdge(SlideEdgeKey(k,a,b),frames,cfg,Vec3(.0,-32.0,.0),degree[a] == 1,degree[b] == 1)
         }.sortedWith(compareBy({ it.key.primaryStart },{ it.key.primaryEnd }))
         val generation = rev.toLong()+1
         val fields = if (speed==0f) edges.map { still(it,fluid,generation) } else {
@@ -154,7 +156,10 @@ object WaterFlowSimulation {
                 for (node in starts) sources += FlowSource(node,fluid,.2,initialSpeed=abs(speed.toDouble()),
                     target=if (loop) root.key else null)
             }
-            SweptFlowSolver(edges,512.0,.01,.5,30.0).solve(sources,generation,generation,generation)
+            SweptFlowSolver(edges,512.0,.01,.5,30.0).solve(sources,generation,generation,generation).map { f ->
+                if (f.exits.isEmpty()) f else SlideSurfaceField(f.edge,f.length,f.generation,f.wetSpans,
+                    f.geometryRev,f.sourceRev,f.junctions,f.exits.map { JetSweep.sceneFlight(level,it) })
+            }
         }
         val other=if (replace) emptyList() else snapshots[k].orEmpty().values.filter { old -> edges.none { it.key==old.field.edge } }.map { it.data }
         publish(k,other+fields.mapIndexed { i,field -> ReplicatedEdge(field,edges[i].frames,edges[i].sectors) })

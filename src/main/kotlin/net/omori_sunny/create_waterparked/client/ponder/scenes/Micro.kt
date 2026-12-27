@@ -1,6 +1,7 @@
 package net.omori_sunny.create_waterparked.client.ponder.scenes
 
 import com.simibubi.create.AllItems
+import net.createmod.catnip.animation.AnimationTickHolder
 import net.createmod.ponder.api.PonderPalette.*
 import net.createmod.ponder.api.level.PonderLevel
 import net.minecraft.core.BlockPos
@@ -45,7 +46,7 @@ private class Exhibit(val bench: Boolean) {
     }
     fun draw(level: PonderLevel,layout: Boolean) {
         if (layout) solver = MicroNetworkSolver(cells)
-        val now = level.gameTime
+        val now = AnimationTickHolder.getTicks(level).toLong()
         for (keys in hosts.values) {
             val be = level.getBlockEntity(pos(keys.first())) as? MicroWaterparkBlockEntity ?: continue
             val grid = if (layout) MicroGrid() else be.grid

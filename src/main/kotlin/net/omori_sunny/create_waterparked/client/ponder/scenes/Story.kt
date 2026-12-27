@@ -55,7 +55,7 @@ internal class Story(val lesson: Lesson, val component: String, builder: SceneBu
         }
         check(caption == lesson.captions.size) { "Incomplete ${lesson.key}: $caption" }
         waitFor(12)
-        at(WaterslidePonderRestore::release)
+        // The finished scene is still rendered and can be inspected. Release on replay or screen close.
         scene.markAsFinished()
     }
     fun at(action: (PonderLevel) -> Unit) = scene.addInstruction { action(it.world) }

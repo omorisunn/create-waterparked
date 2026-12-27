@@ -3,6 +3,7 @@ package net.omori_sunny.create_waterparked.game.flow.solver
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.ClipContext
+import net.minecraft.world.level.Level
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import net.minecraft.world.phys.shapes.CollisionContext
@@ -21,8 +22,19 @@ internal object JetSweep {
                 if (edge.openEnd) add(Mouth(edge,space,false))
             }
         }
-        var p = access.toWorld(exit.origin)
-        var v = access.worldVector(exit.origin,exit.velocity).add(access.worldVelocityAt(exit.origin))
+        return sweep(level,exit,access.toWorld(exit.origin),
+            access.worldVector(exit.origin,exit.velocity).add(access.worldVelocityAt(exit.origin)),mouths,level.minBuildHeight)
+    }
+
+    /** The schematic has no carriers, tracked chunks or server. Its base plate is at y=0. */
+    fun sceneFlight(level: Level, exit: JetExitInfo): JetExitInfo {
+        require(exit.edge.space is FlowSpaceKey.Ponder)
+        return sweep(level,exit,exit.origin,exit.velocity,emptyList(),0)
+    }
+
+    private fun sweep(level: Level, exit: JetExitInfo, origin: Vec3, launch: Vec3, mouths: List<Mouth>, floor: Int): JetExitInfo {
+        var p = origin
+        var v = launch
         val points = arrayListOf(JetPoint(.0,.0,p,v))
         val g = Vec3(.0,-32.0,.0)
         var target: SlideEdgeKey? = null
@@ -31,7 +43,7 @@ internal object JetSweep {
             val dt = min(.05, .9/max(v.length(),.1))
             val end = p.add(v.scale(dt)).add(g.scale(.5*dt*dt))
             val a = BlockPos.containing(p); val b = BlockPos.containing(end)
-            if (!level.hasChunksAt(a,b) || b.y < level.minBuildHeight) { impact = JetImpact.UNKNOWN; break }
+            if (!level.hasChunksAt(a,b) || b.y < floor) { impact = JetImpact.UNKNOWN; break }
             var normal: Vec3? = null
             var fraction = 1.0
             val hit = level.clip(ClipContext(p,end,ClipContext.Block.COLLIDER,ClipContext.Fluid.ANY,CollisionContext.empty()))

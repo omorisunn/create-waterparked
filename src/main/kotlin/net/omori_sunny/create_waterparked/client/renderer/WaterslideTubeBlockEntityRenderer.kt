@@ -8,6 +8,7 @@ import dev.ryanhcode.sable.Sable
 import dev.ryanhcode.sable.companion.math.JOMLConversion
 import dev.silvergold.simulatedcoasters.track.CoasterBezierRailFrames
 import dev.silvergold.simulatedcoasters.track.anchor.CoasterAnchorpointBlockEntity
+import net.createmod.ponder.api.level.PonderLevel
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.LightTexture
 import net.minecraft.client.renderer.LevelRenderer
@@ -37,6 +38,7 @@ import net.omori_sunny.create_waterparked.client.editor.SubLevelEditFocus
 import net.omori_sunny.create_waterparked.client.editor.WaterslideRadiusEdit
 import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeMesh
 import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeVisual
+import net.omori_sunny.create_waterparked.client.ponder.ponderBuffers
 import net.omori_sunny.create_waterparked.client.render.WaterslideCurveRenderer
 import net.omori_sunny.create_waterparked.client.water.WaterFlowSimulation
 import net.omori_sunny.create_waterparked.client.water.render.LiquidMesh
@@ -118,7 +120,6 @@ class WaterslideTubeBlockEntityRenderer(context: BlockEntityRendererProvider.Con
             override fun setUv2(u: Int,v: Int) = out.setUv2(u,v)
             override fun setNormal(x: Float,y: Float,z: Float) = out.setNormal(x,y,z)
         }
-        fun reset() { layer = null }
     }
 
     override fun render(
@@ -129,32 +130,24 @@ class WaterslideTubeBlockEntityRenderer(context: BlockEntityRendererProvider.Con
         packedLight: Int,
         packedOverlay: Int
     ) {
-        val level = be.level
-        net.omori_sunny.create_waterparked.client.render.WaterslideCurveRenderer.registerClientAnchor(be)
-        if (level != null && level !== net.minecraft.client.Minecraft.getInstance().level) {
+        val level = be.level ?: return
+        if (level !is PonderLevel) WaterslideCurveRenderer.registerClientAnchor(be)
+        if (level !== Minecraft.getInstance().level) {
             try {
                 net.omori_sunny.create_waterparked.client.render.WaterslideGhostRenderer
                     .renderForBlockEntity(be, poseStack, buffers)
             } catch (t: Throwable) {
-                net.omori_sunny.create_waterparked.CreateWaterparked.LOGGER.error(
+                CreateWaterparked.LOGGER.error(
                     "[WaterslideBER] ghost render failed at {}", be.blockPos, t
                 )
             }
         }
-        if (level == null) return
-        val visual = VisualizationManager.supportsVisualization(level) && WaterslideTubeVisual.active(be)
-        if (visual && level !is net.createmod.ponder.api.level.PonderLevel) return
+        // A Ponder section owns the transform and submits BERs, not the world's Flywheel draw list.
+        if (level !is PonderLevel && VisualizationManager.supportsVisualization(level) && WaterslideTubeVisual.active(be)) return
         try {
-            if (visual) {
-                val base = Vec3.atLowerCornerOf(be.blockPos)
-                val now = LiquidMesh.renderSeconds(level)
-                for (raw in be.anchorPeerCurvesView.values) if (WaterslideTubeVisual.owner(raw,level)) {
-                    val water = WaterFlowSimulation.resultFor(level,SlideSpace.Main,raw) ?: continue
-                    if (water.exists) LiquidMesh.emit(water,base,poseStack.last(),buffers.getBuffer(WaterslideCurveRenderer.TUBE_TRANSLUCENT),now,level)
-                }
-            } else renderSafe(be, level, poseStack, buffers, partialTick)
+            renderSafe(be, level, poseStack, ponderBuffers(level, buffers))
         } catch (t: Throwable) {
-            net.omori_sunny.create_waterparked.CreateWaterparked.LOGGER.error(
+            CreateWaterparked.LOGGER.error(
                 "[WaterslideBER] render failed at {}", be.blockPos, t
             )
         }
@@ -164,8 +157,7 @@ class WaterslideTubeBlockEntityRenderer(context: BlockEntityRendererProvider.Con
         be: WaterslideAnchorBlockEntity,
         level: Level,
         poseStack: PoseStack,
-        buffers: MultiBufferSource,
-        partialTick: Float
+        buffers: MultiBufferSource
     ) {
         val geometry = geometryFor(be, level)
         val curves = geometry.curves
@@ -176,41 +168,40 @@ class WaterslideTubeBlockEntityRenderer(context: BlockEntityRendererProvider.Con
         poseStack.pushPose()
         lastPose = poseStack.last()
         try {
-        val layers = Layers(buffers)
-        val cutout = layers.route(tubeCutout)
-        val translucentBuf = layers.route(tubeTranslucent)
-        val now = LiquidMesh.renderSeconds(level)
-        var tubeOwner: CurveGeometry? = null
-        for (c in curves) {
-            if (!c.renderTube) continue
-            tubeOwner = c
-            emitWalls(be, level, c, cutout, translucentBuf)
-            emitCaps(be, level, c, cutout, translucentBuf)
-            emitSkeleton(be, level, c, translucentBuf)
-        }
-        if (tubeOwner != null && PonderSlideEditUiElement.ponderEditAnchorFor(level) != null) {
-            try {
-                emitPonderEditUi(be, level, tubeOwner, poseStack, buffers)
-            } catch (t: Throwable) {
-                CreateWaterparked.LOGGER.error("[WaterslideBER] edit UI failed at {}", be.blockPos, t)
+            val layers = Layers(buffers)
+            val cutout = layers.route(tubeCutout)
+            val translucentBuf = layers.route(tubeTranslucent)
+            val now = LiquidMesh.renderSeconds(level)
+            val edited = PonderSlideEditUiElement.ponderEditAnchorFor(level)
+            for (c in curves) {
+                if (!c.renderTube) continue
+                emitWalls(be, level, c, cutout, translucentBuf)
+                emitCaps(be, level, c, cutout, translucentBuf)
+                emitSkeleton(be, level, c, translucentBuf)
+                if (edited == c.bc.bePositions.first || edited == c.bc.bePositions.second) {
+                    try {
+                        emitPonderEditUi(be, level, c, poseStack, translucentBuf)
+                    } catch (e: Exception) {
+                        CreateWaterparked.LOGGER.error("[WaterslideBER] edit handles failed at {}", be.blockPos, e)
+                    }
+                }
             }
-        }
-        layers.reset()
-        for (batch in geometry.supports) {
-            val out = if (batch.glass) translucentBuf else cutout
-            val light = tubeLight(level, base.add(batch.center))
-            val pose = poseStack.last()
-            for (v in batch.vertices) {
-                out.addVertex(pose, v.x, v.y, v.z).setColor(batch.tint or 0xff000000.toInt())
-                    .setUv(v.u, v.v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light)
-                    .setNormal(pose, v.nx, v.ny, v.nz)
+            for (batch in geometry.supports) {
+                val out = if (batch.glass) translucentBuf else cutout
+                val light = tubeLight(level, base.add(batch.center))
+                val pose = poseStack.last()
+                for (v in batch.vertices) {
+                    out.addVertex(pose, v.x, v.y, v.z).setColor(batch.tint or 0xff000000.toInt())
+                        .setUv(v.u, v.v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light)
+                        .setNormal(pose, v.nx, v.ny, v.nz)
+                }
             }
-        }
-        val space = SlideSpace.of(Sable.HELPER.getContaining(be))
-        for (c in curves) if (c.renderTube) {
-            val water = WaterFlowSimulation.resultFor(level,space,c.bc) ?: continue
-            if (water.exists) LiquidMesh.emit(water,base,poseStack.last(),buffers.getBuffer(WaterslideCurveRenderer.TUBE_TRANSLUCENT),now,level)
-        }
+            val space = if (level is PonderLevel) SlideSpace.Main else SlideSpace.of(Sable.HELPER.getContaining(be))
+            for (c in curves) if (c.renderTube) {
+                val water = WaterFlowSimulation.resultFor(level, space, c.bc) ?: continue
+                if (water.exists) LiquidMesh.emit(water, base, poseStack.last(),
+                    buffers.getBuffer(WaterslideCurveRenderer.TUBE_TRANSLUCENT), now, level)
+            }
         } finally {
             lastPose = null
             poseStack.popPose()
@@ -272,7 +263,11 @@ class WaterslideTubeBlockEntityRenderer(context: BlockEntityRendererProvider.Con
 
     override fun getViewDistance(): Int = 512
     override fun shouldRender(be: WaterslideAnchorBlockEntity, cameraPos: Vec3): Boolean =
-        be.renderBoundingBox.inflate(256.0).contains(cameraPos)
+        be.level is PonderLevel || be.renderBoundingBox.inflate(256.0).contains(cameraPos)
+
+    // World edit previews are keyed only by BlockPos, so a schematic must read its own anchors directly.
+    private fun radiusAt(level: Level, pos: BlockPos, fallback: Float): Float =
+        if (level is PonderLevel) SlideCurveGeometry.radiusAt(level, pos) else WaterslideRadiusEdit.radiusAt(level, pos, fallback)
 
     private fun buildCurves(be: WaterslideAnchorBlockEntity, level: Level): List<CurveGeometry> {
         val out = ArrayList<CurveGeometry>()
@@ -283,8 +278,8 @@ class WaterslideTubeBlockEntityRenderer(context: BlockEntityRendererProvider.Con
             val bc = if (raw.isPrimary) raw else raw.secondary()
             if (!WaterslideTrackMaterials.isWaterslide(bc)) continue
             val peer = e.key
-            val r0 = WaterslideRadiusEdit.radiusAt(level, bc.bePositions.first, defRadius)
-            val r1 = WaterslideRadiusEdit.radiusAt(level, bc.bePositions.second, defRadius)
+            val r0 = radiusAt(level, bc.bePositions.first, defRadius)
+            val r1 = radiusAt(level, bc.bePositions.second, defRadius)
             val frames = try {
                 WaterslideTubeMesh.sampleSegments(level, bc, r0, r1, origin)
             } catch (t: Throwable) {
@@ -323,7 +318,7 @@ class WaterslideTubeBlockEntityRenderer(context: BlockEntityRendererProvider.Con
         for (raw in be.anchorPeerCurvesView.values) sb.append(WaterslideTubeVisual.owner(raw,level))
         sb.append(ModClientConfig.polygonScale()).append('|')
             .append(net.omori_sunny.create_waterparked.config.ModConfig.wallThickness()).append('|')
-            .append(WaterslideRadiusEdit.radiusAt(level, be.blockPos, be.radius)).append('|')
+            .append(radiusAt(level, be.blockPos, be.radius)).append('|')
             .append(be.supportRevision).append('|').append(be.mountingFace).append('|')
             .append(be.supportMaterial(WaterslideSupportPart.BRACKET)).append('|')
             .append(be.supportMaterial(WaterslideSupportPart.BEAM)).append('|')
@@ -344,7 +339,7 @@ class WaterslideTubeBlockEntityRenderer(context: BlockEntityRendererProvider.Con
             if (ModClientConfig.fusionConnectedTextures()) neighborBe?.sectorConfigs?.forEach { (pos,cfg) ->
                 sb.append(pos.asLong()).append(cfg.startAngle).append(cfg.sectors)
             }
-            sb.append(WaterslideRadiusEdit.radiusAt(level, e.key, ModConfig.defaultSlideRadius()))
+            sb.append(radiusAt(level, e.key, ModConfig.defaultSlideRadius()))
                 .append('|').append(neighborBe?.legCount()).append('|')
             for ((nKey, nProfile) in neighborBe?.curveProfiles ?: emptyMap()) {
                 sb.append("n").append(e.key.asLong()).append('>').append(nKey.asLong())
@@ -428,7 +423,10 @@ class WaterslideTubeBlockEntityRenderer(context: BlockEntityRendererProvider.Con
     }
 
     private fun isEditing(level: Level, be: WaterslideAnchorBlockEntity): Boolean {
-        if (PonderSlideEditUiElement.ponderEditAnchorFor(level) != null) return true
+        if (level is PonderLevel) {
+            val anchor = PonderSlideEditUiElement.ponderEditAnchorFor(level) ?: return false
+            return anchor == be.blockPos || be.anchorPeerCurvesView.containsKey(anchor)
+        }
         val edit = dev.silvergold.simulatedcoasters.client.track.BezierHandleEditMode.isActive() ||
             SubLevelEditFocus.isActive(level)
         if (!edit) return false
@@ -949,7 +947,7 @@ class WaterslideTubeBlockEntityRenderer(context: BlockEntityRendererProvider.Con
         spine: Vec3, lateral: Vec3, tangent: Vec3, radius: Float,
         config: WaterslideSectorConfig, meshRadius: Float,
         start: Boolean, ghost: Boolean, doubleSided: Boolean, light: Int,
-        section: FloatArray? = null
+        section: FloatArray? = null, glassBuffer: VertexConsumer = buf
     ) {
         val crossN = WaterslideTubeMesh.crossSections()
         val degStep = 360f / crossN
@@ -966,6 +964,7 @@ class WaterslideTubeBlockEntityRenderer(context: BlockEntityRendererProvider.Con
             val blockId = sec.blockId ?: continue
             val sprite = spriteFor(blockId) ?: continue
             val glass = isTranslucentBlock(blockId)
+            val out = if (glass) glassBuffer else buf
             val tile = net.omori_sunny.create_waterparked.client.fusion.FusionCompat.tiles(sprite)?.isolated
             val texW = (tile?.width ?: sprite.contents().width()).toFloat()
             val texH = (tile?.height ?: sprite.contents().height()).toFloat()
@@ -1001,7 +1000,7 @@ class WaterslideTubeBlockEntityRenderer(context: BlockEntityRendererProvider.Con
                         cell.c1 * m1, cell.s1 * m1, cell.f1, 1f, false, capNormal,
                         glass, wallThickness, texW, texH, border, centerW, centerH,
                         su0, su1, sv0, sv1, uTilesRaw, uTiles)
-                    emitWallQuad(buf, a, b, d, e, doubleSided, light, alpha)
+                    emitWallQuad(out, a, b, d, e, doubleSided, light, alpha)
                 } else {
                     val a = capCorner(spine, lateral, tangent, radius,
                         cell.c0 * m0, cell.s0 * m0, cell.f0, 1f, false, capNormal,
@@ -1019,7 +1018,7 @@ class WaterslideTubeBlockEntityRenderer(context: BlockEntityRendererProvider.Con
                         cell.c0 * m0, cell.s0 * m0, cell.f0, 0f, true, capNormal,
                         glass, wallThickness, texW, texH, border, centerW, centerH,
                         su0, su1, sv0, sv1, uTilesRaw, uTiles)
-                    emitWallQuad(buf, a, b, d, e, doubleSided, light, alpha)
+                    emitWallQuad(out, a, b, d, e, doubleSided, light, alpha)
                 }
             }
         }
@@ -1035,6 +1034,7 @@ class WaterslideTubeBlockEntityRenderer(context: BlockEntityRendererProvider.Con
         val last = frames[frames.size - 1]
         val ghost = isEditing(level, be)
         val buf = if (ghost) translucentBuf else cutout
+        val glass = if (level is PonderLevel) translucentBuf else buf
         val base = Vec3.atLowerCornerOf(be.blockPos)
 
         if (isOpenEnd(level, c.bc.bePositions.first)) {
@@ -1043,7 +1043,7 @@ class WaterslideTubeBlockEntityRenderer(context: BlockEntityRendererProvider.Con
             val light = tubeLight(level, tip.add(base))
             emitCapQuads(buf, level, base, tip, first.prevLateral, tan, first.prevRadius,
                 c.config, c.meshRadius, start = true, ghost = ghost,
-                doubleSided = ghost, light = light, section = first.prevProfile)
+                doubleSided = ghost, light = light, section = first.prevProfile, glassBuffer = glass)
         }
         if (isOpenEnd(level, c.bc.bePositions.second)) {
             val tip = last.currSpine
@@ -1051,16 +1051,15 @@ class WaterslideTubeBlockEntityRenderer(context: BlockEntityRendererProvider.Con
             val light = tubeLight(level, tip.add(base))
             emitCapQuads(buf, level, base, tip, last.currLateral, tan, last.currRadius,
                 c.config, c.meshRadius, start = false, ghost = ghost,
-                doubleSided = ghost, light = light, section = last.currProfile)
+                doubleSided = ghost, light = light, section = last.currProfile, glassBuffer = glass)
         }
     }
 
     private fun emitPonderEditUi(
         be: WaterslideAnchorBlockEntity, level: Level, c: CurveGeometry,
-        poseStack: PoseStack, buffers: MultiBufferSource
+        poseStack: PoseStack, buf: VertexConsumer
     ) {
         val mat = poseStack.last().pose()
-        val buf = buffers.getBuffer(tubeTranslucent)
         val uv = whiteSpriteUv()
         val crossN = WaterslideTubeMesh.crossSections()
         val ringSegs = 24
@@ -1070,21 +1069,22 @@ class WaterslideTubeBlockEntityRenderer(context: BlockEntityRendererProvider.Con
             Pair(frames.last(), c.bc.bePositions.second)
         )
         for ((endFrame, anchor) in endFrames) {
-            val lat = endFrame.prevLateral
-            val tan = endFrame.prevTangent
+            val start = anchor == c.bc.bePositions.first
+            val lat = if (start) endFrame.prevLateral else endFrame.currLateral
+            val tan = if (start) endFrame.prevTangent else endFrame.currTangent
             if (lat.lengthSqr() < 1.0E-12) continue
             val up = tan.cross(lat).normalize()
             if (up.lengthSqr() < 1.0E-12) continue
-            val centerLocal = endFrame.prevSpine
+            val centerLocal = if (start) endFrame.prevSpine else endFrame.currSpine
             val latN = lat.normalize()
-            val radius = WaterslideRadiusEdit.radiusAt(level, anchor, ModConfig.defaultSlideRadius())
+            val radius = if (start) endFrame.prevRadius else endFrame.currRadius
             val light = tubeLight(level, centerLocal.add(Vec3.atLowerCornerOf(be.blockPos)))
             ringQuadsLocal(buf, mat, centerLocal, latN, up, radius, ringSegs, 0.0, uv, light,
                 0.2f, 0.9f, 1.0f, 1.0f)
             val ringRadius = radius + CONTROL_RING_OFFSET
             ringQuadsLocal(buf, mat, centerLocal, latN, up, ringRadius, crossN, 90.0, uv, light,
                 0.15f, 0.85f, 1.0f, 1.0f)
-                val anchorBe = level.getBlockEntity(anchor) as? WaterslideAnchorBlockEntity
+            val anchorBe = level.getBlockEntity(anchor) as? WaterslideAnchorBlockEntity
             val peer = if (c.bc.bePositions.first == anchor) c.bc.bePositions.second else c.bc.bePositions.first
             if (anchorBe != null) {
                 val placed = WaterslideSectorLayout.place(anchorBe.sectorConfigFor(peer))
@@ -1102,7 +1102,7 @@ class WaterslideTubeBlockEntityRenderer(context: BlockEntityRendererProvider.Con
                         val rad = Math.toRadians(angle.toDouble())
                         val pos = centerLocal.add(latN.scale(Math.cos(rad) * boundaryRadius)).add(up.scale(Math.sin(rad) * boundaryRadius))
                         val normal = latN.scale(Math.cos(rad)).add(up.scale(Math.sin(rad))).normalize()
-                        diamondQuadLocal(buf, mat, pos, normal, up, 0.11f, uv, light, 1f, 1f, 1f)
+                        diamondQuadLocal(buf, mat, pos, normal, tan.cross(normal).normalize(), 0.11f, uv, light, 1f, 1f, 1f)
                     }
                 }
             }
@@ -1146,7 +1146,8 @@ class WaterslideTubeBlockEntityRenderer(context: BlockEntityRendererProvider.Con
         p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3,
         uv: FloatArray, light: Int, r: Float, g: Float, b: Float, a: Float
     ) {
-        for (p in listOf(p0, p1, p2, p3)) {
+        // Handles must remain visible from both sides of a rotating section on the culled glass layer.
+        for (p in listOf(p0, p1, p2, p3, p0, p3, p2, p1)) {
             buf.addVertex(mat, p.x.toFloat(), p.y.toFloat(), p.z.toFloat())
                 .setColor(r, g, b, a)
                 .setUv(uv[0], uv[1])
@@ -1173,7 +1174,6 @@ class WaterslideTubeBlockEntityRenderer(context: BlockEntityRendererProvider.Con
         translucentBuf: VertexConsumer
     ) {
         if (!isEditing(level, be)) return
-        if (PonderSlideEditUiElement.ponderEditAnchorFor(level) != null) return
         if (!ModClientConfig.showSkeletonWhenTranslucent()) return
         val frames = c.frames
         if (frames.size < 2) return
