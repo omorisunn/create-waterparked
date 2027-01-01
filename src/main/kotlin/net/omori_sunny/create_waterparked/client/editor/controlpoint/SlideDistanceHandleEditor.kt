@@ -23,7 +23,6 @@ import net.omori_sunny.create_waterparked.content.attachment.SlideHandleDistance
 import net.omori_sunny.create_waterparked.content.attachment.SlideHandleDistance.MIN_DIST
 import net.omori_sunny.create_waterparked.content.attachment.SlideHandleDistance.MIN_T
 import org.joml.Matrix4f
-import kotlin.math.abs
 
 // two red distance handles on the tangent plus a free position handle
 abstract class SlideDistanceHandleEditor(
@@ -63,14 +62,13 @@ abstract class SlideDistanceHandleEditor(
     protected abstract val commitPrefix: String
 
     protected abstract val readoutKey: String
+    protected open val positionOnly = false
 
     private var previewL: Double? = null
     private var previewR: Double? = null
     private var previewT: Float? = null
 
     private var dragStartT: Float = 0.5f
-    private var dragStartCentre: Vec3? = null
-    private var dragAxis: Vec3? = null
 
     private class Resolved(
         val ctx: SlideAttachmentModelContext,
@@ -115,22 +113,14 @@ abstract class SlideDistanceHandleEditor(
 
     protected fun currentT(): Float = previewT ?: (clientBe()?.entry?.t ?: 0.5f)
 
+    protected fun currentContext(): SlideAttachmentModelContext? {
+        val be = clientBe() ?: return null
+        return resolveFor(be, currentT())?.ctx
+    }
+
     protected fun frame(): Pair<Vec3, Vec3>? {
         val be = clientBe() ?: return null
         return frameFor(be, currentT())
-    }
-
-    // in blocks, not a curve parameter
-    private fun curveArcLength(curve: com.simibubi.create.content.trains.track.BezierConnection): Double {
-        var prev = curve.getPosition(0.0)
-        var sum = 0.0
-        val steps = 64
-        for (i in 1..steps) {
-            val p = curve.getPosition(i.toDouble() / steps)
-            sum += p.distanceTo(prev)
-            prev = p
-        }
-        return sum.coerceAtLeast(1.0E-3)
     }
 
     protected fun value(key: String): Double = when (key) {
@@ -148,15 +138,15 @@ abstract class SlideDistanceHandleEditor(
 
     override fun points(): List<ControlPoint> {
         val (centre, tangent) = frame() ?: return emptyList()
+        val position = ControlPoint("T", centre, 0.3, tangent, ccsStyle())
+        if (positionOnly) return listOf(position)
         val list = ArrayList<ControlPoint>(3)
         val curve = resolveFor(clientBe() ?: return emptyList(),currentT())?.curve ?: return emptyList()
         val arc = SlideAttachmentGeometry.arcTable(curve)
         val s = arc.distance(currentT().toDouble())
         list.add(ControlPoint("L", curve.getPosition(arc.parameter(s-value("L"))), 0.3, tangent))
         list.add(ControlPoint("R", curve.getPosition(arc.parameter(s+value("R"))), 0.3, tangent))
-        if (clientBe() != null) {
-            list.add(ControlPoint("T", centre, 0.3, tangent, ccsStyle()))
-        }
+        list.add(position)
         return list
     }
 
@@ -168,30 +158,15 @@ abstract class SlideDistanceHandleEditor(
     override fun orientedHandles(): Boolean = false
 
     override fun onDragStart(point: ControlPoint) {
-        if (point.key != "T") return
-        val be = clientBe() ?: return
-        dragStartT = currentT()
-        val f = frameFor(be, dragStartT) ?: return
-        dragStartCentre = f.first
-        dragAxis = f.second
-    }
-
-    override fun rawValue(point: ControlPoint, eye: Vec3, view: Vec3): Double? {
-        val (centre, tangent) = frame() ?: return null
-        return if (point.key == "T") {
-            val ref = dragStartCentre ?: return null
-            val axis = dragAxis ?: tangent
-            lineLineDistance(eye, view, ref, axis)
-        } else {
-            val d = lineLineDistance(eye, view, centre, tangent) ?: return value(point.key)
-            abs(d).coerceIn(MIN_DIST.toDouble(), MAX_DIST.toDouble())
+        val tangent = point.up ?: return
+        when (point.key) {
+            "T" -> {
+                dragStartT = currentT()
+                beginAxis(point, tangent, 0.0)
+            }
+            "L" -> beginAxis(point, tangent.reverse(), value("L"))
+            "R" -> beginAxis(point, tangent, value("R"))
         }
-    }
-
-    private fun arcLen(): Double {
-        val be = clientBe() ?: return 1.0
-        val r = resolveFor(be, currentT()) ?: return 1.0
-        return curveArcLength(r.curve)
     }
 
     override fun applyValue(point: ControlPoint, value: Double) {
@@ -212,8 +187,6 @@ abstract class SlideDistanceHandleEditor(
         previewL = null
         previewR = null
         previewT = null
-        dragStartCentre = null
-        dragAxis = null
         if (outlineSegments > 0) renderPositionOutline()
     }
 
@@ -236,31 +209,20 @@ abstract class SlideDistanceHandleEditor(
         return SlideAttachmentGeometry.arcTable(r.curve).distance(currentT().toDouble()).toFloat()
     }
 
-    private fun arcLengthTo(
-        curve: com.simibubi.create.content.trains.track.BezierConnection,
-        t: Float
-    ): Float {
-        val end = t.coerceIn(0f, 1f).toDouble()
-        var prev = curve.getPosition(0.0)
-        var sum = 0.0
-        val steps = 64
-        for (i in 1..steps) {
-            val p = curve.getPosition(end * i / steps)
-            sum += p.distanceTo(prev)
-            prev = p
-        }
-        return sum.toFloat()
-    }
-
     override fun commit(point: ControlPoint) {
         val kind = when (point.key) {
             "L" -> "${commitPrefix}L"
             "R" -> "${commitPrefix}R"
             else -> "t"
         }
+        val current = value(point.key).toFloat()
+        if (kind == "t") {
+            if (current == clientBe()?.entry?.t) return
+            SlideAttachmentEdit.expectRebind(bePos, t = current)
+        }
         net.neoforged.neoforge.network.PacketDistributor.sendToServer(
             net.omori_sunny.create_waterparked.network.SlideAttachmentEditPayload(
-                bePos, kind, value(point.key).toFloat(), clientBe()?.bindingRev ?: return
+                bePos, kind, current, clientBe()?.bindingRev ?: return
             )
         )
     }
@@ -299,6 +261,7 @@ abstract class SlideDistanceHandleEditor(
         cameraPos: Vec3,
         cameraRotation: Matrix4f
     ) {
+        if (positionOnly) return renderPositionOutline()
         val curve = resolveFor(clientBe() ?: return,currentT())?.curve ?: return
         val arc = SlideAttachmentGeometry.arcTable(curve)
         val start = arc.distance(currentT().toDouble()) - value("L")
@@ -333,14 +296,5 @@ abstract class SlideDistanceHandleEditor(
                 dev.silvergold.simulatedcoasters.track.CoasterTrackPlacement.CONNECTION_VALID_GREEN,
                 0.0, outlineSegments
             )
-    }
-
-    // returns null when the ray and the line are parallel
-    private fun lineLineDistance(eye: Vec3, view: Vec3, c: Vec3, axis: Vec3): Double? {
-        val w0 = eye.subtract(c)
-        val av = axis.dot(view)
-        val denom = 1.0 - av * av
-        if (abs(denom) < 1.0E-4) return null
-        return (w0.dot(axis) - w0.dot(view) * av) / denom
     }
 }

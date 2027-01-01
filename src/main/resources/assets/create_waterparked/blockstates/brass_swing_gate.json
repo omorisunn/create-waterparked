@@ -1,0 +1,224 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "facing": "north",
+        "open": "false"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/gate_closed",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "open": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/gate_folded",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "open": "true",
+        "powered": "false",
+        "held": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/light_free",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "open": "true",
+        "powered": "false",
+        "held": "false"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/light_waiting",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "open": "true",
+        "powered": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/light_powered",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "open": "false"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/gate_closed",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "open": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/gate_folded",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "open": "true",
+        "powered": "false",
+        "held": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/light_free",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "open": "true",
+        "powered": "false",
+        "held": "false"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/light_waiting",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "open": "true",
+        "powered": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/light_powered",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "open": "false"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/gate_closed",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "open": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/gate_folded",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "open": "true",
+        "powered": "false",
+        "held": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/light_free",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "open": "true",
+        "powered": "false",
+        "held": "false"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/light_waiting",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "open": "true",
+        "powered": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/light_powered",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "open": "false"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/gate_closed",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "open": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/gate_folded",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "open": "true",
+        "powered": "false",
+        "held": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/light_free",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "open": "true",
+        "powered": "false",
+        "held": "false"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/light_waiting",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "open": "true",
+        "powered": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/light_powered",
+        "y": 270
+      }
+    }
+  ]
+}

@@ -6,11 +6,15 @@ import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.blaze3d.vertex.VertexConsumer
 import com.mojang.blaze3d.vertex.VertexFormat
 import com.simibubi.create.content.trains.track.BezierConnection
+import com.simibubi.create.foundation.model.BakedModelWrapperWithData
 import dev.silvergold.simulatedcoasters.client.track.CoasterAnchorClientSpace
+import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.client.editor.SableClientEdit
 import net.omori_sunny.create_waterparked.client.editor.WaterslideGhostPlacement
 import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeMesh
+import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeVisual
+import net.omori_sunny.create_waterparked.client.water.render.LiquidMesh
 import net.omori_sunny.create_waterparked.config.ModClientConfig
 import net.omori_sunny.create_waterparked.config.ModConfig
 import net.omori_sunny.create_waterparked.content.waterslide.GhostBlockEntry
@@ -19,12 +23,12 @@ import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlo
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorConfig
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorLayout
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideTrackMaterials
-import net.omori_sunny.create_waterparked.game.SlideAnchorIndex
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.LightTexture
 import net.minecraft.client.renderer.MultiBufferSource
 import net.minecraft.client.renderer.RenderStateShard
 import net.minecraft.client.renderer.RenderType
+import net.minecraft.client.renderer.culling.Frustum
 import net.minecraft.client.renderer.texture.OverlayTexture
 import net.minecraft.client.renderer.texture.TextureAtlas
 import net.minecraft.core.BlockPos
@@ -65,6 +69,19 @@ object WaterslideGhostRenderer {
         262144,
         RenderType.CompositeState.builder()
             .setShaderState(RenderStateShard.RENDERTYPE_CUTOUT_SHADER)
+            .setTextureState(RenderStateShard.BLOCK_SHEET)
+            .setLightmapState(RenderStateShard.LIGHTMAP)
+            .setCullState(RenderStateShard.CULL)
+            .createCompositeState(true)
+    )
+
+    private val GHOST_TRI_CUTOUT_MIPPED: RenderType = RenderType.create(
+        "create_waterparked:ghost_tri_cutout_mipped",
+        DefaultVertexFormat.BLOCK,
+        VertexFormat.Mode.TRIANGLES,
+        262144,
+        RenderType.CompositeState.builder()
+            .setShaderState(RenderStateShard.RENDERTYPE_CUTOUT_MIPPED_SHADER)
             .setTextureState(RenderStateShard.BLOCK_SHEET_MIPPED)
             .setLightmapState(RenderStateShard.LIGHTMAP)
             .setCullState(RenderStateShard.CULL)
@@ -87,17 +104,18 @@ object WaterslideGhostRenderer {
             .createCompositeState(false)
     )
 
-    private fun bucketOf(rt: RenderType): Int = when (rt) {
+    internal fun bucketOf(rt: RenderType): Int = when (rt) {
         RenderType.solid() -> 0
         RenderType.cutout() -> 1
-        RenderType.cutoutMipped() -> 1
+        RenderType.cutoutMipped() -> 3
         RenderType.translucent() -> 2
         else -> -1
     }
 
-    private fun targetTypeOf(bucket: Int): RenderType = when (bucket) {
+    internal fun targetTypeOf(bucket: Int): RenderType = when (bucket) {
         0 -> GHOST_TRI_SOLID
         1 -> GHOST_TRI_CUTOUT
+        3 -> GHOST_TRI_CUTOUT_MIPPED
         else -> GHOST_TRI_TRANSLUCENT
     }
 
@@ -105,8 +123,11 @@ object WaterslideGhostRenderer {
         var signature: String,
         var worldCell: BlockPos
     ) {
+        val lighting = GhostLighting.Probe()
+        var usesModelData = false
+        var wallStamp = 0
         var prismSolids: List<WaterslideGhostCsg.Solid> = emptyList()
-        val meshes = HashMap<Int, List<WaterslideGhostCsg.Polygon>>()
+        val meshes = LinkedHashMap<RenderType, List<WaterslideGhostCsg.Polygon>>()
     }
 
     private val caches = HashMap<String, GhostCache>()
@@ -167,9 +188,9 @@ object WaterslideGhostRenderer {
             return this
         }
 
-        override fun setUv1(u: Int, v: Int): VertexConsumer = this
+        override fun setUv1(u: Int, v: Int): VertexConsumer = setOverlay(u or (v shl 16))
 
-        override fun setUv2(u: Int, v: Int): VertexConsumer = this
+        override fun setUv2(u: Int, v: Int): VertexConsumer = setLight(u or (v shl 16))
 
         override fun setOverlay(overlay: Int): VertexConsumer {
             verts[count - 1].overlay = overlay
@@ -209,34 +230,53 @@ object WaterslideGhostRenderer {
                     d.light, d.overlay
                 )
             }
-            polygons += WaterslideGhostCsg.Polygon(csgVerts, fromSolid = true)
+            val face = WaterslideGhostCsg.Polygon(csgVerts, fromSolid = true)
+            GhostLighting.bind(face, polygons.size)
+            polygons += face
             count = 0
         }
     }
 
     @JvmStatic
-    fun renderAllInEvent(poseStack: PoseStack, bufferSource: MultiBufferSource) {
+    @JvmOverloads
+    fun renderAllInEvent(poseStack: PoseStack, bufferSource: MultiBufferSource,
+                         camera: Vec3 = Minecraft.getInstance().gameRenderer.mainCamera.position,
+                         frustum: Frustum? = null, partial: Float = 0f, portal: Boolean = false) {
         val mc = Minecraft.getInstance()
         val level = mc.level ?: return
-        val camera = mc.gameRenderer.mainCamera.position
         val seen = HashSet<String>()
         val seenEdges = HashSet<Pair<Long, Long>>()
-        for (be in anchorBEs(level)) {
-            if (be.isRemoved) continue
+        for (be in WaterslideCurveRenderer.clientAnchors()) {
+            if (be.isRemoved || be.level !== level) continue
+            if (be.ghostBlocks.isEmpty()) continue
             for ((peer, raw) in be.anchorPeerCurvesView) {
+                val ghosts = be.ghostBlocksForPeer(peer)
+                if (ghosts.isEmpty()) continue
+                if (ghosts.any { it.fixedCell } && WaterslideTubeVisual.owner(raw, level)) {
+                    FixedGhostRenderer.render(level, be, raw, peer, ghosts, poseStack, bufferSource,
+                        camera, frustum, partial)
+                }
+                // Only the main view owns eviction and the mining overlay.
+                // A surface-mounted block can be visible through an aperture
+                // even when neither anchor is in the player's frustum.
+                if (ghosts.all { it.fixedCell }) continue
                 val bc = if (raw.isPrimary) raw else raw.secondary() ?: continue
                 if (!WaterslideTrackMaterials.isWaterslide(bc)) continue
                 val a = bc.bePositions.getFirst()
                 val b = bc.bePositions.getSecond()
                 val edge = if (a.asLong() <= b.asLong()) a.asLong() to b.asLong() else b.asLong() to a.asLong()
                 if (!seenEdges.add(edge)) continue
-                for (entry in be.ghostBlocksForPeer(peer)) {
+                val wallStamp = ghosts.hashCode()
+                for (entry in ghosts) {
+                    if (entry.fixedCell) continue
                     val key = cacheKey(be, peer, entry)
                     seen += key
-                    renderGhost(mc, level, be, bc, peer, entry, poseStack, bufferSource, camera, key)
+                    renderGhost(mc, level, be, bc, peer, entry, poseStack, bufferSource, camera, key, wallStamp,
+                        frustum = frustum)
                 }
             }
         }
+        if (portal) return
         caches.keys.retainAll(seen)
         renderCrackOverlay(mc, poseStack, bufferSource, camera)
     }
@@ -258,16 +298,26 @@ object WaterslideGhostRenderer {
         val seenEdges = HashSet<Pair<Long, Long>>()
         val seenKeys = HashSet<String>()
         for ((peer, raw) in be.anchorPeerCurvesView) {
+            val ghosts = be.ghostBlocksForPeer(peer)
+            if (ghosts.isEmpty()) continue
+            if (ghosts.any { it.fixedCell } && WaterslideTubeVisual.owner(raw, level)) {
+                // Create and Ponder have already applied their own local transform.
+                FixedGhostRenderer.render(level, be, raw, peer, ghosts, poseStack, bufferSource)
+            }
+            if (ghosts.all { it.fixedCell }) continue
             val bc = if (raw.isPrimary) raw else raw.secondary() ?: continue
             if (!WaterslideTrackMaterials.isWaterslide(bc)) continue
             val a = bc.bePositions.getFirst()
             val b = bc.bePositions.getSecond()
             val edge = if (a.asLong() <= b.asLong()) a.asLong() to b.asLong() else b.asLong() to a.asLong()
             if (!seenEdges.add(edge)) continue
-            for (entry in be.ghostBlocksForPeer(peer)) {
+            val wallStamp = ghosts.hashCode()
+            for (entry in ghosts) {
+                if (entry.fixedCell) continue
                 val key = cacheKey(be, peer, entry)
                 seenKeys += key
-                renderGhost(mc, level, be, bc, peer, entry, poseStack, bufferSource, origin, key, ponderCaches, false)
+                renderGhost(mc, level, be, bc, peer, entry, poseStack, bufferSource, origin, key,
+                    wallStamp, ponderCaches, false)
             }
         }
         ponderCaches.keys.retainAll(seenKeys)
@@ -278,6 +328,7 @@ object WaterslideGhostRenderer {
         if (bufferSource is MultiBufferSource.BufferSource) {
             bufferSource.endBatch(GHOST_TRI_SOLID)
             bufferSource.endBatch(GHOST_TRI_CUTOUT)
+            bufferSource.endBatch(GHOST_TRI_CUTOUT_MIPPED)
             bufferSource.endBatch(GHOST_TRI_TRANSLUCENT)
         }
     }
@@ -286,6 +337,7 @@ object WaterslideGhostRenderer {
     fun clear() {
         caches.clear()
         ponderCaches.clear()
+        FixedGhostRenderer.clear()
     }
 
     private fun deriveSurfaceCell(
@@ -296,8 +348,8 @@ object WaterslideGhostRenderer {
     ): Vec3? {
         val t = entry.t.toDouble()
         val center = bc.getPosition(t)
-        val tangent = dev.silvergold.simulatedcoasters.track.CoasterBezierRailFrames.unitTangentAt(bc, entry.t)
-        val (lateral, up) = net.omori_sunny.create_waterparked.game.SlideCurveGeometry.stableFrame(tangent)
+        val tangent = SlideCurveGeometry.unitTangentAt(bc, entry.t)
+        val (lateral, up) = SlideCurveGeometry.stableFrame(tangent)
         if (lateral.lengthSqr() < 1.0E-12 || up.lengthSqr() < 1.0E-12) return null
         val r0 = radiusAt(level, bc.bePositions.getFirst())
         val r1 = radiusAt(level, bc.bePositions.getSecond())
@@ -333,16 +385,6 @@ object WaterslideGhostRenderer {
         return eye.add(dir.scale(bestT))
     }
 
-    private fun anchorBEs(level: net.minecraft.world.level.Level): List<WaterslideAnchorBlockEntity> {
-        val out = LinkedHashMap<WaterslideAnchorBlockEntity, Boolean>()
-        for (be in WaterslideCurveRenderer.clientAnchors()) out[be] = true
-        for (pos in SlideAnchorIndex.all(level)) {
-            val be = level.getBlockEntity(pos) as? WaterslideAnchorBlockEntity ?: continue
-            out[be] = true
-        }
-        return out.keys.toList()
-    }
-
     private fun renderGhost(
         mc: Minecraft,
         level: net.minecraft.world.level.Level,
@@ -354,78 +396,99 @@ object WaterslideGhostRenderer {
         bufferSource: MultiBufferSource,
         camera: Vec3,
         key: String,
+        wallStamp: Int,
         cacheStore: MutableMap<String, GhostCache> = caches,
-        cullByDistance: Boolean = true
+        cullByDistance: Boolean = true,
+        frustum: Frustum? = null
     ) {
         val anchor = bc.bePositions.getFirst()
         val ctxResolved = SableClientEdit.resolve(level, anchor) ?: return
         val sub = ctxResolved.sub
-        val derived = deriveSurfaceCell(level, bc, entry, sub)
-            ?: return
-        val worldLower = derived
-        val worldCell = BlockPos.containing(worldLower)
+        val worldCell = BlockPos.containing(deriveSurfaceCell(level, bc, entry, sub) ?: return)
         if (cullByDistance && Vec3.atCenterOf(worldCell).distanceToSqr(camera) > MAX_DRAW_DISTANCE_SQ) return
+        if (frustum != null && !frustum.isVisible(AABB(worldCell))) return
 
         val state = entry.state
-        val model = mc.blockRenderer.getBlockModel(state)
-        val renderTypes = model.getRenderTypes(state, RandomSource.create(), ModelData.EMPTY)
-        val baseBucket = renderTypes.map { bucketOf(it) }.firstOrNull { it >= 0 } ?: return
-
         val sig = signature(level, be, bc, peer, entry)
         val cache = cacheStore.getOrPut(key) { GhostCache("", worldCell) }
-        if (cache.signature != sig) {
+        if (cache.signature != sig || cache.worldCell != worldCell) {
             cache.signature = sig
             cache.worldCell = worldCell
             cache.meshes.clear()
             cache.prismSolids = buildPrismSolids(level, be, bc, worldCell)
         }
 
-        val mesh = cache.meshes.getOrPut(baseBucket) {
-            val blockPolys = captureBlockQuads(mc, level, model, state, worldCell, rtForBucket(baseBucket))
-            if (ModClientConfig.ghostClipMode() && cache.prismSolids.isNotEmpty()) {
-                try {
-                    val ext = WaterslideGhostCsg.difference(blockPolys, cache.prismSolids)
-                    val cut = WaterslideGhostCsg.cutFace(blockPolys, cache.prismSolids)
-                    ext + cut
-                } catch (t: Throwable) {
-                    CreateWaterparked.LOGGER.warn(
-                        "Ghost block wall difference failed for {}; drawing full block.", worldCell, t
-                    )
-                    blockPolys
+        val relight = cache.lighting.changed(level, worldCell)
+        if (cache.usesModelData && (cache.lighting.neighboursChanged || cache.wallStamp != wallStamp))
+            cache.meshes.clear()
+        cache.wallStamp = wallStamp
+        if (cache.meshes.isEmpty() || relight) {
+            val model = mc.blockRenderer.getBlockModel(state)
+            val wall = if (model !is BakedModelWrapperWithData) emptyMap() else buildMap {
+                for (other in be.ghostBlocksForPeer(peer)) {
+                    if (other === entry) continue
+                    val position = when {
+                        !other.fixedCell -> deriveSurfaceCell(level, bc, other, sub) ?: continue
+                        sub == null -> other.cell.center
+                        else -> CoasterAnchorClientSpace.toRenderWorld(level, anchor, other.cell.center)
+                    }
+                    put(BlockPos.containing(position), other.state)
                 }
-            } else {
-                blockPolys
+            }
+            val data = model.ghostData(level, worldCell, state, wall)
+            cache.usesModelData = data !== ModelData.EMPTY
+            val types = model.getRenderTypes(state, RandomSource.create(state.getSeed(worldCell)), data)
+            for (type in types) {
+                if (bucketOf(type) < 0) continue
+                val faces = captureBlockQuads(mc, level, model, state, worldCell, type, data = data)
+                val cached = cache.meshes[type]
+                if (cached != null) {
+                    GhostLighting.refreshMesh(cached, faces)
+                    continue
+                }
+                cache.meshes[type] = if (!ModClientConfig.ghostClipMode() || cache.prismSolids.isEmpty()) faces
+                else try {
+                    FixedGhostClip.trim(faces, cache.prismSolids).also { GhostLighting.refreshMesh(it, faces) }
+                } catch (e: RuntimeException) {
+                    CreateWaterparked.LOGGER.warn(
+                        "Ghost block wall difference failed for {}; drawing full block.", worldCell, e
+                    )
+                    faces
+                }
             }
         }
-        if (mesh.isEmpty()) return
-        val consumer = bufferSource.getBuffer(targetTypeOf(baseBucket))
         poseStack.pushPose()
-        poseStack.translate(-camera.x, -camera.y, -camera.z)
-        emitMesh(consumer, poseStack.last(), mesh)
-        poseStack.popPose()
+        try {
+            poseStack.translate(-camera.x, -camera.y, -camera.z)
+            for ((type, mesh) in cache.meshes) {
+                if (mesh.isEmpty()) continue
+                val consumer = bufferSource.getBuffer(targetTypeOf(bucketOf(type)))
+                emitMesh(consumer, poseStack.last(), mesh)
+            }
+        } finally {
+            poseStack.popPose()
+        }
     }
 
-    private fun rtForBucket(bucket: Int): RenderType = when (bucket) {
-        0 -> RenderType.solid()
-        1 -> RenderType.cutout()
-        else -> RenderType.translucent()
-    }
-
-    private fun captureBlockQuads(
+    internal fun captureBlockQuads(
         mc: Minecraft,
         level: net.minecraft.world.level.Level,
         model: net.minecraft.client.resources.model.BakedModel,
         state: net.minecraft.world.level.block.state.BlockState,
         worldCell: BlockPos,
-        rt: RenderType
+        rt: RenderType,
+        origin: BlockPos = BlockPos.ZERO,
+        sampleCell: BlockPos = worldCell,
+        data: ModelData = ModelData.EMPTY
     ): List<WaterslideGhostCsg.Polygon> {
         val collector = BlockQuadCollector()
         val pose = PoseStack()
-        pose.translate(worldCell.x.toDouble(), worldCell.y.toDouble(), worldCell.z.toDouble())
+        val local = worldCell.subtract(origin)
+        pose.translate(local.x.toDouble(), local.y.toDouble(), local.z.toDouble())
         mc.blockRenderer.modelRenderer.tesselateBlock(
-            level, model, state, worldCell, pose, collector,
+            level, model, state, sampleCell, pose, collector,
             false, RandomSource.create(), state.getSeed(worldCell),
-            OverlayTexture.NO_OVERLAY, ModelData.EMPTY, rt
+            OverlayTexture.NO_OVERLAY, data, rt
         )
         collector.finish()
         return collector.polygons
@@ -601,6 +664,7 @@ object WaterslideGhostRenderer {
     ): String {
         val sb = StringBuilder()
         sb.append(entry.cell).append('|').append(entry.state).append('|')
+            .append(LiquidMesh.generation).append('|')
             .append(ModClientConfig.polygonScale()).append('|')
             .append(net.omori_sunny.create_waterparked.config.ModConfig.wallThickness()).append('|')
             .append(ModClientConfig.ghostClipMode()).append('|')

@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    {
+      "item": "create_waterparked:slide_refill_medium_attachment"
+    },
+    {
+      "item": "create:fluid_tank"
+    },
+    {
+      "item": "create:brass_sheet"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:slide_refill_large_attachment",
+    "count": 1
+  }
+}

@@ -1,5 +1,6 @@
 package net.omori_sunny.create_waterparked.network
 
+import net.omori_sunny.create_waterparked.feedback.ParkFeedback
 import net.minecraft.core.BlockPos
 import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.codec.StreamCodec
@@ -73,7 +74,8 @@ class SlideSketchSavePayload(
             val stack: ItemStack = be.sketchSlot[0]
             if (stack.item !== ModItems.SLIDE_SKETCH) return
 
-            val profile = SlideProfile.of(payload.anchors, payload.handles, payload.inHandles, payload.modes, payload.transition) ?: return
+            val profile = SlideProfile.of(payload.anchors, payload.handles, payload.inHandles, payload.modes, payload.transition)
+                ?: return ParkFeedback.error(player)
             stack.set(ModDataComponents.SLIDE_SKETCH, SlideSketchData(profile, EDITED_NAME))
             be.setChanged()
         }

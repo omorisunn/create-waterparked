@@ -1,0 +1,17 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#enamel",
+    "cover": "create:block/industrial_iron_block_top",
+    "enamel": "create_waterparked:block/pool/cabana/rinse_enamel",
+    "gauge": "create_waterparked:block/pool/cabana/rinse_gauge",
+    "lid": "create_waterparked:block/pool/cabana/rinse_lid",
+    "strainer": "create_waterparked:block/pool/cabana/rinse_strainer"
+  },
+  "elements": [
+    {"from": [4, 2, 14], "to": [12, 15, 16], "faces": {"north": {"texture": "#gauge", "uv": [8, 0, 16, 13]}, "east": {"texture": "#lid", "uv": [12, 0, 14, 13]}, "south": {"texture": "#gauge", "uv": [8, 0, 16, 13], "cullface": "south"}, "west": {"texture": "#lid", "uv": [12, 0, 14, 13]}, "up": {"texture": "#lid", "uv": [0, 12, 8, 14]}, "down": {"texture": "#lid", "uv": [0, 14, 8, 16]}}},
+    {"from": [2, 6, 2], "to": [14, 13, 14], "faces": {"north": {"texture": "#enamel", "uv": [0, 0, 12, 7]}, "east": {"texture": "#enamel", "uv": [0, 8, 12, 15]}, "south": {"texture": "#enamel", "uv": [0, 8, 12, 15]}, "west": {"texture": "#enamel", "uv": [0, 8, 12, 15]}, "up": {"texture": "#lid", "uv": [0, 0, 12, 12]}, "down": {"texture": "#cover", "uv": [2, 2, 14, 14]}}},
+    {"from": [4, 13, 4], "to": [12, 16, 12], "faces": {"north": {"texture": "#gauge", "uv": [0, 8, 8, 11]}, "east": {"texture": "#gauge", "uv": [0, 8, 8, 11]}, "south": {"texture": "#gauge", "uv": [0, 8, 8, 11]}, "west": {"texture": "#gauge", "uv": [0, 8, 8, 11]}, "up": {"texture": "#gauge", "uv": [0, 0, 8, 8], "cullface": "up"}}},
+    {"from": [3, 5, 3], "to": [13, 6, 13], "faces": {"north": {"texture": "#strainer", "uv": [0, 10, 10, 11]}, "east": {"texture": "#strainer", "uv": [0, 10, 10, 11]}, "south": {"texture": "#strainer", "uv": [0, 10, 10, 11]}, "west": {"texture": "#strainer", "uv": [0, 10, 10, 11]}, "down": {"texture": "#strainer", "uv": [0, 0, 10, 10]}}}
+  ]
+}

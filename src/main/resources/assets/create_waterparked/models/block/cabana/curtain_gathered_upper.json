@@ -1,0 +1,71 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "hardware": "create_waterparked:block/pool/terrace/hardware",
+    "particle": "#cloth",
+    "sign": "create_waterparked:block/pool/cabana/indicator"
+  },
+  "elements": [
+    {
+      "name": "pleated curtain",
+      "from": [0,0,7],
+      "to": [4,14,9],
+      "faces": {
+        "north": {"uv": [9,2.25,10,5.75], "texture": "#cloth"},
+        "east": {"uv": [9.25,2.25,9.75,5.75], "texture": "#cloth"},
+        "south": {"uv": [9,2.25,10,5.75], "texture": "#cloth"},
+        "west": {"uv": [9.25,2.25,9.75,5.75], "texture": "#cloth"}
+      }
+    },
+    {
+      "name": "raised fold",
+      "from": [0.5,0,6.55],
+      "to": [3,14,9.45],
+      "faces": {
+        "north": {"uv": [9.5,2.25,10.125,5.75], "texture": "#cloth"},
+        "east": {"uv": [9,2.25,9.725,5.75], "texture": "#cloth"},
+        "south": {"uv": [9,2.25,9.625,5.75], "texture": "#cloth"},
+        "west": {"uv": [9,2.25,9.725,5.75], "texture": "#cloth"}
+      }
+    },
+    {
+      "name": "curtain track",
+      "from": [0,14,6],
+      "to": [16,16,10],
+      "faces": {
+        "north": {"uv": [6,7.5,14,8.5], "texture": "#hardware"},
+        "east": {"uv": [9,7.5,11,8.5], "texture": "#hardware"},
+        "south": {"uv": [6,7.5,14,8.5], "texture": "#hardware"},
+        "west": {"uv": [9,7.5,11,8.5], "texture": "#hardware"},
+        "up": {"uv": [6,7,14,9], "texture": "#hardware"},
+        "down": {"uv": [6,7,14,9], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "sliding ring",
+      "from": [0.25,13.3,5.65],
+      "to": [1.75,15.6,10.35],
+      "faces": {
+        "north": {"uv": [9.5,12.5,10.25,13.65], "texture": "#hardware"},
+        "east": {"uv": [9,12.5,11.35,13.65], "texture": "#hardware"},
+        "south": {"uv": [9.5,12.5,10.25,13.65], "texture": "#hardware"},
+        "west": {"uv": [9,12.5,11.35,13.65], "texture": "#hardware"},
+        "up": {"uv": [12.5,1,13.25,3.35], "texture": "#hardware"},
+        "down": {"uv": [12.5,1,13.25,3.35], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "sliding ring",
+      "from": [2.75,13.3,5.65],
+      "to": [4.25,15.6,10.35],
+      "faces": {
+        "north": {"uv": [9.5,12.5,10.25,13.65], "texture": "#hardware"},
+        "east": {"uv": [9,12.5,11.35,13.65], "texture": "#hardware"},
+        "south": {"uv": [9.5,12.5,10.25,13.65], "texture": "#hardware"},
+        "west": {"uv": [9,12.5,11.35,13.65], "texture": "#hardware"},
+        "up": {"uv": [12.5,1,13.25,3.35], "texture": "#hardware"},
+        "down": {"uv": [12.5,1,13.25,3.35], "texture": "#hardware"}
+      }
+    }
+  ]
+}

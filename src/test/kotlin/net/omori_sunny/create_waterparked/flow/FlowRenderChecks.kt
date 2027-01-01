@@ -1,6 +1,7 @@
 package net.omori_sunny.create_waterparked.flow
 
 import net.minecraft.world.phys.Vec3
+import net.omori_sunny.create_waterparked.client.water.WaterBounds
 import net.omori_sunny.create_waterparked.client.water.render.LiquidFlowCoordinates as Flow
 import net.omori_sunny.create_waterparked.client.water.render.LiquidAdvection as Adv
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry.Frame
@@ -77,6 +78,15 @@ object FlowRenderChecks {
         val still = a.copy(sign=0,samples=a.samples.map { it.copy(speed=0.0) })
         val stillTrack = Flow.connect(listOf(still)).getValue(a.edge).first()!!
         near(stillTrack.v(.85),.85); near(stillTrack.time(still.samples.last()),0.0)
+        near(stillTrack.speed(.85),.0)
+        check(stillTrack.knots.contentEquals(doubleArrayOf(.2,1.5)))
+        for (sign in listOf(-1,1)) {
+            val rates = List(17) { i -> sample(i*.25,i*.01,if (i%2==0) .0 else .2) }
+            val track = Flow.Track(Flow.Basis(.0,false,1.0,24,.0,.0,null,null,sign,4.0,rates,.0,.35))
+            check(track.knots.contentEquals(DoubleArray(33) { it*.125 }))
+            for (s in track.knots) near(track.speed(s),if (s%.5==.25) .2 else .1)
+            check(track.transportTime(.0).isFinite() && track.transportTime(4.0).isFinite())
+        }
         val old = reverse.v(0.0)
         val updated = Flow.connect(listOf(a.copy(samples=a.samples.map { it.copy(speed=20.0) }),b,c,d),table)
         check(updated.getValue(c.edge)[0] !== reverse && updated.getValue(c.edge)[0]!!.v(0.0) != old)
@@ -99,12 +109,95 @@ object FlowRenderChecks {
         for (bad in listOf(b.copy(source=11),b.copy(sign=-1),b.copy(samples=listOf(sample(1.6,.3),sample(2.7,.5))))) {
             check(Flow.connect(listOf(a,bad)).getValue(a.edge)[0]!!.joint(1.5) == null)
         }
+        // A second tank is at a reversed anchor. Its local arrival clock starts
+        // at zero, but the same moving liquid must keep the upstream UV phase.
+        val refill = c.copy(run=70,source=70,high=common.copy(time=.0),
+            samples=listOf(sample(.0,.4),sample(2.1,.0)))
+        for (pair in listOf(listOf(b,refill),listOf(refill,b))) {
+            val joined = Flow.connect(pair)
+            val l = joined.getValue(b.edge)[1]!!
+            val r = joined.getValue(c.edge)[0]!!
+            near(l.v(2.7),r.v(2.1))
+            near(l.transportTime(2.7),r.transportTime(2.1))
+            for (sides in 3..32) {
+                val n = l.columns(sides)
+                check(n==r.columns(sides) && n in 8..24 && 24%n==0)
+                for (i in 0..n) {
+                    val v = l.joint(2.7)!!.vertex(i,sides,n)
+                    check(v==r.joint(2.1)!!.vertex(n-i,sides,n))
+                    check(v==l.joint(2.7)!!.vertex(i*24/n,sides))
+                }
+            }
+        }
+        // Both outgoing fronts get the same pinned mouth, without an advection
+        // link (a link here would reverse one film's transport).
+        val outward = b.copy(sign=-1,samples=listOf(sample(1.5,.8),sample(2.7,.5)))
+        val split = Flow.connect(listOf(outward,c))
+        for (span in listOf(outward,c)) {
+            val leg = split.getValue(span.edge)[span.index]!!
+            check(leg.basis.columns==24 && leg.joint(span.entry.s)?.ring==true)
+            near(leg.v(span.entry.s),.0)
+            check(leg.v(span.exit.s)>.0)
+        }
+        // A valley on one edge has two owners and exactly one physical row.
+        val opposing = b.copy(sign=-1,run=71,source=71,high=null,
+            samples=listOf(sample(1.5,.3,6.0),sample(2.7,.0)))
+        val collided = Flow.connect(listOf(opposing,a)).getValue(a.edge)
+        val seam = checkNotNull(collided[0]!!.joint(1.5))
+        check(seam===collided[1]!!.joint(1.5))
+        for (side in collided) {
+            check(side!!.basis.columns==24)
+            near(side.fade(1.5),.0)
+            near(side.speed(1.5),8.0)
+        }
+        for (bad in listOf(opposing.copy(fluid="lava"),opposing.copy(jet=true),
+            opposing.copy(samples=listOf(sample(1.5000001,.3),sample(2.7,.0))))) {
+            val separated = Flow.connect(listOf(a,bad)).getValue(a.edge)
+            check(separated[0]!!.joint(1.5)==null)
+        }
+        val loop = (1L..3L).map { id ->
+            val next = id%3+1
+            a.copy(edge=key(id,next),source=id,run=id,samples=listOf(sample(.0,.0),sample(2.0,.4)),
+                low=port(id,false,.0),high=port(next,false,.0).copy(time=.4))
+        }
+        val cycle = Flow.connect(loop)
+        for (leg in loop) {
+            val track = cycle.getValue(leg.edge).single()!!
+            check(track.joint(.0)?.ring==true && track.joint(2.0)?.ring==true)
+        }
         val launch=Flow.connect(listOf(b,c.copy(jet=true)))
         val lip=launch.getValue(c.edge)[0]!!
         near(lip.lip(.0),1.0); near(lip.lip(.35),.0); near(lip.fade(.0),.0)
         val jetChange=Flow.connect(listOf(b,c.copy(jet=true)),launch)
         check(jetChange.getValue(c.edge)[0]===lip)
         check(Flow.connect(listOf(b,c),launch).getValue(c.edge)[0]!==lip)
+        // Both seam transitions and the lip ramp coincide with a real sample here.
+        for (sign in listOf(-1,1)) {
+            val samples = listOf(sample(.0,.0),sample(.175,.04),sample(.35,.08))
+            val basis = Flow.Basis(.0,false,.8,24,.0,.0,Flow.Joint(sample(.0,.0,7.0)),
+                Flow.Joint(sample(.35,.08,9.0)),sign,.35,samples,.0,.0)
+            val track = Flow.Track(basis)
+            check(track.knots.contentEquals(doubleArrayOf(.0,.175,.35)))
+            near(track.speed(.0),7.0); near(track.speed(.175),5.0); near(track.speed(.35),9.0)
+        }
+        for (sign in listOf(-1,0,1)) {
+            val samples = listOf(sample(.0,.0,3.0),sample(3.0,.4,18.0),sample(5.0,.8,2.0))
+            val track = Flow.Track(Flow.Basis(.3,false,1.0,24,.0,.0,null,null,sign,5.0,samples,.0,.35))
+            fun checkCut(lo: Double, hi: Double, position: Double) {
+                val target = track.v(position)
+                val rising = track.v(lo) < track.v(hi)
+                var l = lo; var r = hi
+                repeat(42) {
+                    val m = (l+r)*.5
+                    if ((track.v(m)<target)==rising) l=m else r=m
+                }
+                check(track.atlasCut(lo,hi,target,rising).toBits() == ((l+r)*.5).toBits())
+            }
+            checkCut(.0,3.0,1.25)
+            checkCut(1.25,3.0,2.95)
+            checkCut(3.0,5.0,4.125)
+            checkCut(.5,4.5,3.0)
+        }
         val extreme=a.copy(samples=listOf(sample(.0,79.999,.0),sample(.5,82.0,.2),sample(1.0,88.0,28.0)))
         val crossing=Flow.connect(listOf(extreme)).getValue(a.edge)[0]!!
         near(crossing.transportTime(.25),82.499); near(crossing.speed(.25),.1)
@@ -130,6 +223,104 @@ object FlowRenderChecks {
             WetCoverage.clip(cuts,listOf(a),{.2},{1.5}) { _,_,lo,hi ->
                 if (lo==s || hi==s) near(first.v(s), (s-.2)*(1+(1/Flow.wavelength(7.5)-1)*(s-.2)/2.6))
             }
+        }
+    }
+
+    private fun stripPacking() {
+        // The two endpoints are encoded once and reused by the walls and caps.
+        for (maxCode in listOf(255,32767)) for (code in 0..maxCode) {
+            val speed = Adv.decodeSpeed(code,maxCode)
+            check(Adv.speedCode(speed,maxCode) == code)
+        }
+        // Both layouts reserve the same five overlay bits for material and face.
+        for (style in Flow.Style.entries) for (face in 0..3) for (water in listOf(false,true)) {
+            val code = style.ordinal+8*face
+            check(code in 0..31)
+            for (t in doubleArrayOf(-.1,.0,.125,79.99999,80.0,162.45)) {
+                val base = Adv.atlasOverlay(0,water,t)
+                check(Adv.withSurfaceCode(base,code) == Adv.atlasOverlay(code,water,t))
+            }
+            for (end in 0..1) for (speed in listOf(0,1,32767)) {
+                fun overlay(c: Int) = speed or (Adv.surface(c,water,-.3,.72,end) shl 16)
+                check(Adv.withSurfaceCode(overlay(0),code) == overlay(code))
+            }
+        }
+        for (first in listOf(false,true)) for (cap in listOf(false,true)) {
+            for (dt in listOf(.0,1e-8,.2,30.0)) {
+                val a = if (first) .2 else 17.5
+                val b = if (first) 17.5 else .2
+                val duration = if (cap) .0 else dt
+                val light = Adv.transportLight(Adv.speedCode(a),Adv.speedCode(b),Adv.dtCode(dt),cap)
+                check(light == (Adv.speedCode(if (duration==.0) a else b) or (Adv.dtCode(duration) shl 16)))
+                check((light ushr 16 == 0) == (cap || dt==.0))
+                val v = Adv.decodeSpeed(light and 65535)
+                check(abs(v/(if (duration==.0) a else b)-1) < .0002)
+            }
+        }
+    }
+
+    private fun flightCuts() {
+        val random = Random(145)
+        val cuts = Adv.FlightCuts()
+        repeat(500) { i ->
+            val vy = random.nextDouble(-4.0,4.0)
+            val flight = Adv.Flight(.04+vy*vy,-2*vy,4.0)
+            val from = if (i%2==0) .0 else random.nextDouble()
+            val to = from + if (i%4==0) .56 else random.nextDouble(.01,8.0)
+            val end = if (i%3==0) to else to+.5
+            val n = ceil((to-from)/.2).toInt()
+            val expected = sortedSetOf<Double>()
+            for (j in 1..n) expected.add(flight.time(j.toDouble()/n))
+            if (flight.apex>.0 && flight.apex<1.0) expected.add(flight.apex)
+            for (d in listOf(.28,.35,end-.28)) if (d>from && d<to) expected.add(flight.time((d-from)/(to-from)))
+            cuts.set(flight,from,to,.0,end)
+            check(expected.toList() == List(cuts.size) { cuts[it] })
+        }
+    }
+
+    private fun atlasTiles() {
+        fun span(a: Double, b: Double) {
+            val tile = Adv.atlasOrigin(a,b)
+            val u = Adv.atlasLocal(a,tile)
+            val v = Adv.atlasLocal(b,tile)
+            check(u in .0..1.0 && v in .0..1.0)
+            near(v-u,b-a)
+        }
+        // Adjacent, repeated and reversed columns must keep the same tangent.
+        for (columns in 1..48) for (repeats in 1..columns) if (columns % repeats == 0) {
+            for (i in 0 until columns) {
+                val a = i.toDouble()*repeats/columns
+                val b = (i+1.0)*repeats/columns
+                span(a,b); span(b,a)
+            }
+        }
+        val cuts = Adv.FlightCuts()
+        for (size in listOf(1024,2048,8192)) for (pixels in listOf(16,32,128)) {
+            val lo = .3125f
+            val hi = lo + pixels.toFloat()/size
+            for (i in 0..48) {
+                val u = lo + (hi-lo)*i/48f
+                val mid = Adv.spriteMidU(u,lo,hi)
+                check(mid in lo..hi)
+                check(abs(2*abs(u-mid)*size-pixels)<.002)
+            }
+        }
+        val random = Random(962)
+        repeat(512) {
+            val first = random.nextDouble(-16.0,16.0)
+            val last = first + random.nextDouble(-8.0,8.0)
+            Flow.split(first,last) { a,b,_,_ -> span(first+(last-first)*a,first+(last-first)*b) }
+            val length = random.nextDouble(.01,5.0)
+            val flight = Adv.Flight(4.0,1.0,3.0)
+            cuts.set(flight,.0,length,.0,length,first)
+            var v = first
+            for (k in 0 until cuts.size) {
+                val next = first + length*flight.fraction(cuts[k])
+                check(next > v)
+                span(v,next)
+                v = next
+            }
+            near(v,first+length)
         }
     }
 
@@ -181,6 +372,8 @@ object FlowRenderChecks {
             if (w<1) check(2*a/f in .81..2.46)
             val total = Adv.integral(h,a,b)
             val sign = if (it%2==0) 1 else -1
+            cuts.endpoints()
+            check(cuts.size == 2 && cuts[0] == .0 && cuts[1] == 1.0)
             cuts.set(v,v+sign*total,a,b,h,t,false)
             near(cuts[0],.0); near(cuts[cuts.size-1],1.0)
             for (j in 1 until cuts.size) {
@@ -198,9 +391,19 @@ object FlowRenderChecks {
                 val f = Adv.high(a); near(f*(Adv.integral(1.0,a,a)-t)-f*(-t),f/a)
                 near(Adv.crest(f*(3-t),.3,.4),Adv.crest(f*(3-t-80),.3,.4))
                 val row = Adv.Row()
-                for (side in listOf(.0,.8,-.9,1.0)) {
-                    row.set(.0,3.0,a,t,1.0)
+                for (side in listOf(.0,.66,-.67,.8,-.9,1.0)) {
+                    // A shared top row is the last cut of one strip and the first of the next.
+                    row.set(1.0,3.0,a,t,1.0)
+                    val wave=row.wave(side,.2)
+                    near(wave,row.motion*Adv.mix(Adv.crest(row.za,side,.2),Adv.crest(row.zb,side,.2),row.weight))
                     val foam=row.foam(.33,side,.2,.8,.0,.0,true,false)
+                    row.set(.0,3.0,a,t,1.0)
+                    near(row.wave(side,.2),wave)
+                    near(row.foam(.33,side,.2,.8,.0,.0,true,false),foam)
+                    if (abs(side)<=.67) {
+                        near(row.foam(.33,side,.8,.8,1.0,.0,false,true),.0)
+                        near(row.foam(.33,side,.8,.8,1.0,1.0,true,false),.0)
+                    }
                     if (side==.0 && a<=4) near(foam,.0)
                     row.set(.0,3.0,a,t+80,1.0)
                     near(foam,row.foam(.33,side,.2,.8,.0,.0,true,false))
@@ -364,10 +567,17 @@ object FlowRenderChecks {
             val fall = Vec3(.0,-32.0,.0)
             frame.advance(fall)
             val center = pivot.add(sign,-3.0,.0)
-            moved.add(4.0,.25,fall,Array(world.size) { i ->
+            val lower = Array(world.size) { i ->
                 val v=world[i]
                 Vertex(frame.point(v.p,pivot,center),frame.point(v.bottom,pivot,center),frame.direction(v.n))
-            })
+            }
+            moved.add(4.0,.25,fall,lower)
+            val skins = (world + lower).flatMap { listOf(it,Vertex(it.bottom,it.bottom,it.n.scale(-1.0))) }
+            val bounds = checkNotNull(WaterBounds.strip(origin,skins,0,skins.size))
+            for (i in 0..16) {
+                check(moved.sample(i/16.0,1-i/16.0,out))
+                check(bounds.contains(out.x,out.y,out.z) && bounds.contains(out.bx,out.by,out.bz))
+            }
             for (side in listOf(.0,1.0)) {
                 check(moved.sample(side,1.0,out))
                 near(out.z-origin.z,center.z+(.5-side)*sign); near(out.width,1.0)
@@ -383,6 +593,11 @@ object FlowRenderChecks {
     }
 
     @JvmStatic fun main(args: Array<String>) {
+        WaterBoundsTest.run()
+        WaterAnchorVersionsTest.run()
+        stripPacking()
+        flightCuts()
+        atlasTiles()
         coordinates(); folding(); surfaceFlecks(); waterfallFlecks(); jetProfile()
         val frames = DoubleArray(6) { it * .5 }
         val parts = mutableListOf<Triple<Int, Double, Double>>()
@@ -404,6 +619,12 @@ object FlowRenderChecks {
         check(kotlin.math.abs(WetCoverage.wallRay(.5,.5,half,half)-.5*kotlin.math.cos(half)) < 1e-9)
         check(kotlin.math.abs(WetCoverage.wallRay(.2,2.0,0.0,half)-.2) < 1e-9)
         check(WetCoverage.wallRay(.2,2.0,half,half) < .4)
+        // All four swept faces must interpolate the same two row samples in the
+        // same order, even on the underside where the column order reverses.
+        val firstRow = setOf(0,3,4,7)
+        WetCoverage.faces(true,true,false,false) { a,b,c,d ->
+            check(a in firstRow && d in firstRow && b !in firstRow && c !in firstRow)
+        }
         // Closed slices have each directed edge exactly once and its reverse once.
         val edges = hashSetOf<Pair<Int,Int>>()
         WetCoverage.faces(true,true,true,true) { a,b,c,d ->
@@ -435,6 +656,42 @@ object FlowRenderChecks {
         check(merge.accept(1, pages[1]) == null)
         check(runCatching { merge.accept(1, pages[1].clone().also { it[0]++ }) }.isFailure)
         check(merge.accept(0, pages[0])!!.contentEquals(bytes))
+        for (length in listOf(1, FlowPages.MAX_BYTES - 1, FlowPages.MAX_BYTES,
+            FlowPages.MAX_BYTES + 1, 2 * FlowPages.MAX_BYTES, bytes.size)) {
+            val original = bytes.copyOf(length)
+            var cursor = 0
+            val chunks = FlowPages.read(length) {
+                original.copyInto(it, 0, cursor, cursor + it.size)
+                cursor += it.size
+            }
+            val other = FlowPages.split(original)
+            check(cursor == length && chunks.size == other.size)
+            val assembly = FlowPages.Assembly(chunks.size)
+            for (index in chunks.indices.reversed()) {
+                val chunk = chunks[index]
+                check(chunk.contentEquals(other[index]))
+                check(runCatching { assembly.offer(index, chunk, chunk.size - 1) }.isFailure)
+                check(assembly.offer(index, chunk, chunk.size) == (index == 0))
+                check(!assembly.offer(index, chunk.copyOf(), 0))
+            }
+            check(assembly.complete && assembly.bytes == length)
+            val owned = assembly.pages()
+            check(chunks.indices.all { owned[it] === chunks[it] })
+        }
+        check(runCatching { FlowPages.Assembly(2).pages() }.isFailure)
+        // Streaming writes must charge all previous pages before requesting another byte.
+        val page = ByteArray(FlowPages.MAX_BYTES)
+        val full = MutableList(FlowPages.MAX_PAGES - 1) { page }
+        var copied = 0
+        check(runCatching { FlowPages.read(FlowPages.MAX_BYTES + 1, full) { copied++ } }.isFailure)
+        check(copied == 0 && full.size == FlowPages.MAX_PAGES - 1)
+        FlowPages.read(FlowPages.MAX_BYTES, full) { copied++ }
+        check(copied == 1 && full.size == FlowPages.MAX_PAGES)
+        check(runCatching { FlowPages.read(1, full) { copied++ } }.isFailure && copied == 1)
+        val short = arrayListOf(ByteArray(1))
+        check(runCatching { FlowPages.read(1, short) {} }.isFailure)
+        check(runCatching { FlowPages.read(0) {} }.isFailure)
+        check(runCatching { FlowPages.read(FlowPages.MAX_TOTAL + 1) {} }.isFailure)
         check(runCatching { FlowPages.Assembly(Int.MAX_VALUE) }.isFailure)
         check(runCatching { FlowPages.Assembly(1).accept(0, ByteArray(FlowPages.MAX_BYTES + 1)) }.isFailure)
         println("PASS wet coverage, wall clearance, 6 layouts x 256 masks x 4 quadrants, ${pages.size} pages")

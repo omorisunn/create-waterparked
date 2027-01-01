@@ -19,13 +19,16 @@ import net.neoforged.neoforge.capabilities.Capabilities
 import net.neoforged.neoforge.fluids.FluidStack
 import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction
 import net.omori_sunny.create_waterparked.content.registry.ModDataComponents
+import net.omori_sunny.create_waterparked.game.isRayLoaded
 
 class WaterBlasterItem(props: Properties) : Item(props) {
     companion object {
         const val CAPACITY = 1000
         const val SHOT = 25
+        internal const val MIN_CHARGE_TICKS = 3
         const val FULL_PRESSURE = 20
         fun water(stack: ItemStack) = (stack.get(ModDataComponents.BLASTER_WATER) ?: 0).coerceIn(0, CAPACITY)
+        internal fun fillRatio(stack: ItemStack) = water(stack) / CAPACITY.toFloat()
     }
 
     override fun getUseDuration(stack: ItemStack, entity: LivingEntity) = 72000
@@ -40,9 +43,12 @@ class WaterBlasterItem(props: Properties) : Item(props) {
     private fun refill(level: ServerLevel, player: Player, stack: ItemStack): Boolean {
         val room = CAPACITY - water(stack)
         if (room <= 0 || !player.mayBuild()) return false
-        val hit = getPlayerPOVHitResult(level, player, ClipContext.Fluid.SOURCE_ONLY)
+        val start = player.eyePosition
+        val end = start.add(player.lookAngle.scale(player.blockInteractionRange()))
+        if (!level.isRayLoaded(start, end)) return false
+        val hit = level.clip(ClipContext(start, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.SOURCE_ONLY, player))
         val pos = hit.blockPos
-        if (hit.type != HitResult.Type.BLOCK || !level.hasChunkAt(pos) || !level.worldBorder.isWithinBounds(pos) ||
+        if (hit.type != HitResult.Type.BLOCK || !level.isLoaded(pos) || !level.worldBorder.isWithinBounds(pos) ||
             !level.mayInteract(player, pos) || !player.mayUseItemAt(pos, hit.direction, stack)) return false
         val state = level.getBlockState(pos)
         val amount = if (state.`is`(Blocks.WATER)) {
@@ -65,37 +71,22 @@ class WaterBlasterItem(props: Properties) : Item(props) {
 
     override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResultHolder<ItemStack> {
         val stack = player.getItemInHand(hand)
+        if (!canUseParkItem(level, player, stack)) return InteractionResultHolder.fail(stack)
         if (player.isShiftKeyDown) {
-            if (level is ServerLevel) {
-                val filled = refill(level, player, stack)
-                player.displayClientMessage(WaterGauges.blaster(water(stack), 0), true)
-                if (!filled) return InteractionResultHolder.fail(stack)
-            }
+            if (level is ServerLevel && !refill(level, player, stack)) return InteractionResultHolder.fail(stack)
             return InteractionResultHolder.sidedSuccess(stack, level.isClientSide)
         }
-        if (water(stack) < SHOT) {
-            if (!level.isClientSide) player.displayClientMessage(WaterGauges.blaster(water(stack), 0), true)
-            return InteractionResultHolder.fail(stack)
-        }
+        if (water(stack) < SHOT) return InteractionResultHolder.fail(stack)
         player.startUsingItem(hand)
         return InteractionResultHolder.consume(stack)
     }
 
-    override fun onUseTick(level: Level, entity: LivingEntity, stack: ItemStack, remaining: Int) {
-        if (!level.isClientSide || entity !is Player || !entity.isLocalPlayer) return
-        val held = getUseDuration(stack, entity) - remaining
-        if (held <= FULL_PRESSURE || held % 20 == 0)
-            entity.displayClientMessage(WaterGauges.blaster(water(stack), held), true)
-    }
-
     override fun releaseUsing(stack: ItemStack, level: Level, entity: LivingEntity, remaining: Int) {
         if (entity !is Player) return
-        if (level.isClientSide && entity.isLocalPlayer) entity.displayClientMessage(WaterGauges.blaster(water(stack), 0), true)
         if (level !is ServerLevel || entity.isSpectator || entity.cooldowns.isOnCooldown(this)) return
         val held = getUseDuration(stack, entity) - remaining
-        if (held < 3 || water(stack) < SHOT || entity.getItemInHand(entity.usedItemHand) !== stack) return
+        if (held < MIN_CHARGE_TICKS || water(stack) < SHOT || entity.getItemInHand(entity.usedItemHand) !== stack) return
         stack.set(ModDataComponents.BLASTER_WATER, water(stack) - SHOT)
-        entity.displayClientMessage(WaterGauges.blaster(water(stack), 0), true)
         entity.cooldowns.addCooldown(this, 6)
         ParkSplash.shoot(level, entity, minOf(held, FULL_PRESSURE) / FULL_PRESSURE.toDouble(), SHOT)
     }

@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    "create_waterparked:red_changing_curtain",
+    "create_waterparked:cyan_changing_curtain",
+    "create_waterparked:yellow_changing_curtain"
+  ]
+}

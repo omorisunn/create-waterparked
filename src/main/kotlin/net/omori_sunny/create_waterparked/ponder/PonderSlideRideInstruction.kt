@@ -13,7 +13,7 @@ import kotlin.math.hypot
 internal class PonderSlideRideInstruction(
     private val actor: Actor, private val a: BlockPos, private val b: BlockPos,
     private val start: Double, private val end: Double, private val ticks: Int,
-    delay: Int, private val depth: Double
+    delay: Int, private val depth: Double, private val snapStart: Boolean = false
 ) : TickingInstruction(false,ticks+delay) {
     private var points = emptyList<Vec3>()
     private val arc = DoubleArray(97)
@@ -38,6 +38,7 @@ internal class PonderSlideRideInstruction(
             entity.setPos(p.add(0.0,-depth,0.0)); entity.deltaMovement = Vec3.ZERO
             entity.yRot = Math.toDegrees(atan2(-d.x,d.z)).toFloat()
             entity.xRot = -Math.toDegrees(atan2(d.y,hypot(d.x,d.z))).toFloat()
+            if (snapStart && frame == 1) entity.setOldPosAndRot()
         }
     }
     private operator fun Vec3.minus(p: Vec3) = subtract(p)

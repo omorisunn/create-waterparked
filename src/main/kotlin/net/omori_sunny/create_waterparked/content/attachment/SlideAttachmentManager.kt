@@ -25,6 +25,55 @@ object SlideAttachmentManager {
     private val edges = ConcurrentHashMap<Edge, List<SlideAttachmentBlockEntity>>()
     private val live = hashMapOf<SlideAttachmentBlockEntity, CargoPort>()
     private val last = hashMapOf<Entity, SlideSample>()
+
+    private class Binding(val host: SlideAttachmentBlockEntity, val edge: Edge)
+
+    /**
+     * Build on first use after a membership change. Preserve reverse iteration order for
+     * simultaneous transfers and keep unbound or unrelated attachments out of hot paths.
+     * The published lists never change. A receiver can safely rebind a later host while
+     * this tick is still walking the old list, so each visit checks the binding identity.
+     */
+    private class Roles(level: ServerLevel) {
+        val ports = ArrayList<Binding>()
+        val paths = ArrayList<Binding>()
+        var hasPortals = false
+        var hasDoors = false
+        var hasStations = false
+        var hasBrakes = false
+
+        init {
+            for ((host, edge) in reverse) {
+                if (edge.level !== level) continue
+                val type = host.type()
+                // A behaviour can still be initializing between bind() and onLoad().
+                if (type?.extraBehaviours != null || host.getBehaviour(PortInventory.TYPE) != null)
+                    ports.add(Binding(host, edge))
+                if (type === ModSlideAttachments.PORTAL) hasPortals = true
+                if (type === ModSlideAttachments.MECHANICAL_DOOR) hasDoors = true
+                when (val role = type?.trigger) {
+                    is SlideAttachmentTriggerSpec.Path -> paths.add(Binding(host, edge))
+                    is SlideAttachmentTriggerSpec.Crossing -> {
+                        hasStations = true
+                        if (role.brakes) hasBrakes = true
+                    }
+                    else -> Unit
+                }
+            }
+        }
+    }
+    private val routing = ConcurrentHashMap<ServerLevel, Roles>()
+    private fun roles(level: ServerLevel): Roles? =
+        if (reverse.isEmpty()) null else routing[level] ?: routing.computeIfAbsent(level, ::Roles)
+
+    private val portalRevisions = HashMap<ServerLevel, Long>()
+    internal fun portalChanged(level: ServerLevel) {
+        portalRevisions[level] = portalRevision(level) + 1
+    }
+    internal fun portalRevision(level: ServerLevel) = portalRevisions[level] ?: 0L
+    internal fun hasDoors(level: ServerLevel) = roles(level)?.hasDoors == true
+    internal fun hasPortals(level: ServerLevel) = roles(level)?.hasPortals == true
+
     internal var arcAt: ((SlideEdgeKey, Float) -> Double?)? = null
 
     fun register(be: SlideAttachmentBlockEntity) {
@@ -33,6 +82,8 @@ object SlideAttachmentManager {
         val e = be.entry ?: return
         val key = key(level, e.curveA.asLong(), e.curveB.asLong())
         reverse[be] = key
+        routing.remove(level)
+        if (be.type() === ModSlideAttachments.PORTAL) portalChanged(level)
         if (be.type() === ModSlideAttachments.CROSS_BLADE) BladeIndex.register(level, be, key.low, key.high)
         edges[key] = (edges[key].orEmpty() + be).sortedWith(compareBy({ it.entry?.t }, { it.blockPos.asLong() }))
     }
@@ -41,18 +92,41 @@ object SlideAttachmentManager {
         live.remove(be)
         be.getBehaviour(PortInventory.TYPE)?.detach()
         val key = reverse.remove(be) ?: return
+        routing.remove(key.level)
+        if (be.type() === ModSlideAttachments.PORTAL) portalChanged(key.level)
         BladeIndex.unregister(key.level, be, key.low, key.high)
         edges.computeIfPresent(key) { _, list -> (list - be).ifEmpty { null } }
+    }
+
+    internal fun unload(level: ServerLevel) {
+        reverse.forEach { (be, edge) -> if (edge.level === level) unregister(be) }
+        edges.keys.removeIf { it.level === level }
+        routing.remove(level)
+        last.keys.removeIf { it.level() === level }
+        portalRevisions.remove(level)
+        BladeIndex.unload(level)
+        AttachmentAccess.unload(level)
+        GrabBarAttachment.unload(level)
     }
 
     fun clear() {
         BladeIndex.clear()
         AttachmentAccess.clear()
         reverse.keys.forEach { it.getBehaviour(PortInventory.TYPE)?.detach() }
-        reverse.clear(); edges.clear(); live.clear(); last.clear(); GrabBarAttachment.clear()
+        reverse.clear()
+        edges.clear()
+        routing.clear()
+        portalRevisions.clear()
+        live.clear()
+        last.clear()
+        GrabBarAttachment.clear()
     }
     fun allAttachments(): Collection<SlideAttachmentBlockEntity> = reverse.keys
     fun onEdge(level: ServerLevel, a: BlockPos, b: BlockPos) = edges[key(level, a.asLong(), b.asLong())].orEmpty()
+    internal fun hasStations(level: ServerLevel) = roles(level)?.hasStations == true
+    internal fun hasBrakes(level: ServerLevel) = roles(level)?.hasBrakes == true
+    internal fun onEdge(level: ServerLevel, edge: SlideEdgeKey) =
+        edges[key(level, edge.primaryStart, edge.primaryEnd)].orEmpty()
     fun forAnchor(anchorPos: BlockPos) = reverse.filterValues { it.low == anchorPos.asLong() || it.high == anchorPos.asLong() }.keys
 
     fun connected(level: ServerLevel, be: SlideAttachmentBlockEntity): Boolean {
@@ -70,18 +144,37 @@ object SlideAttachmentManager {
         return live[be] == port && connected(level, be) && be.bindingRev == port.bindingRev
     }
 
-    fun updatePorts(level: ServerLevel, space: FlowSpaceKey.Main) {
-        for ((be, key) in reverse) {
-            if (key.level !== level || be.isRemoved) continue
+    fun updatePorts(level: ServerLevel, space: FlowSpaceKey.Main) = updatePorts(level, space, ServerFlowViews)
+
+    internal fun updatePorts(level: ServerLevel, space: FlowSpaceKey.Main, view: SlideFlowReadView) {
+        val ports = roles(level)?.ports ?: return
+        for (index in ports.indices) {
+            val binding = ports[index]
+            val be = binding.host
+            val key = binding.edge
+            if (be.isRemoved || reverse[be] !== key) continue
             val inventory = be.getBehaviour(PortInventory.TYPE) ?: continue
             val e = be.entry ?: continue
             // Moving hosts keep their stock until their coordinates can be resolved authoritatively.
+            val previous = live[be]
             val field = if (connected(level, be) && Sable.HELPER.getContaining(be) == null &&
-                Sable.HELPER.getContaining(level, e.curveA) == null) ServerFlowViews.field(SlideEdgeKey(space, key.low, key.high)) else null
+                Sable.HELPER.getContaining(level, e.curveA) == null) {
+                val lookup = previous?.edge?.takeIf { it.space == space && it.primaryStart == key.low &&
+                    it.primaryEnd == key.high && it.branch == 0 } ?: SlideEdgeKey(space, key.low, key.high)
+                view.field(lookup)?.takeIf { it.edge == lookup }
+            } else null
             val s = field?.let { arcAt?.invoke(it.edge, e.t) }
-            val port = if (field != null && s != null && s in 0.0..field.length)
-                CargoPort(field.edge, s, be.blockPos.asLong(), field.geometryRev, be.bindingRev) else null
-            if (port == null) live.remove(be) else live[be] = port
+            if (reverse[be] !== key || be.isRemoved) continue
+            val port = when {
+                field == null || s == null || s !in 0.0..field.length -> null
+                previous != null && previous.edge === field.edge && previous.geometryRev == field.geometryRev &&
+                    previous.bindingRev == be.bindingRev && previous.host == be.blockPos.asLong() &&
+                    previous.s.toBits() == s.toBits() -> previous
+                else -> CargoPort(field.edge, s, be.blockPos.asLong(), field.geometryRev, be.bindingRev)
+            }
+            if (previous !== port) {
+                if (port == null) live.remove(be) else live[be] = port
+            }
             inventory.update(level, port)
         }
     }
@@ -136,8 +229,11 @@ object SlideAttachmentManager {
             return
         }
         // Legacy trajectories: match the tube spine, never the rider's feet.
-        for ((be, key) in reverse) {
-            if (key.level !== level || be.type()?.trigger !is SlideAttachmentTriggerSpec.Path) continue
+        val paths = roles(level)?.paths ?: return
+        for (index in paths.indices) {
+            val binding = paths[index]
+            val be = binding.host
+            if (reverse[be] !== binding.edge) continue
             val e = be.entry ?: continue
             if (!connected(level, be)) continue
             val r = SlideAttachmentGeometry.resolve(level, e.curveA, e.curveB, e.t, e.angle, be.blockPos, e.data) ?: continue
@@ -156,6 +252,9 @@ object SlideAttachmentManager {
         var scale = 1.0
         offsets(level, from, to) { be, ctx, a, b ->
             val door = be.attachment() as? MechanicalDoorAttachment ?: return@offsets
+            // A seated player still has vanilla standing dimensions. Once both
+            // panels are retracted the shell alone constrains the rider.
+            if (door.fullyOpen) return@offsets
             if (a * (b - a) >= 0.0) return@offsets
             val delta = from.center.subtract(from.tubeCenter)
             val half = rider.bbWidth * .5
@@ -164,6 +263,15 @@ object SlideAttachmentManager {
             scale = min(scale, ((abs(a) - stop) / abs(b - a)).coerceIn(0.0, 1.0))
         }
         return scale
+    }
+
+    /** Finish traversing the entrance side, then start a new detector history at
+     * the exit. Detectors between two apertures on the same edge never see a sweep. */
+    internal fun transfer(level: ServerLevel, rider: Entity, before: SlideSample, after: SlideSample) {
+        commitPass(level,rider,before)
+        if (rider.isRemoved || !rider.isAlive || rider.level() !== level) return
+        endPass(rider)
+        commitPass(level,rider,after)
     }
 
     fun commitPass(level: ServerLevel, rider: Entity, sample: SlideSample) {
@@ -178,7 +286,13 @@ object SlideAttachmentManager {
     fun endPass(rider: Entity) {
         CrossBladePass.forget(rider)
         last.remove(rider)
-        for (be in reverse.keys) if (be.level === rider.level()) (be.attachment() as? DetectorAttachment)?.leave(rider)
+        val level = rider.level() as? ServerLevel ?: return
+        val paths = roles(level)?.paths ?: return
+        for (index in paths.indices) {
+            val binding = paths[index]
+            val be = binding.host
+            if (reverse[be] === binding.edge) (be.activeAttachment as? DetectorAttachment)?.leave(rider)
+        }
     }
 
     // Existing controller adapter until the integration changes to planAdvance/commitPass.
@@ -193,12 +307,13 @@ object SlideAttachmentManager {
 
     fun onServerTick(event: net.neoforged.neoforge.event.tick.ServerTickEvent.Post) {
         for (level in event.server.allLevels) serverTick(level)
+        // Rider history is server-wide, so sweep it just once.
+        if (last.isNotEmpty()) last.keys.removeIf { it.isRemoved || !it.isAlive }
     }
     fun serverTick(level: ServerLevel) {
         BladeIndex[level]?.budget?.advance(level.gameTime)
         AttachmentAccess.expire(level)
         GrabBarAttachment.releaseStale(level)
-        last.keys.removeIf { it.isRemoved || !it.isAlive }
         // An unresolved anchor may simply be in an unloaded chunk. Leave the host and inventory intact.
     }
 }

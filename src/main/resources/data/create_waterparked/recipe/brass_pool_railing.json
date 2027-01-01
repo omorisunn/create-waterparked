@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "BBB",
+    "I I",
+    "BBB"
+  ],
+  "key": {
+    "B": {
+      "item": "create:brass_nugget"
+    },
+    "I": {
+      "item": "minecraft:iron_bars"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_pool_railing",
+    "count": 3
+  }
+}

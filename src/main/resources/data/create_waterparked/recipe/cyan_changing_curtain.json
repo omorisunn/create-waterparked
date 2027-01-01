@@ -1,0 +1,25 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "group": "create_waterparked:changing_curtains",
+  "pattern": [
+    "NPN",
+    "A A",
+    "A A"
+  ],
+  "key": {
+    "N": {
+      "item": "create:brass_nugget"
+    },
+    "P": {
+      "item": "create_waterparked:brass_awning_post"
+    },
+    "A": {
+      "item": "create_waterparked:cyan_pool_awning"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:cyan_changing_curtain",
+    "count": 2
+  }
+}

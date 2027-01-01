@@ -22,6 +22,7 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.Level
 import net.neoforged.neoforge.network.handling.IPayloadContext
 import java.util.Optional
+import net.omori_sunny.create_waterparked.feedback.ParkFeedback
 
 class WaterslideGhostPlacePayload(
     val curveA: BlockPos,
@@ -52,10 +53,13 @@ class WaterslideGhostPlacePayload(
             val held = stack ?: return@enqueueWork
             if (held.item !is net.minecraft.world.item.BlockItem) return@enqueueWork
 
-            if (!level.getBlockState(resolveSubLevelPos(level, cell)).canBeReplaced()) return@enqueueWork
-
-            if (storageBe.ghostBlockCount(peer) >= ModConfig.maxGhostBlocksPerCurve()) return@enqueueWork
+            // A replay of an accepted click must not turn into a capacity warning.
             if (storageBe.ghostBlockAtCell(peer, cell) != null) return@enqueueWork
+            if (!level.getBlockState(resolveSubLevelPos(level, cell)).canBeReplaced() ||
+                storageBe.ghostBlockCount(peer) >= ModConfig.maxGhostBlocksPerCurve()) {
+                ParkFeedback.error(player)
+                return@enqueueWork
+            }
             val config = storageBe.sectorConfigFor(peer)
             val placed = WaterslideSectorLayout.place(config)
             val sector = WaterslideSectorLayout.sectorAt(placed, angle) ?: return@enqueueWork

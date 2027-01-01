@@ -1,7 +1,10 @@
 package net.omori_sunny.create_waterparked.content.raft
 
+import com.simibubi.create.content.kinetics.belt.BeltBlock
+import net.omori_sunny.create_waterparked.content.dock.BoatHookItem
 import net.omori_sunny.create_waterparked.content.registry.ModItems
 import net.omori_sunny.create_waterparked.content.roller.RollerMotion
+import net.omori_sunny.create_waterparked.content.roller.RollerShore
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
 import net.minecraft.nbt.CompoundTag
@@ -24,7 +27,6 @@ import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.Mob
 import net.minecraft.world.entity.MoverType
 import net.minecraft.world.entity.Pose
-import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.entity.vehicle.DismountHelper
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier
 import net.minecraft.world.entity.ai.attributes.Attributes
@@ -120,8 +122,18 @@ open class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Le
             // A short roller may reach the mouth before a random toss yaw can lerp
             // into line. turnTo still checks the whole resulting box for collisions.
             val drive = rollerYaw()
-            if (drive != null) turnTo(drive)
-            else travelYawTarget()?.let { target -> turnTo(Mth.rotLerp(0.3f, yRot, target)) }
+            if (drive != null) turnTo(drive, onConveyor = true)
+            else {
+                val belt = conveyorYaw()
+                val target = belt ?: displacementYaw()
+                if (target != null) {
+                    // A lerp can stop at -89.99999°. One trig-table sample of error
+                    // leaves a one-block hull too wide for a one-block doorway.
+                    val angle = Mth.wrapDegrees(target - yRot)
+                    val next = if (belt != null && abs(angle) < .5f) target else yRot + .3f * angle
+                    turnTo(next, onConveyor = belt != null)
+                }
+            }
         }
         if (slidePose == null) xRot = 0f
         lastTickX = x
@@ -151,8 +163,14 @@ open class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Le
             turnSpeed = 0f
             return
         }
-        val surface = waterLevel()
-        if (!surface.isFinite() || isNoGravity) {
+        // Residual launch speed moves the hull during entity travel, before Create
+        // applies its own step. Check it independently so the rider cannot coast
+        // past an otherwise safe stop.
+        val coast = deltaMovement
+        if (isVehicle && (coast.horizontalDistanceSqr() > 1e-12 || coast.y > 0) && inBlockState.block is BeltBlock)
+            allowBeltStep(coast)
+        val surface = if (isNoGravity) Double.NEGATIVE_INFINITY else raftWaterLevel(level(), boundingBox)
+        if (!surface.isFinite()) {
             turnSpeed = 0f
             return super.travel(input)
         }
@@ -173,13 +191,31 @@ open class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Le
         val dy = floatVelocity(surface - boundingBox.minY, velocity.y)
         setDeltaMovement(velocity.x, dy, velocity.z)
         fallDistance = 0f
-        move(MoverType.SELF, deltaMovement)
+        // The lift is a step onto the powered roller. Never keep its height as jump velocity.
+        val step = RollerMotion.fromWater(this, deltaMovement, surface)
+        if (step !== deltaMovement) {
+            steered = false
+            turnSpeed = 0f
+            setDeltaMovement(step.x, .0, step.z)
+        }
+        move(MoverType.SELF, step)
         // Keep collision responses, fluid currents and bubble-column impulses.
         deltaMovement = deltaMovement.multiply(.9, 1.0, .9)
     }
 
-    private fun turnTo(next: Float) {
+    fun allowBeltStep(step: Vec3): Boolean {
+        // A descending belt clips the fall against its own surface. Sweeping down
+        // through the belt beneath the current seat would stop every descent.
+        val sweep = if (step.y < .0) Vec3(step.x, .0, step.z) else step
+        if (RollerShore.passengersClear(this, sweep)) return true
+        setDeltaMovement(.0, minOf(deltaMovement.y, .0), .0)
+        return false
+    }
+
+    private fun turnTo(next: Float, onConveyor: Boolean = false) {
         val box = placementBox(next)
+        if (next == yRot && box == boundingBox) return
+        if (onConveyor && next != yRot && !RollerShore.passengersClear(this, Vec3.ZERO, next)) return
         if (!level().noBlockCollision(this, box.deflate(1e-6))) return
         yRot = next
         boundingBox = box
@@ -209,6 +245,7 @@ open class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Le
 
     private fun rollerYaw(): Float? {
         val deck = RollerMotion.steeringDeck(this) ?: return null
+        if (RollerMotion.waitingForBow(this, deck)) return yRot
         val speed = deck.runDeckSpeed()
         if (!speed.isFinite() || speed == 0f) return null
         val facing = if (speed > 0f) deck.deckFacing else deck.deckFacing.opposite
@@ -217,8 +254,7 @@ open class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Le
         return Math.toDegrees(kotlin.math.atan2(-world.x, world.z)).toFloat()
     }
 
-    private fun travelYawTarget(): Float? {
-        conveyorYaw()?.let { return it }
+    private fun displacementYaw(): Float? {
         val dx = x - lastTickX
         val dz = z - lastTickZ
         if (dx * dx + dz * dz > 1.0E-7) {
@@ -249,32 +285,12 @@ open class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Le
 
     fun createItemStack(): ItemStack = entityData.get(HULL).takeUnless { it.isEmpty }?.copyWithCount(1) ?: ItemStack(hullItem)
 
-    // Sample every intersecting column, including a source surface exactly
-    // touching the bottom of a newly placed hull. Never pull in an unloaded chunk.
-    private fun waterLevel(): Double {
-        var surface = Double.NEGATIVE_INFINITY
-        val box = boundingBox.deflate(1e-6)
-        for (pos in BlockPos.betweenClosed(BlockPos.containing(box.minX, box.minY - .025, box.minZ),
-                BlockPos.containing(box.maxX, box.maxY, box.maxZ))) {
-            if (!level().hasChunkAt(pos)) continue
-            val fluid = level().getFluidState(pos)
-            if (!fluid.`is`(FluidTags.WATER)) continue
-            val top = pos.y + fluid.getHeight(level(), pos).toDouble()
-            if (top >= box.minY - .025) surface = maxOf(surface, top)
-        }
-        return surface
-    }
-
     private fun recover(player: Player): Boolean {
         if (!canPack() || !player.mayBuild() || !level().mayInteract(player, blockPosition())) return false
         if (!player.abilities.instabuild) {
             val stack = createItemStack()
-            if (!player.inventory.add(stack)) {
-                val drop = ItemEntity(level(), x, boundingBox.maxY, z, stack)
-                drop.persistentData.putBoolean("WaterparkedPacked", true)
-                drop.setDefaultPickUpDelay()
-                if (!level().addFreshEntity(drop)) return false
-            }
+            if (!player.inventory.add(stack) &&
+                !dropPackedBoat(level(), Vec3(x, boundingBox.maxY, z), stack)) return false
         }
         discard()
         return true
@@ -282,6 +298,8 @@ open class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Le
 
     override fun interact(player: Player, hand: InteractionHand): InteractionResult {
         if (player.isSpectator || !level().mayInteract(player, blockPosition())) return InteractionResult.FAIL
+        val hook = player.getItemInHand(hand).item as? BoatHookItem
+        if (hook != null) return hook.retrieve(player, this)
         if (level().isClientSide) return InteractionResult.SUCCESS
         if (player.isSecondaryUseActive) return if (recover(player)) InteractionResult.CONSUME else InteractionResult.FAIL
         return if (player.startRiding(this)) InteractionResult.CONSUME else InteractionResult.PASS
@@ -312,13 +330,16 @@ open class InflatableBoat1x2Entity(type: EntityType<out LivingEntity>, level: Le
         partialTick: Float
     ): Vec3 = seatOffset(passenger)
 
+    internal fun seatedBox(passenger: Entity, at: Vec3): AABB = passenger.getDimensions(Pose.STANDING)
+        .makeBoundingBox(at.subtract(passenger.getVehicleAttachmentPoint(this))).setMinY(at.y)
+
     private fun availableSeat(passenger: Entity): Int? {
         val basis = RaftPose.flat(yRot)
         val center = position().add(0.0, CENTRE_OFFSET_Y, 0.0)
         return (0 until seats).firstOrNull { index ->
             if (entityData.get(SEAT_IDS[index]) != -1) return@firstOrNull false
             val at = center.add(basis.transform(localSeat(index)))
-            val seated = passenger.getDimensions(Pose.STANDING).makeBoundingBox(at.subtract(passenger.getVehicleAttachmentPoint(this))).setMinY(at.y)
+            val seated = seatedBox(passenger, at)
             level().worldBorder.isWithinBounds(seated) && level().noCollision(passenger, seated)
         }
     }

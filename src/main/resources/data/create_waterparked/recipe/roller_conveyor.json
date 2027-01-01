@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "I I",
+    "SSS",
+    "A A"
+  ],
+  "key": {
+    "I": { "item": "create:iron_sheet" },
+    "S": { "item": "create:shaft" },
+    "A": { "item": "create:andesite_alloy" }
+  },
+  "result": {
+    "id": "create_waterparked:roller_conveyor",
+    "count": 6
+  }
+}

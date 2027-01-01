@@ -54,6 +54,8 @@ base {
 }
 
 tasks.named('jar') {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
     archiveClassifier = "coaster${project.simulatedcoasters_version}"
     from(rootProject.file('LICENSE'))
 }
@@ -69,165 +71,181 @@ configurations.matching { it.name == 'testRuntimeClasspath' }.all {
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 kotlin.jvmToolchain(21)
 
-// This suite exercises the actual in-game layout without bootstrapping a Minecraft runtime.
-def microHydraulicsTest = tasks.register('microHydraulicsTest', JavaExec) {
-    group = 'verification'
-    description = 'Checks micro-grid edits, hydraulic routing and closed-loop water conservation.'
-    dependsOn tasks.named('testClasses')
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-    mainClass = 'net.omori_sunny.create_waterparked.micro.MicroHydraulicsTest'
-    classpath = files(sourceSets.main.output.classesDirs, sourceSets.test.output.classesDirs,
-        configurations.testCompileClasspath.filter { it.name.startsWith('kotlin-stdlib-') })
-}
-def waterSegmentGridTest = tasks.register('waterSegmentGridTest', JavaExec) {
-    group = 'verification'
-    description = 'Checks water-segment lookups against the reference search and benchmarks both.'
-    dependsOn tasks.named('testClasses')
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-    mainClass = 'net.omori_sunny.create_waterparked.game.water.WaterSegmentGridTest'
-    classpath = files(sourceSets.main.output.classesDirs, sourceSets.test.output.classesDirs,
-        configurations.testCompileClasspath.filter { it.name.contains('fastutil') && it.name.endsWith('.jar') })
-}
-def slideCargoTest = tasks.register('slideCargoTest', JavaExec) {
-    group = 'verification'
-    description = 'Checks slide cargo transfer conservation and zero-crossing rules.'
-    dependsOn tasks.named('testClasses')
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-    mainClass = 'net.omori_sunny.create_waterparked.cargo.SlideCargoTest'
-    classpath = sourceSets.test.runtimeClasspath
-}
-def slideFxTest = tasks.register('slideFxTest', JavaExec) {
-    group = 'verification'
-    description = 'Checks multi-slide splash budget fairness, SoA particle pool, and zero-config handling.'
-    dependsOn tasks.named('testClasses')
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-    mainClass = 'net.omori_sunny.create_waterparked.client.particle.SlideFxTest'
-    classpath = sourceSets.test.runtimeClasspath
-}
-def slideMouthTest = tasks.register('slideMouthTest', JavaExec) {
-    group = 'verification'
-    description = 'Checks jet impact clipping against real slide rims, including moving and scaled receivers.'
-    dependsOn tasks.named('testClasses')
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-    mainClass = 'net.omori_sunny.create_waterparked.client.particle.SlideMouthTest'
-    classpath = sourceSets.test.runtimeClasspath
-}
-def slideFlowNumericsTest = tasks.register('slideFlowNumericsTest', JavaExec) {
-    group = 'verification'
-    description = 'Checks swept wet spans, banking deformation, anchor clearance, and support geometry picking.'
-    dependsOn tasks.named('testClasses')
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-    mainClass = 'net.omori_sunny.create_waterparked.game.flow.solver.SlideFlowNumericsTest'
-    classpath = sourceSets.test.runtimeClasspath
-}
-def flowRenderChecks = tasks.register('flowRenderChecks', JavaExec) {
-    group = 'verification'
-    description = 'Checks wet coverage clipping, wall clearance, Fusion masks, and multi-page reassembly.'
-    dependsOn tasks.named('testClasses')
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-    mainClass = 'net.omori_sunny.create_waterparked.flow.FlowRenderChecks'
-    classpath = sourceSets.test.runtimeClasspath
-}
-def liquidInstanceChecks = tasks.register('liquidInstanceChecks', JavaExec) {
-    group = 'verification'
-    description = 'Checks Flywheel 64-byte LiquidInstanceType memory layout and native writer bounds.'
-    dependsOn tasks.named('testClasses')
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-    mainClass = 'net.omori_sunny.create_waterparked.flow.LiquidInstanceChecks'
-    classpath = sourceSets.test.runtimeClasspath
-}
-def parkworkTest = tasks.register('parkworkTest', JavaExec) {
-    group = 'verification'
-    description = 'Checks all 21 scaled working waterpark fixtures, proxy layout, and 6000-tick conservation.'
-    dependsOn tasks.named('testClasses')
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-    mainClass = 'net.omori_sunny.create_waterparked.parkwork.ParkworkTest'
-    classpath = sourceSets.test.runtimeClasspath
-}
-def crossBladeTest = tasks.register('crossBladeTest', JavaExec) {
-    group = 'verification'
-    description = 'Checks Cross Blade visibility gating, sweep crossings, RPM damage, and dynamic blade mesh UV bounds.'
-    dependsOn tasks.named('testClasses')
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-    mainClass = 'net.omori_sunny.create_waterparked.attachment.CrossBladeTest'
-    classpath = sourceSets.test.runtimeClasspath
-}
-def ragdollCompatTest = tasks.register('ragdollCompatTest', JavaExec) {
-    group = 'verification'
-    description = 'Checks optional ragdoll integration, 0.7.5 delayed seating, session ownership and launch limits.'
-    dependsOn tasks.named('testClasses')
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-    mainClass = 'net.omori_sunny.create_waterparked.compat.ragdoll.RagdollCompatTest'
-    classpath = sourceSets.test.runtimeClasspath
-}
-def waterparkPonderCatalogTest = tasks.register('waterparkPonderCatalogTest', JavaExec) {
-    group = 'verification'
-    description = 'Checks Ponder leisure trimming, micro static shell mapping, and connection masks.'
-    dependsOn tasks.named('testClasses')
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-    mainClass = 'net.omori_sunny.create_waterparked.ponder.WaterparkPonderCatalogTest'
-    classpath = sourceSets.test.runtimeClasspath
-}
-def spillwayLayoutTest = tasks.register('spillwayLayoutTest', JavaExec) {
-    group = 'verification'
-    description = 'Checks seamless spillway side extension, 5-face inlets, bridging, row shares, and trajectories.'
-    dependsOn tasks.named('testClasses')
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-    mainClass = 'net.omori_sunny.create_waterparked.parkwork.SpillwayLayoutTest'
-    classpath = sourceSets.test.runtimeClasspath
-}
-def microSpillwayTest = tasks.register('microSpillwayTest', JavaExec) {
-    group = 'verification'
-    description = 'Checks micro spillway 5-face connections, cross-host side extension, and seamless curtain widths.'
-    dependsOn tasks.named('testClasses')
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-    mainClass = 'net.omori_sunny.create_waterparked.micro.MicroSpillwayTest'
-    classpath = sourceSets.test.runtimeClasspath
-}
-def creativePumpTest = tasks.register('creativePumpTest', JavaExec) {
-    group = 'verification'
-    description = 'Checks creative fluid pump direct push, pipe pressure branching, and micro multi-fluid conservation.'
-    dependsOn tasks.named('testClasses')
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-    mainClass = 'net.omori_sunny.create_waterparked.pump.CreativePumpTest'
-    classpath = sourceSets.test.runtimeClasspath
-}
-def feedbackChecks = [
-    slideHandleInputTest: 'client.editor.SlideHandleInputTest',
-    ragdollSlideContactTest: 'compat.ragdoll.RagdollSlideContactTest',
-    facilityGogglesTest: 'parkwork.FacilityGogglesTest',
-    flumeTest: 'parkwork.FlumeTest',
-    basinModelTest: 'parkwork.BasinModelTest',
-    functionalGogglesTest: 'content.FunctionalGogglesTest',
-    waterDisplayTest: 'parkwork.WaterDisplayTest',
-    mobSlideTest: 'game.physics.MobSlideTest',
-    raftSlideEntryTest: 'game.physics.RaftSlideEntryTest',
-    rollerMotionTest: 'content.roller.RollerMotionTest',
-    transportedBoatPoseTest: 'client.renderer.TransportedBoatPoseTest'
-].collect { taskName, entryPoint ->
+// Run each standalone check in its own JVM. Keep the grid and hydraulic checks
+// independent of Minecraft's runtime and use the same toolchain as the mod.
+def standaloneCheck = { String taskName, List spec ->
     tasks.register(taskName, JavaExec) {
         group = 'verification'
+        description = spec.size() > 1 ? spec[1] : "Runs ${spec[0]}."
         dependsOn tasks.named('testClasses')
         javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-        mainClass = "net.omori_sunny.create_waterparked.${entryPoint}"
-        classpath = sourceSets.test.runtimeClasspath
+        mainClass = "net.omori_sunny.create_waterparked.${spec[0]}"
+        def library = spec.size() > 2 ? spec[2] : null
+        if (library) {
+            classpath = files(sourceSets.main.output.classesDirs, sourceSets.test.output.classesDirs,
+                configurations.testCompileClasspath.filter { it.name.startsWith(library) && it.name.endsWith('.jar') })
+        } else {
+            classpath = sourceSets.test.runtimeClasspath
+        }
     }
 }
+standaloneCheck('microHydraulicsBenchmark', ['micro.MicroHydraulicsBenchmark',
+    'Measures micro solver timing and allocation without enforcing timing thresholds.', 'kotlin-stdlib-'])
+
+standaloneCheck('slideFlowBenchmark', ['game.flow.solver.SlideFlowBenchmark',
+    'Measures jet lookup, bent slide sampling and liquid coordinates without timing thresholds.'])
+
+standaloneCheck('tubeArcBenchmark', ['game.flow.solver.TubeArcBenchmark',
+    'Compares full and partial tube arc lengths, CPU time and bytes allocated per call.'])
+tasks.named('tubeArcBenchmark', JavaExec) {
+    minHeapSize = '256m'
+    maxHeapSize = '1g'
+    jvmArgs '-Xbatch', '-XX:ActiveProcessorCount=2', '-XX:+UseSerialGC'
+}
+
+def modChecks = [
+    microHydraulicsTest: ['micro.MicroHydraulicsTest',
+        'Checks micro-grid edits, hydraulic routing and closed-loop water conservation.', 'kotlin-stdlib-'],
+    waterSegmentGridTest: ['game.water.WaterSegmentGridTest',
+        'Checks water-segment lookups against the reference search and benchmarks both.', 'fastutil-'],
+    slideCargoTest: ['cargo.SlideCargoTest',
+        'Checks slide cargo transfer conservation and zero-crossing rules.'],
+    slideFxTest: ['client.particle.SlideFxTest',
+        'Checks multi-slide splash budget fairness, SoA particle pool, and zero-config handling.'],
+    slideMouthTest: ['client.particle.SlideMouthTest',
+        'Checks jet impact clipping against real slide rims, including moving and scaled receivers.'],
+    slideFlowNumericsTest: ['game.flow.solver.SlideFlowNumericsTest',
+        'Checks swept wet spans, banking deformation, anchor clearance, and support geometry picking.'],
+    flowRenderChecks: ['flow.FlowRenderChecks',
+        'Checks wet coverage clipping, wall clearance, Fusion masks, and multi-page reassembly.'],
+    liquidInstanceChecks: ['flow.LiquidInstanceChecks',
+        'Checks Flywheel 64-byte LiquidInstanceType memory layout and native writer bounds.'],
+    parkworkTest: ['parkwork.ParkworkTest',
+        'Checks all scaled working waterpark fixtures, proxy layout, and 6000-tick conservation.'],
+    creativeVariantsTest: ['client.creative.CreativeVariantsTest',
+        'Checks creative variant families, item components, banner rows and palette hit boxes.'],
+    crossBladeTest: ['attachment.CrossBladeTest',
+        'Checks Cross Blade visibility gating, sweep crossings, RPM damage, and dynamic blade mesh UV bounds.'],
+    ragdollCompatTest: ['compat.ragdoll.RagdollCompatTest',
+        'Checks optional ragdoll integration, 0.7.5 delayed seating, session ownership and launch limits.'],
+    waterparkPonderCatalogTest: ['ponder.WaterparkPonderCatalogTest',
+        'Checks Ponder leisure trimming, micro static shell mapping, and connection masks.'],
+    spillwayLayoutTest: ['parkwork.SpillwayLayoutTest',
+        'Checks seamless spillway side extension, 5-face inlets, bridging, row shares, and trajectories.'],
+    microSpillwayTest: ['micro.MicroSpillwayTest',
+        'Checks micro spillway 5-face connections, cross-host side extension, and seamless curtain widths.'],
+    creativePumpTest: ['pump.CreativePumpTest',
+        'Checks creative fluid pump direct push, pipe pressure branching, and micro multi-fluid conservation.'],
+    slideHandleInputTest: ['client.editor.SlideHandleInputTest'],
+    actionPulseTest: ['client.ActionPulseTest',
+        'Checks error feedback fade, repeat suppression and world changes.', 'kotlin-stdlib-'],
+    tubeVisualLifetimeTest: ['client.flywheel.TubeVisualLifetimeTest',
+        'Checks simultaneous visual updates, release and stale callbacks for each anchor.', 'kotlin-stdlib-'],
+    portalProjectionTest: ['client.portal.PortalProjectionTest',
+        'Checks oblique clipping, pixel registration, and shader depth reconstruction across a slide portal.'],
+    ragdollSlideContactTest: ['compat.ragdoll.RagdollSlideContactTest'],
+    facilityGogglesTest: ['parkwork.FacilityGogglesTest'],
+    flumeTest: ['parkwork.FlumeTest'],
+    basinModelTest: ['parkwork.BasinModelTest'],
+    fixedGhostClipTest: ['client.render.FixedGhostClipTest'],
+    acceleratorBeltTest: ['content.attachment.accelerator.AcceleratorBeltTest'],
+    functionalGogglesTest: ['content.FunctionalGogglesTest'],
+    waterDisplayTest: ['parkwork.WaterDisplayTest'],
+    mobSlideTest: ['game.physics.MobSlideTest'],
+    raftSlideEntryTest: ['game.physics.RaftSlideEntryTest'],
+    rollerMotionTest: ['content.roller.RollerMotionTest'],
+    rollerRoutingTest: ['content.roller.RollerRoutingTest'],
+    transportedBoatPoseTest: ['client.renderer.TransportedBoatPoseTest'],
+    slideSpriteBorderTest: ['client.flywheel.SlideSpriteBorderTest'],
+    renderInputsTest: ['client.flywheel.RenderInputsTest'],
+    slideEntryIndexTest: ['game.physics.SlideEntryIndexTest',
+        'Compares the ordered slide entry candidates with exhaustive swept bounds tests.'],
+    poolArchitectureTest: ['content.PoolArchitectureTest'],
+    wayfindingTest: ['content.pool.WayfindingTest'],
+    directoryTest: ['content.pool.DirectoryTest'],
+    terraceTest: ['content.pool.TerraceTest'],
+    glasshouseTest: ['content.pool.GlasshouseTest'],
+    gardenTest: ['content.pool.GardenTest'],
+    entranceTest: ['content.pool.EntranceTest'],
+    queueTest: ['content.pool.QueueTest'],
+    furnitureTest: ['content.pool.FurnitureTest'],
+    cabanaTest: ['content.pool.CabanaTest'],
+    lifeguardTest: ['content.pool.LifeguardTest'],
+    rinseShowerTest: ['content.pool.RinseShowerTest'],
+    grabBarPoseTest: ['client.attachment.GrabBarPoseTest'],
+    springboardMotionTest: ['client.SpringboardMotionTest'],
+    springboardInputTest: ['client.SpringboardKeysTest',
+        'Checks single-press deck control, keyboard repeat, crouch modes and forward-key isolation.', 'kotlin-stdlib-'],
+    springboardTest: ['content.pool.SpringboardTest'],
+    shaverStockTest: ['content.food.ShaverStockTest'],
+    currentMotionTest: ['content.current.CurrentMotionTest'],
+    raftDockResourcesTest: ['content.dock.RaftDockResourcesTest'],
+    currentJetResourcesTest: ['content.current.CurrentJetResourcesTest'],
+    shaverResourcesTest: ['content.food.ShaverResourcesTest'],
+    parasolTest: ['content.pool.ParasolTest'],
+    swimHoopTest: ['content.pool.SwimHoopTest'],
+    beachCourtAssetsTest: ['content.court.BeachCourtAssetsTest'],
+    raceResultsTest: ['content.park.RaceResultsTest'],
+    parkGearTest: ['content.park.ParkGearTest']
+].collect { taskName, spec -> standaloneCheck(taskName, spec) }
 tasks.named('check') {
-    dependsOn feedbackChecks
-    dependsOn microHydraulicsTest, waterSegmentGridTest, slideCargoTest, slideFxTest, slideMouthTest,
-        slideFlowNumericsTest, flowRenderChecks, liquidInstanceChecks, parkworkTest,
-        crossBladeTest, ragdollCompatTest, waterparkPonderCatalogTest,
-        spillwayLayoutTest, microSpillwayTest, creativePumpTest
+    dependsOn modChecks
 }
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
+// A flat list keeps placed examples and the GameTest templates byte-for-byte identical.
+// New examples only need a unique file name under examples/<site>/.
+ext.exampleStructures = fileTree('examples') { include '*/*.nbt' }.files.sort { it.name }
+
+// Attach integration fixtures only to explicitly requested development runs.
+def stressTicks = providers.gradleProperty('poolStressTicks').map { value ->
+    if (!value.isInteger() || value.toInteger() < 120 || value.toInteger() > 2000000) {
+        throw new GradleException('poolStressTicks must be an integer between 120 and 2000000')
+    }
+    value.toInteger()
+}
+def profileIdle = providers.gradleProperty('poolIdleProfile').isPresent()
+def coldRun = providers.gradleProperty('poolColdRestart').orNull
+def gameTestFixtures = null
+if (coldRun != null) {
+    if (!(coldRun ==~ /[a-z0-9][a-z0-9_-]{0,31}/)) {
+        throw new GradleException('poolColdRestart must match [a-z0-9][a-z0-9_-]{0,31}')
+    }
+    if (profileIdle || providers.gradleProperty('poolGameTests').isPresent() || stressTicks.isPresent()) {
+        throw new GradleException('Run poolColdRestart separately in its own test world')
+    }
+    gameTestFixtures = sourceSets.create('coldRestart')
+    gameTestFixtures.resources.setSrcDirs(['src/gametest/resources'])
+    kotlin.target.compilations.coldRestart.associateWith(kotlin.target.compilations.main)
+} else if (profileIdle) {
+    if (providers.gradleProperty('poolGameTests').isPresent() || stressTicks.isPresent()) {
+        throw new GradleException('Run poolIdleProfile separately in its own empty test world')
+    }
+    gameTestFixtures = sourceSets.create('idleProfile')
+    gameTestFixtures.java.setSrcDirs(['src/profile/java'])
+    gameTestFixtures.resources.setSrcDirs(['src/gametest/resources'])
+    kotlin.target.compilations.idleProfile.associateWith(kotlin.target.compilations.main)
+} else if (providers.gradleProperty('poolGameTests').isPresent() || stressTicks.isPresent()) {
+    gameTestFixtures = sourceSets.create('gametest')
+    if (stressTicks.isPresent()) {
+        sourceSets.gametest.kotlin.srcDir('src/stress/kotlin')
+    }
+    tasks.named('processGametestResources') {
+        from(project.exampleStructures) {
+            into "data/${project.mod_id}/structure"
+            duplicatesStrategy = DuplicatesStrategy.FAIL
+        }
+    }
+    kotlin.target.compilations.gametest.associateWith(kotlin.target.compilations.main)
+}
+
 neoForge {
     version = project.neo_version
     addModdingDependenciesTo(sourceSets.test)
+    if (gameTestFixtures != null) addModdingDependenciesTo(gameTestFixtures)
 
     parchment {
         mappingsVersion = project.parchment_mappings_version
@@ -250,7 +268,16 @@ neoForge {
 
         gameTestServer {
             type = "gameTestServer"
+            if (coldRun != null) {
+                gameDirectory = layout.buildDirectory.dir("run-cold-${coldRun}").get().asFile
+                programArguments.addAll '--spawnPos', '1024,60,1024'
+            } else {
+                gameDirectory = file(profileIdle ? 'build/run-idle-profile' : 'build/run-gametest')
+            }
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            if (stressTicks.isPresent()) {
+                systemProperty 'waterparked.stressTicks', stressTicks.get().toString()
+            }
         }
 
         data {
@@ -269,13 +296,20 @@ neoForge {
     mods {
         "${mod_id}" {
             sourceSet(sourceSets.main)
+            if (gameTestFixtures != null) sourceSet(gameTestFixtures)
         }
     }
 }
 
 sourceSets.main.resources { srcDir 'src/generated/resources' }
+apply from: 'gradle/pool-resources.gradle'
+apply from: 'gradle/verify-mod.gradle'
+apply from: 'gradle/park-pack.gradle'
 
 dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter-api:5.11.4'
+    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
     // ModDev adds Minecraft libraries to main only; reuse its exact fastutil jar for the grid test.
     testCompileOnly files(configurations.compileClasspath.filter { it.name.startsWith('fastutil-') })
     implementation 'thedarkcolour:kotlinforforge-neoforge:5.3.0'

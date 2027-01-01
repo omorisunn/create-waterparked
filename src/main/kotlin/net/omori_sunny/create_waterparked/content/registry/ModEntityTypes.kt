@@ -5,6 +5,7 @@ import net.omori_sunny.create_waterparked.content.raft.InflatableBoat1x2Entity
 import net.omori_sunny.create_waterparked.content.raft.InflatableBoat2x2Entity
 import net.omori_sunny.create_waterparked.content.sit.SlideSitEntity
 import net.omori_sunny.create_waterparked.content.park.BeachBallEntity
+import net.omori_sunny.create_waterparked.content.park.RescueRingEntity
 import net.omori_sunny.create_waterparked.content.park.WaterBalloonEntity
 import net.minecraft.core.registries.Registries
 import net.minecraft.world.entity.EntityType
@@ -31,6 +32,11 @@ object ModEntityTypes {
     val BEACH_BALL: EntityType<BeachBallEntity> by REGISTRY.register("beach_ball") { ->
         EntityType.Builder.of(::BeachBallEntity, MobCategory.MISC).sized(.75f, .75f)
             .setShouldReceiveVelocityUpdates(true).updateInterval(1).build("beach_ball")
+    }
+
+    val RESCUE_RING: EntityType<RescueRingEntity> by REGISTRY.register("rescue_ring") { ->
+        EntityType.Builder.of(::RescueRingEntity, MobCategory.MISC).sized(.5f, .2f)
+            .noSummon().noSave().setShouldReceiveVelocityUpdates(true).updateInterval(1).build("rescue_ring")
     }
 
     val WATER_BALLOON: EntityType<WaterBalloonEntity> by REGISTRY.register("water_balloon") { ->

@@ -1,0 +1,6 @@
+{
+  "parent": "create_waterparked:item/blaster/base",
+  "textures": {
+    "glass": "create_waterparked:block/blaster/three_quarters"
+  }
+}

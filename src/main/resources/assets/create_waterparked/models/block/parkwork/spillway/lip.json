@@ -1,9 +1,22 @@
 {
+  "parent": "minecraft:block/block",
   "textures": {
-    "particle": "create_waterparked:block/parkwork/spillway/copper",
-    "brass": "create_waterparked:block/parkwork/spillway/brass"
+    "particle": "create:block/copper_underside",
+    "cast": "create_waterparked:block/parkwork/spillway/tray"
   },
   "elements": [
-    {"name":"brass","from":[0,8,0],"to":[8,9,2],"faces":{"west":{"texture":"#brass","uv":[0.0,7.0,2.0,8.0]},"down":{"texture":"#brass","uv":[0.0,14.0,8.0,16.0]},"north":{"texture":"#brass","uv":[8.0,7.0,16.0,8.0]},"east":{"texture":"#brass","uv":[14.0,7.0,16.0,8.0]},"up":{"texture":"#brass","uv":[0.0,0.0,8.0,2.0]},"south":{"texture":"#brass","uv":[0.0,7.0,8.0,8.0]}}}
+    {
+      "name": "Weir crest",
+      "from": [0,8,0],
+      "to": [16,9,2],
+      "faces": {
+        "north": {"uv": [4.75, 12.25, 8.75, 12.5], "texture": "#cast"},
+        "east": {"uv": [9.25, 12.25, 9.75, 12.5], "texture": "#cast"},
+        "south": {"uv": [4.75, 12.25, 8.75, 12.5], "texture": "#cast"},
+        "west": {"uv": [9.25, 12.25, 9.75, 12.5], "texture": "#cast"},
+        "up": {"uv": [0.25, 10.75, 4.25, 11.25], "texture": "#cast"},
+        "down": {"uv": [4.75, 11.25, 8.75, 11.75], "texture": "#cast"}
+      }
+    }
   ]
 }

@@ -64,7 +64,9 @@ object ParkworkTest {
     @JvmStatic fun main(args: Array<String>) {
         fountains()
         bucketMotion()
-        check(WorkSpec.all.size == 21 && WorkSpec.all.map { it.id }.distinct().size == 21)
+        val total = (7 + WaterFixture.entries.size)*3
+        check(WorkSpec.all.size == total && WorkSpec.all.map { it.id }.distinct().size == total)
+        FixtureHydraulicsTest.run()
         for (spec in WorkSpec.all) {
             val n = spec.size.span
             val layout = spec.cells
@@ -125,14 +127,31 @@ object ParkworkTest {
                 SHOWERHEAD -> listOf(5,9,25)[n-1]
                 FOUNTAIN_NOZZLE -> 1 + 4*(n-1)
                 RETURN_DRAIN, FLUME -> 0
-                else -> n*2+1
+                BRIDGE_SPOUT, PULSE_GEYSER, BALL_SPOUT, LIFT_PLATFORM, WAVE_MAKER, POLO_GOAL, SWEEPER_JET -> 1
+                SWITCH_SPOUT, ROCKING_TROUGH, DIVING_PLATFORM, WHIRLPOOL_JET, WATER_CANNON, BUBBLE_LIFT -> 2
+                MOORING_JET -> if (n == 3) 2 else 1
+                INDEX_SPRINKLER -> 4
+                SPRAY_RING -> 8
+                RAFT_ARCH -> n+1
+                SURF_PAD -> n
+                DRENCH_TANK, TIMED_CURTAIN -> 2*n+1
+                TIPPING_BUCKET, SPLASH_WHEEL, FLUME_SPILLWAY -> n*2+1
             })
             if (paths.isNotEmpty()) for (amount in 0..1500) {
                 val shares = paths.indices.map { portion(amount,it,paths.size) }
                 check(shares.sum() == amount && shares.all { it >= 0 })
             }
             for (jet in paths) {
-                check(kotlin.math.abs(jet.height(jet.end)+192) < 1e-8)
+                if (jet.straightUp) {
+                    check((spec.kind == PULSE_GEYSER || spec.kind == BUBBLE_LIFT) && jet.height(jet.end) > jet.y)
+                } else {
+                    val fall = when (spec.kind) {
+                        SWEEPER_JET, WATER_CANNON, MOORING_JET -> 16
+                        WHIRLPOOL_JET, POLO_GOAL -> 32
+                        else -> 192
+                    }
+                    check(kotlin.math.abs(jet.height(jet.end)+fall) < 1e-8)
+                }
                 check(jet.width > 0.0 && jet.end < 32)
                 if (spec.kind == SHOWERHEAD) {
                     check(jet.dx == 0.0 && jet.dz == 0.0)
@@ -184,6 +203,6 @@ object ParkworkTest {
             }
             check(captured > 0)
         }
-        println("PASS: 21 specs, clipped footprints, proxy teardown, central and distributed ports, save/reload, rotation, 6000 closed-loop ticks")
+        println("PASS: $total specs, clipped footprints, proxy teardown, central and distributed ports, save/reload, rotation, 6000 closed-loop ticks")
     }
 }

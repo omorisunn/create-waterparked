@@ -49,6 +49,8 @@ class MechanicalDoorAttachment(
             data.putFloat(TAG_OPEN, field)
         }
 
+    internal val fullyOpen get() = open >= 1f
+
     private var lastRiderSeen = Long.MIN_VALUE
 
     private var lastNotifiedPercent = -1
@@ -89,11 +91,17 @@ class MechanicalDoorAttachment(
         candidate: Entity?,
         arc: Double
     ) {
-        lastRiderSeen = level.gameTime
+        holdOpen(level.gameTime)
+    }
+
+    /** Also refreshed by individual ragdoll boxes crossing the panel plane. */
+    internal fun holdOpen(tick: Long) {
+        lastRiderSeen = tick
     }
 
     fun clears(halfX: Double, halfY: Double, ctx: net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentModelContext): Boolean {
-        fun extent(angle: Float) = ctx.baseRadius * minOf(ctx.sectionMultAt(angle), ctx.sectionMultAt(angle + 180f)) - .21
+        fun extent(angle: Float) = MechanicalDoorGeometry.bore(ctx.baseRadius,
+            minOf(ctx.sectionMultAt(angle),ctx.sectionMultAt(angle+180f)))
         val x = extent(0f); val y = extent(90f)
         if (halfX > x || halfY > y) return false
         return when (MechanicalDoorMode.entries.getOrNull(data.getInt(TAG_MODE))) {

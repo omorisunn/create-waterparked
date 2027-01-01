@@ -1,0 +1,25 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_glazing": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "create_waterparked:brass_pool_lamp"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_glazing"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "create_waterparked:brass_ridge_light"
+    ]
+  }
+}

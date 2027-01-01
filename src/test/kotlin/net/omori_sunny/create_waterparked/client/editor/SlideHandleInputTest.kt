@@ -22,6 +22,18 @@ import net.omori_sunny.create_waterparked.network.WaterslideHandleEditPayload as
 
 object SlideHandleInputTest {
     @JvmStatic fun main(args: Array<String>) {
+        // Both ends of a brand-new cardinal slide must survive a wire round trip.
+        for (axis in listOf(Vec3(1.0, 0.0, 0.0), Vec3(0.0, 1.0, 0.0), Vec3(0.0, 0.0, 1.0))) {
+            val reversed = axis.reverse()
+            for (value in listOf(reversed.x, reversed.y, reversed.z)) {
+                val wire = net.minecraft.nbt.DoubleTag.valueOf(value).asDouble
+                check(SlideEditStamp.geometryBits(value.toFloat()) == SlideEditStamp.geometryBits(wire.toFloat()))
+            }
+        }
+        check(SlideEditStamp.geometryBits(-0f) == SlideEditStamp.geometryBits(0f))
+        for (v in listOf(Float.MIN_VALUE, -Float.MIN_VALUE, 1f, -1f, Math.nextUp(1f))) {
+            check(SlideEditStamp.geometryBits(v) == v.toBits())
+        }
         releaseStamp()
         concurrentEdits()
         movingPlotOcclusion()

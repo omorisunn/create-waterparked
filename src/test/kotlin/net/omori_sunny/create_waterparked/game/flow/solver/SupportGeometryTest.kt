@@ -1,7 +1,19 @@
 package net.omori_sunny.create_waterparked.game.flow.solver
 
+import io.netty.buffer.Unpooled
+import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.core.RegistryAccess
+import net.minecraft.network.RegistryFriendlyByteBuf
+import net.minecraft.resources.ResourceLocation
+import net.minecraft.world.InteractionHand
 import net.minecraft.world.phys.Vec3
+import net.neoforged.neoforge.network.connection.ConnectionType
+import net.omori_sunny.create_waterparked.network.WaterslideSupportApplyPayload as Apply
 import net.omori_sunny.create_waterparked.client.flywheel.SupportTriangles
+import net.omori_sunny.create_waterparked.client.flywheel.TubeCells
+import net.omori_sunny.create_waterparked.client.flywheel.TubeRing
+import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeMesh.TubeSegmentFrame
 import net.omori_sunny.create_waterparked.content.waterslide.*
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry.Frame
@@ -110,7 +122,13 @@ object SupportGeometryTest {
             for (i in 0..3) {
                 val j = (i+1)%4
                 val old = shared.putIfAbsent(points[i], uv[i])
-                if (old != null) check(old == uv[i]) { "Discontinuous shell UV or normal" }
+                if (old != null) {
+                    near(old.u, uv[i].u)
+                    near(old.v, uv[i].v)
+                }
+                val raw = face.c.subtract(face.a).cross(face.d.subtract(face.b))
+                val expected = raw.scale(1.0 / raw.length())
+                near(checkNotNull(uv[i].normal).dot(expected), 1.0)
                 val length = points[i].distanceTo(points[j])
                 val alongArc = (i % 2 == 0) == (abs(uv[0].u-uv[1].u) > abs(uv[0].u-uv[3].u))
                 if (alongArc) near(abs(uv[j].u-uv[i].u), length, .0004 * length + 1e-8)
@@ -140,21 +158,121 @@ object SupportGeometryTest {
         val frames = (0..4).map { Frame(it / 4f, center.add(travel.scale(it * .25)), tangent, lat, up, radius) }
         val faces = SupportGeometry.assemble(Vec3.ZERO, n, listOf(frames to solid), .1)
         checkShell(faces); checkBeam(faces,n)
+        // Signed scale relative to an octagon, including between its vertices.
+        fun octagonalRadius(radial: Vec3): Double {
+            val theta = atan2(radial.dot(up), radial.dot(lat))
+            val half = PI / 8.0
+            val facet = (floor(theta / (2 * half)) * 2 + 1) * half
+            return radial.length() * cos(theta - facet) / cos(half)
+        }
         for (f in faces.filter { it.part == beam }) for (i in 0..8) for (j in 0..8) {
             val delta = f.a.lerp(f.b, i/8.0).lerp(f.d.lerp(f.c, i/8.0), j/8.0).subtract(center)
             val s = delta.dot(travel)
-            if (s in .0..1.0) check(delta.subtract(travel.scale(s)).length() >= Lift.innerRadius(radius.toDouble()))
+            if (s in .0..1.0) check(octagonalRadius(delta.subtract(travel.scale(s))) >= Lift.innerRadius(radius.toDouble()))
         }
         for (f in faces.filter { it.part == bracket && it.chart!!.a.normal != null }) {
             val p = f.a.subtract(center)
             val radial = p.subtract(travel.scale(p.dot(travel)))
-            val outward = radial.length() > radius + Lift.BRACKET_GAP + Lift.BRACKET_THICKNESS / 2
+            val projected = octagonalRadius(radial)
+            val outward = projected > radius + Lift.BRACKET_GAP + Lift.BRACKET_THICKNESS / 2
             val direction = radial.normalize().scale(if (outward) 1.0 else -1.0)
             check(cross(f.a,f.b,f.c).dot(direction) > 0.0 && cross(f.a,f.c,f.d).dot(direction) > 0.0)
         }
     }
 
+    private fun polygonFit() {
+        // A wide octagon showed the most daylight between the old circular
+        // saddle and the middle of a flat face. Pick this face from outside.
+        val center = y.scale(7.0)
+        val straight = (0..2).map { Frame(it/2f, center.add(z.scale(it*.25)), z, x, y, 5f) }
+        val mesh = SupportGeometry.assemble(Vec3.ZERO, y, listOf(straight to solid), .1)
+        // A ghost wall on this anchor occupies [-.5, .5] along the slide.
+        val end = mesh.filter { it.part == bracket }.flatMap { listOf(it.a, it.b, it.c, it.d) }.maxOf { it.z }
+        check(end in .49..(.5 - Lift.BRACKET_GAP + 1e-7)) { "Support cap intersects the wall face at $end" }
+        val arc = SupportTube.arcs(solid, -PI / 2, 8).single()
+        check(arc.size == 5) // 210, 225, 270, 315, 330 degrees
+        val direction = straight.first().radial(-3 * PI / 8)
+        val origin = center.add(z.scale(.125))
+        val hit = checkNotNull(SupportGeometry.pick(mesh, origin.add(direction.scale(6.0)), origin))
+        check(hit.face.part == bracket)
+        near(hit.normal.dot(direction), 1.0)
+        near(hit.point.distanceTo(origin), (5 + Lift.BRACKET_GAP + Lift.BRACKET_THICKNESS) * cos(PI / 8))
+        val opening = WaterslideSectorConfig().apply {
+            startAngle = 260f
+            sectors += WaterslideSector(0, SectorMaterial.OPEN, type = SectorType.FIXED, widthDegrees = 20f)
+            sectors += WaterslideSector(1, SectorMaterial.BLOCK)
+        }
+        val split = SupportGeometry.assemble(Vec3.ZERO, y, listOf(straight to opening), .1)
+        checkShell(split)
+        check(SupportGeometry.pick(split.filter { it.part == bracket }, origin.subtract(y.scale(6.0)), origin) == null)
+        check(SupportTube.arcs(solid, .0, 8).single().size == 5) // no break across zero
+
+        // Verify even the clipped ends lie on rendered wall chords. Compare
+        // against the renderer itself on a banked, tapered, oval bend.
+        val oval = FloatArray(SlideProfile.SAMPLES) { 1f + .25f * cos(it * 4 * PI / SlideProfile.SAMPLES).toFloat() }
+        val tangent = Vec3(.2, .1, 1.0).normalize()
+        val lateral = Vec3(.9, .2, -.2).normalize()
+        val a = Frame(.0f, center, z, x, y, 2f)
+        val b = Frame(1f, center.add(.07, .03, .64), tangent, lateral, tangent.cross(lateral), 2.25f, oval)
+        val segment = TubeSegmentFrame(a.center, b.center, a.tangent, b.tangent, a.lateral, b.lateral,
+            a.radius, b.radius, a.profile, b.profile)
+        val samples = SupportTube.subdivide(listOf(a,b))
+        check(samples.size == 5)
+        for (i in samples.indices) {
+            val ring = TubeRing.at(segment, i / 4f)
+            fun vertex(angle: Float): Vec3 {
+                val rad = Math.toRadians(angle.toDouble())
+                return ring.point(cos(rad).toFloat(), sin(rad).toFloat(), angle, false, .1f)
+            }
+            for (count in listOf(3, 5, 6, 7, 8, 12, 16, 32)) {
+                val chords = mutableListOf<Pair<Vec3,Vec3>>()
+                TubeCells.visit(0f, 360f, count) { lo, hi, _, _, _, _ -> chords += vertex(lo) to vertex(hi) }
+                val rim = SupportTube.arcs(solid, -PI / 2, count).single()
+                for ((lo, hi) in rim.zipWithNext()) {
+                    val p = lo.at(samples[i], .0, .1)
+                    val q = hi.at(samples[i], .0, .1)
+                    check(chords.any { (v, w) ->
+                        val d = w.subtract(v)
+                        fun onChord(r: Vec3): Boolean {
+                            val t = r.subtract(v).dot(d) / d.lengthSqr()
+                            return v.lerp(w, t.coerceIn(.0, 1.0)).distanceTo(r) < 2e-6
+                        }
+                        onChord(p) && onChord(q)
+                    }) { "Off the rendered wall at step $i, sides $count" }
+                }
+            }
+        }
+    }
+
+    private fun wireRoundTrip() {
+        fun request(sides: Int) = Apply(BlockPos(1, 2, 3), bracket, InteractionHand.MAIN_HAND, Direction.DOWN,
+            7L, ResourceLocation.withDefaultNamespace("overworld"), null, 14L, 1, 42, sides)
+        val buf = RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY, ConnectionType.NEOFORGE)
+        try {
+            var legacyLength = 0
+            for (sides in listOf(8, 2, 7, 12, 32)) {
+                buf.clear()
+                val sent = request(sides)
+                Apply.STREAM_CODEC.encode(buf, sent)
+                if (sides == 8) {
+                    legacyLength = buf.readableBytes()
+                    check(buf.getInt(legacyLength - 4) == sent.stackId)
+                } else check(buf.readableBytes() == legacyLength + 1)
+                val received = Apply.STREAM_CODEC.decode(buf)
+                check(received.sides == sides && received.stackId == sent.stackId)
+                check(!buf.isReadable)
+            }
+            for (invalid in listOf(-1, 0, 1, 33, 264)) {
+                check(runCatching { Apply.STREAM_CODEC.encode(buf, request(invalid)) }.isFailure)
+            }
+        } finally {
+            buf.release()
+        }
+    }
+
     fun run() {
+        wireRoundTrip()
+        polygonFit()
         val face = SupportFace(beam, Vec3.ZERO, x, x.add(y), y, SupportChart(
             SupportUV(.0,.0), SupportUV(1.0,.0), SupportUV(1.0,1.0), SupportUV(.0,1.0)))
         val normals = mutableListOf<Vec3>()
@@ -186,7 +304,11 @@ object SupportGeometryTest {
         val faces = SupportGeometry.assemble(Vec3.ZERO, y, listOf(bend to split), .1)
         checkShell(faces); checkBeam(faces,y)
         pick(faces, bracket); pick(faces, beam)
-        check(faces.size == SupportGeometry.assemble(Vec3.ZERO, y, listOf(bend to solid), .1).size)
+        // The material split at 258° is a real edge in the wall, not a gap.
+        val plain = SupportGeometry.assemble(Vec3.ZERO, y, listOf(bend to solid), .1)
+        check(faces.size > plain.size)
+        fun sides(all: List<SupportFace>) = all.count { it.part == bracket && !it.chart!!.endCap && it.chart!!.a.normal == null }
+        check(sides(faces) == sides(plain))
         val oval = FloatArray(SlideProfile.SAMPLES) { 1f + .25f * cos(it * 4 * PI / SlideProfile.SAMPLES).toFloat() }
         val shaped = SupportGeometry.assemble(Vec3.ZERO, y, listOf(bend.map { it.copy(profile = oval) } to solid), .1)
         checkShell(shaped); checkBeam(shaped,y)

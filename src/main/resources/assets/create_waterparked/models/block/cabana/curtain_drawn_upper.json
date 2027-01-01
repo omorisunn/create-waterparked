@@ -1,0 +1,130 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "hardware": "create_waterparked:block/pool/terrace/hardware",
+    "particle": "#cloth",
+    "sign": "create_waterparked:block/pool/cabana/indicator"
+  },
+  "elements": [
+    {
+      "name": "pleated curtain",
+      "from": [0,0,7],
+      "to": [16,14,9],
+      "faces": {
+        "north": {"uv": [10,1.75,14,5.25], "texture": "#cloth"},
+        "east": {"uv": [10.25,1.75,10.75,5.25], "texture": "#cloth"},
+        "south": {"uv": [10,1.75,14,5.25], "texture": "#cloth"},
+        "west": {"uv": [10.25,1.75,10.75,5.25], "texture": "#cloth"}
+      }
+    },
+    {
+      "name": "raised fold",
+      "from": [0.5,0,6.55],
+      "to": [3,14,9.45],
+      "faces": {
+        "north": {"uv": [13.25,1.75,13.875,5.25], "texture": "#cloth"},
+        "east": {"uv": [10.25,1.75,10.975,5.25], "texture": "#cloth"},
+        "south": {"uv": [10.125,1.75,10.75,5.25], "texture": "#cloth"},
+        "west": {"uv": [10.25,1.75,10.975,5.25], "texture": "#cloth"}
+      }
+    },
+    {
+      "name": "raised fold",
+      "from": [4.5,0,6.55],
+      "to": [7,14,9.45],
+      "faces": {
+        "north": {"uv": [12.25,1.75,12.875,5.25], "texture": "#cloth"},
+        "east": {"uv": [10.25,1.75,10.975,5.25], "texture": "#cloth"},
+        "south": {"uv": [11.125,1.75,11.75,5.25], "texture": "#cloth"},
+        "west": {"uv": [10.25,1.75,10.975,5.25], "texture": "#cloth"}
+      }
+    },
+    {
+      "name": "raised fold",
+      "from": [8.5,0,6.55],
+      "to": [11,14,9.45],
+      "faces": {
+        "north": {"uv": [11.25,1.75,11.875,5.25], "texture": "#cloth"},
+        "east": {"uv": [10.25,1.75,10.975,5.25], "texture": "#cloth"},
+        "south": {"uv": [12.125,1.75,12.75,5.25], "texture": "#cloth"},
+        "west": {"uv": [10.25,1.75,10.975,5.25], "texture": "#cloth"}
+      }
+    },
+    {
+      "name": "raised fold",
+      "from": [12.5,0,6.55],
+      "to": [15,14,9.45],
+      "faces": {
+        "north": {"uv": [10.25,1.75,10.875,5.25], "texture": "#cloth"},
+        "east": {"uv": [10.25,1.75,10.975,5.25], "texture": "#cloth"},
+        "south": {"uv": [13.125,1.75,13.75,5.25], "texture": "#cloth"},
+        "west": {"uv": [10.25,1.75,10.975,5.25], "texture": "#cloth"}
+      }
+    },
+    {
+      "name": "curtain track",
+      "from": [0,14,6],
+      "to": [16,16,10],
+      "faces": {
+        "north": {"uv": [6,7.5,14,8.5], "texture": "#hardware"},
+        "east": {"uv": [9,7.5,11,8.5], "texture": "#hardware"},
+        "south": {"uv": [6,7.5,14,8.5], "texture": "#hardware"},
+        "west": {"uv": [9,7.5,11,8.5], "texture": "#hardware"},
+        "up": {"uv": [6,7,14,9], "texture": "#hardware"},
+        "down": {"uv": [6,7,14,9], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "sliding ring",
+      "from": [1,13.3,5.65],
+      "to": [2.5,15.6,10.35],
+      "faces": {
+        "north": {"uv": [9.5,12.5,10.25,13.65], "texture": "#hardware"},
+        "east": {"uv": [9,12.5,11.35,13.65], "texture": "#hardware"},
+        "south": {"uv": [9.5,12.5,10.25,13.65], "texture": "#hardware"},
+        "west": {"uv": [9,12.5,11.35,13.65], "texture": "#hardware"},
+        "up": {"uv": [12.5,1,13.25,3.35], "texture": "#hardware"},
+        "down": {"uv": [12.5,1,13.25,3.35], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "sliding ring",
+      "from": [5,13.3,5.65],
+      "to": [6.5,15.6,10.35],
+      "faces": {
+        "north": {"uv": [9.5,12.5,10.25,13.65], "texture": "#hardware"},
+        "east": {"uv": [9,12.5,11.35,13.65], "texture": "#hardware"},
+        "south": {"uv": [9.5,12.5,10.25,13.65], "texture": "#hardware"},
+        "west": {"uv": [9,12.5,11.35,13.65], "texture": "#hardware"},
+        "up": {"uv": [12.5,1,13.25,3.35], "texture": "#hardware"},
+        "down": {"uv": [12.5,1,13.25,3.35], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "sliding ring",
+      "from": [9,13.3,5.65],
+      "to": [10.5,15.6,10.35],
+      "faces": {
+        "north": {"uv": [9.5,12.5,10.25,13.65], "texture": "#hardware"},
+        "east": {"uv": [9,12.5,11.35,13.65], "texture": "#hardware"},
+        "south": {"uv": [9.5,12.5,10.25,13.65], "texture": "#hardware"},
+        "west": {"uv": [9,12.5,11.35,13.65], "texture": "#hardware"},
+        "up": {"uv": [12.5,1,13.25,3.35], "texture": "#hardware"},
+        "down": {"uv": [12.5,1,13.25,3.35], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "sliding ring",
+      "from": [13,13.3,5.65],
+      "to": [14.5,15.6,10.35],
+      "faces": {
+        "north": {"uv": [9.5,12.5,10.25,13.65], "texture": "#hardware"},
+        "east": {"uv": [9,12.5,11.35,13.65], "texture": "#hardware"},
+        "south": {"uv": [9.5,12.5,10.25,13.65], "texture": "#hardware"},
+        "west": {"uv": [9,12.5,11.35,13.65], "texture": "#hardware"},
+        "up": {"uv": [12.5,1,13.25,3.35], "texture": "#hardware"},
+        "down": {"uv": [12.5,1,13.25,3.35], "texture": "#hardware"}
+      }
+    }
+  ]
+}

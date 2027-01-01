@@ -1,0 +1,498 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "panel": "create_waterparked:block/pool/scoreboard/panel",
+    "trim": "create_waterparked:block/pool/scoreboard/trim",
+    "back": "create_waterparked:block/pool/scoreboard/back",
+    "particle": "#trim"
+  },
+  "elements": [
+    {
+      "name": "double brass frame",
+      "from": [
+        0,
+        2,
+        5
+      ],
+      "to": [
+        16,
+        16,
+        11
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            14
+          ],
+          "texture": "#panel"
+        },
+        "east": {
+          "uv": [
+            1,
+            0,
+            15,
+            6
+          ],
+          "texture": "#trim",
+          "rotation": 90
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            14
+          ],
+          "texture": "#back"
+        },
+        "west": {
+          "uv": [
+            1,
+            0,
+            15,
+            6
+          ],
+          "texture": "#trim",
+          "rotation": 90
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            16,
+            6
+          ],
+          "texture": "#trim"
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            6
+          ],
+          "texture": "#trim"
+        }
+      }
+    },
+    {
+      "name": "rubber foot",
+      "from": [
+        1,
+        0,
+        4
+      ],
+      "to": [
+        5,
+        0.75,
+        12
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            1,
+            14,
+            5,
+            14.75
+          ],
+          "texture": "#trim"
+        },
+        "east": {
+          "uv": [
+            4,
+            14,
+            12,
+            14.75
+          ],
+          "texture": "#trim"
+        },
+        "south": {
+          "uv": [
+            1,
+            14,
+            5,
+            14.75
+          ],
+          "texture": "#trim"
+        },
+        "west": {
+          "uv": [
+            4,
+            14,
+            12,
+            14.75
+          ],
+          "texture": "#trim"
+        },
+        "down": {
+          "uv": [
+            6,
+            8,
+            10,
+            16
+          ],
+          "texture": "#trim",
+          "cullface": "down"
+        },
+        "up": {
+          "uv": [
+            6,
+            8,
+            10,
+            16
+          ],
+          "texture": "#trim"
+        }
+      }
+    },
+    {
+      "name": "brass plinth",
+      "from": [
+        1,
+        0.75,
+        4.5
+      ],
+      "to": [
+        5,
+        2,
+        11.5
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            4,
+            1.25
+          ],
+          "texture": "#trim"
+        },
+        "east": {
+          "uv": [
+            1,
+            4,
+            8,
+            5.25
+          ],
+          "texture": "#trim"
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            4,
+            1.25
+          ],
+          "texture": "#trim"
+        },
+        "west": {
+          "uv": [
+            1,
+            4,
+            8,
+            5.25
+          ],
+          "texture": "#trim"
+        },
+        "down": {
+          "uv": [
+            1,
+            0,
+            5,
+            7
+          ],
+          "texture": "#trim"
+        },
+        "up": {
+          "uv": [
+            1,
+            0,
+            5,
+            7
+          ],
+          "texture": "#trim"
+        }
+      }
+    },
+    {
+      "name": "rubber foot",
+      "from": [
+        11,
+        0,
+        4
+      ],
+      "to": [
+        15,
+        0.75,
+        12
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            1,
+            14,
+            5,
+            14.75
+          ],
+          "texture": "#trim"
+        },
+        "east": {
+          "uv": [
+            4,
+            14,
+            12,
+            14.75
+          ],
+          "texture": "#trim"
+        },
+        "south": {
+          "uv": [
+            1,
+            14,
+            5,
+            14.75
+          ],
+          "texture": "#trim"
+        },
+        "west": {
+          "uv": [
+            4,
+            14,
+            12,
+            14.75
+          ],
+          "texture": "#trim"
+        },
+        "down": {
+          "uv": [
+            6,
+            8,
+            10,
+            16
+          ],
+          "texture": "#trim",
+          "cullface": "down"
+        },
+        "up": {
+          "uv": [
+            6,
+            8,
+            10,
+            16
+          ],
+          "texture": "#trim"
+        }
+      }
+    },
+    {
+      "name": "brass plinth",
+      "from": [
+        11,
+        0.75,
+        4.5
+      ],
+      "to": [
+        15,
+        2,
+        11.5
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            4,
+            1.25
+          ],
+          "texture": "#trim"
+        },
+        "east": {
+          "uv": [
+            1,
+            4,
+            8,
+            5.25
+          ],
+          "texture": "#trim"
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            4,
+            1.25
+          ],
+          "texture": "#trim"
+        },
+        "west": {
+          "uv": [
+            1,
+            4,
+            8,
+            5.25
+          ],
+          "texture": "#trim"
+        },
+        "down": {
+          "uv": [
+            1,
+            0,
+            5,
+            7
+          ],
+          "texture": "#trim"
+        },
+        "up": {
+          "uv": [
+            1,
+            0,
+            5,
+            7
+          ],
+          "texture": "#trim"
+        }
+      }
+    },
+    {
+      "name": "foot rail",
+      "from": [
+        5,
+        1,
+        5.5
+      ],
+      "to": [
+        11,
+        2,
+        6.5
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            6,
+            1
+          ],
+          "texture": "#trim"
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "texture": "#trim"
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            6,
+            1
+          ],
+          "texture": "#trim"
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "texture": "#trim"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            6,
+            1
+          ],
+          "texture": "#trim"
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            6,
+            1
+          ],
+          "texture": "#trim"
+        }
+      }
+    },
+    {
+      "name": "foot rail",
+      "from": [
+        5,
+        1,
+        9.5
+      ],
+      "to": [
+        11,
+        2,
+        10.5
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            6,
+            1
+          ],
+          "texture": "#trim"
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "texture": "#trim"
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            6,
+            1
+          ],
+          "texture": "#trim"
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "texture": "#trim"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            6,
+            1
+          ],
+          "texture": "#trim"
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            6,
+            1
+          ],
+          "texture": "#trim"
+        }
+      }
+    }
+  ]
+}

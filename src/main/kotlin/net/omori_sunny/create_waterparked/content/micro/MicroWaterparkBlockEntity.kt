@@ -1,11 +1,16 @@
 package net.omori_sunny.create_waterparked.content.micro
 
+import com.simibubi.create.api.contraption.transformable.TransformableBlockEntity
 import com.simibubi.create.api.equipment.goggles.IHaveGoggleInformation
+import com.simibubi.create.api.schematic.nbt.PartialSafeNBT
+import com.simibubi.create.content.contraptions.StructureTransform
 import com.simibubi.create.content.kinetics.base.IRotate
+import net.createmod.catnip.levelWrappers.SchematicLevel
 import net.minecraft.core.BlockPos
 import net.minecraft.core.HolderLookup
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.ListTag
+import net.minecraft.nbt.Tag
 import net.neoforged.neoforge.fluids.FluidStack
 import net.neoforged.neoforge.fluids.capability.templates.FluidTank
 import net.omori_sunny.create_waterparked.game.fluids.CreativePipePressure
@@ -20,14 +25,24 @@ import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.shapes.Shapes
+import net.minecraft.world.phys.shapes.VoxelShape
 import net.neoforged.neoforge.client.model.data.ModelData
 import net.neoforged.neoforge.client.model.data.ModelProperty
 import net.neoforged.neoforge.network.PacketDistributor
 import net.omori_sunny.create_waterparked.CreateWaterparked
+import net.omori_sunny.create_waterparked.content.parkwork.SweeperJet
 import net.omori_sunny.create_waterparked.content.parkwork.Phase
 import net.omori_sunny.create_waterparked.content.parkwork.bucketGoggles
 import net.omori_sunny.create_waterparked.content.pump.creativePumpGoggles
 import net.omori_sunny.create_waterparked.game.water.micro.MicroWaterWorld
+import net.omori_sunny.create_waterparked.content.parkwork.DiveAim
+import net.omori_sunny.create_waterparked.content.parkwork.FixtureMotion
+import net.omori_sunny.create_waterparked.content.parkwork.LiftPlatform
+import net.omori_sunny.create_waterparked.content.parkwork.BubbleLift
+import net.omori_sunny.create_waterparked.content.parkwork.MooringJet
+import net.omori_sunny.create_waterparked.content.parkwork.WhirlpoolJet
+import net.omori_sunny.create_waterparked.content.parkwork.CurtainControl
+import net.omori_sunny.create_waterparked.content.parkwork.microOutlet
 import net.omori_sunny.create_waterparked.network.MicroStatePayload
 import net.omori_sunny.create_waterparked.network.MicroStatePayload.Visual
 import kotlin.math.abs
@@ -63,9 +78,90 @@ internal fun Array<Visual?>.observeMicroTag(slot: Int, state: Visual) {
     if (this[slot] != state) this[slot] = null
 }
 
-class MicroWaterparkBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(MicroRegistry.blockEntity.get(),pos,state), IHaveGoggleInformation {
+/** The wire format uses host-relative points. Compare the exact local values,
+ * including signed zero, before allocating a new immutable path. The source
+ * list is never retained and may change even when its endpoints are equal. */
+private fun List<MicroPoint>.relativeTo(pos: BlockPos, previous: List<MicroPoint>?): List<MicroPoint> {
+    if (isEmpty()) return if (previous?.isEmpty() == true) previous else emptyList()
+    val x = 3*pos.x; val y = 3*pos.y; val z = 3*pos.z
+    var shared = 0
+    if (previous != null) {
+        val limit = minOf(size,previous.size)
+        while (shared < limit) {
+            val p = this[shared]; val q = previous[shared]
+            if ((p.x-x).toBits() != q.x.toBits() || (p.y-y).toBits() != q.y.toBits() ||
+                (p.z-z).toBits() != q.z.toBits()) break
+            shared++
+        }
+        if (shared == size && shared == previous.size) return previous
+    }
+    // A changed collision often changes just the tip. Copy the shared point
+    // references, never a subList that retains the old path or the source cell.
+    return buildList(size) {
+        if (previous != null) for (i in 0 until shared) add(previous[i])
+        for (i in shared until this@relativeTo.size) {
+            val p = this@relativeTo[i]
+            add(MicroPoint(p.x-x,p.y-y,p.z-z))
+        }
+    }
+}
+
+/** Return the previous snapshot itself exactly when no published field changed. */
+internal fun MicroCell.visualAt(pos: BlockPos, time: Long, previous: Visual?): Visual {
+    // Keep one deadline in the existing motion timestamp. The hand interpolates
+    // on the client without publishing a different state every two ticks.
+    val delay = countdown
+    val arm = dive?.start
+    val pose = if (delay > 0 || arm != null) BucketPhase.TIP else phase
+    val since = when {
+        // This deck may stop under a ceiling or wait for a paid spill.
+        // Store its measured travel in the pose field, never extrapolate it.
+        part == MicroPartDef.LIFT_PLATFORM -> lift.toLong()
+        sweep != null -> control.toLong()
+        arm != null -> arm
+        delay > 0 -> time-CurtainControl.LIMIT+delay
+        phase == BucketPhase.FILL -> 0L
+        else -> time-phase.duration+remaining
+    }
+    val paid = flow > 0
+    val visualSpeed = if (part == MicroPartDef.BUBBLE_LIFT && paid) -abs(shaft) else speed
+    val active = part == MicroPartDef.BRASS_PUMP && rate > 0 || selected != null && paid
+    val points = path.relativeTo(pos,previous?.path)
+    if (previous != null && previous.path === points && previous.water == water && previous.flowMask == flowMask &&
+        previous.speed == visualSpeed && previous.phase == pose && previous.since == since && previous.paid == paid &&
+        previous.active == active && previous.open == open && previous.selected == selected &&
+        previous.content == content && previous.pathFluid == pathFluid) return previous
+    return Visual(water,flowMask,visualSpeed,pose,since,active,open,points,selected,content,pathFluid,paid)
+}
+
+internal fun MicroGrid.visualDelta(pos: BlockPos, revision: Int, time: Long, sent: Array<Visual?>): MicroStatePayload? {
+    var states: ArrayList<Visual>? = null
+    var mask = 0
+    val refresh = time % 40L == 0L
+    each { i,c ->
+        val v = c.visualAt(pos,time,sent[i])
+        if (v !== sent[i] || (refresh && (c.flow != 0 || c.speed != 0 || v.active))) {
+            val changes = states ?: ArrayList<Visual>(occupied.countOneBits()).also { states = it }
+            mask = mask or (1 shl i)
+            changes.add(v)
+            sent[i] = v
+        }
+    }
+    val changes = states ?: return null
+    return MicroStatePayload(pos,revision,time,mask,changes)
+}
+
+class MicroWaterparkBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(MicroRegistry.blockEntity.get(),pos,state),
+    IHaveGoggleInformation, PartialSafeNBT, TransformableBlockEntity {
+    private var moorings: Array<MooringJet?>? = null
+    private var bubbles: Array<BubbleLift?>? = null
+    private var whirlpools: Array<WhirlpoolJet?>? = null
     var grid = MicroGrid()
-        private set
+        private set(value) {
+            field = value
+            whirlpools = null
+            moorings = null
+        }
     var revision = 0
         private set
     private var preserved: CompoundTag? = null
@@ -74,6 +170,8 @@ class MicroWaterparkBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(
         private set
     private var shapeMask = -1
     private var shape = Shapes.empty()
+    private var collision: VoxelShape? = null
+    private var collisionMask = 0
     private val sent = arrayOfNulls<Visual>(27)
     private var lastTime = Long.MIN_VALUE
     private var lastSent = -100L
@@ -82,6 +180,8 @@ class MicroWaterparkBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(
     private var pending: MicroStatePayload? = null
     val frames = arrayOfNulls<Frame>(27)
     data class Frame(val state: Visual, val time: Long, val angle: Double, val valve: Double) {
+        internal var fixtureMotion: FixtureMotion? = null
+        internal var ringStreams: List<List<MicroPoint>>? = null
         fun angleAt(t: Double) = (angle+(t-time)*(if (state.active) 12.0 else if (state.selected != null) 2.0 else state.speed/1000.0))%360
         fun valveAt(t: Double) = valve + ((if (state.open) 0.0 else 90.0)-valve)*((t-time)/4).coerceIn(0.0,1.0)
     }
@@ -102,15 +202,57 @@ class MicroWaterparkBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(
 
     fun signal(): Int {
         var s = 0
-        grid.each { _, c -> s = maxOf(s,(abs(c.speed)*15/36000.0).roundToInt()) }
+        grid.each { _, c ->
+            val fixture = c.part.fixture
+            // Keep control dust independent of the active stream, like full-size fixtures.
+            if (fixture?.metered == true && !fixture.redstone && c.flow > 0) return 15
+            s = maxOf(s,(abs(c.speed)*15/36000.0).roundToInt())
+        }
         return s
     }
     fun analog(): Int {
         var s = 0
-        grid.each { _, c -> if (c.part == MicroPartDef.TIPPING_BUCKET) s = maxOf(s,15*c.water/c.part.capacity) }
+        grid.each { _, c ->
+            if (c.part == MicroPartDef.TIMED_CURTAIN) s = maxOf(s,CurtainControl.signal(c.countdown))
+            else if (c.part == MicroPartDef.TIPPING_BUCKET || c.part == MicroPartDef.SPRAY_RING ||
+                c.part == MicroPartDef.WHIRLPOOL_JET || c.part == MicroPartDef.BUBBLE_LIFT ||
+                c.part == MicroPartDef.MOORING_JET || c.sweep != null || c.part.fixture?.metered == true)
+                s = maxOf(s,15*c.water/c.part.capacity)
+        }
         return s
     }
-    fun shape(): net.minecraft.world.phys.shapes.VoxelShape {
+    /** Only the origin, slot and search box are fixed. The outlet, water
+     * continuity and eligible balls are checked on every paid pulse. */
+    internal fun whirlpool(slot: Int): WhirlpoolJet {
+        val sites = whirlpools ?: arrayOfNulls<WhirlpoolJet>(27).also { whirlpools = it }
+        return sites[slot] ?: WhirlpoolJet(blockPos,0,slot).also { sites[slot] = it }
+    }
+
+    internal fun existingMooring(slot: Int) = moorings?.get(slot)
+
+    internal fun mooring(slot: Int): MooringJet {
+        val sites = moorings ?: arrayOfNulls<MooringJet>(27).also { moorings = it }
+        return sites[slot] ?: MooringJet(blockPos,0,slot).also { sites[slot] = it }
+    }
+
+    internal fun bubble(slot: Int): BubbleLift {
+        val sites = bubbles ?: arrayOfNulls<BubbleLift>(27).also { bubbles = it }
+        return sites[slot] ?: BubbleLift(blockPos,0,slot).also { sites[slot] = it }
+    }
+
+    internal fun deckMoved() { collision = null }
+
+    internal fun collisionShape(): VoxelShape {
+        if (readOnly) return Shapes.block()
+        if (collisionMask == grid.occupied) collision?.let { return it }
+        collisionMask = grid.occupied
+        grid.each { _,c ->
+            if (c.part.fixture != null) return MicroFixtureCollision.union(grid).also { collision = it }
+        }
+        return shape().also { collision = it }
+    }
+
+    fun shape(): VoxelShape {
         if (readOnly) return Shapes.block()
         if (shapeMask != grid.occupied) {
             shape = MicroVoxelShapes.union(grid.occupied); shapeMask = grid.occupied
@@ -131,6 +273,8 @@ class MicroWaterparkBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(
         (level as? ServerLevel)?.let { MicroWaterWorld.changed(it,blockPos) }
     }
     fun structureChanged() {
+        // The mask can be unchanged when the wrench turns a fixture.
+        collision = null
         val server = level as? ServerLevel ?: return
         server.setBlock(blockPos,blockState.cycle(MicroWaterparkBlock.REVISION),Block.UPDATE_ALL)
         publishStructureChange()
@@ -138,6 +282,8 @@ class MicroWaterparkBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(
     /** Placement already toggled the state to capture the pre-edit grid in NeoForge's snapshot. */
     internal fun publishStructureChange() {
         val server = level as? ServerLevel ?: return
+        whirlpools = null
+        moorings = null
         CreativePipePressure.unregister(this)
         revision++; sent.fill(null); invalidateCapabilities(); setChanged()
         MicroWaterWorld.changed(server,blockPos)
@@ -174,10 +320,23 @@ class MicroWaterparkBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(
         super.setRemoved()
     }
     override fun onChunkUnloaded() {
+        grid.each { _,cell -> cell.wave?.reset() }
+        moorings = null
         CreativePipePressure.unregister(this)
         (level as? ServerLevel)?.let { MicroWaterWorld.remove(it,blockPos) }
         super.onChunkUnloaded()
     }
+    override fun writeSafe(tag: CompoundTag, registries: HolderLookup.Provider) = MicroSchematic.write(this, tag)
+
+    override fun transform(be: BlockEntity, transform: StructureTransform) {
+        if (be !== this || level !is SchematicLevel || readOnly ||
+            transform.rotationAxis != net.minecraft.core.Direction.Axis.Y) return
+        grid = MicroSchematic.transform(this, transform)
+        shapeMask = -1
+        collision = null
+        frames.fill(null)
+    }
+
     override fun saveAdditional(tag: CompoundTag, registries: HolderLookup.Provider) {
         super.saveAdditional(tag,registries)
         preserved?.let { tag.merge(it); return }
@@ -191,9 +350,16 @@ class MicroWaterparkBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(
         tag.putLongArray("Meters",counters)
     }
     private fun samples(registries: HolderLookup.Provider, read: (MicroCell) -> FluidKey?) = ListTag().also { list ->
+        // Reuse only plain water within this list. Each slot owns a separate tag,
+        // and component-bearing fluids still use their own registry codec.
+        var water: Tag? = null
         grid.each { i,c ->
             val key = read(c) ?: return@each
-            list.add(CompoundTag().apply { putInt("Slot",i); put("Stack",key.stack(1).saveOptional(registries)) })
+            val cached = if (key === PlainWater) water else null
+            val encoded = cached?.copy() ?: key.stack(1).saveOptional(registries).also {
+                if (key === PlainWater) water = it
+            }
+            list.add(CompoundTag().apply { putInt("Slot",i); put("Stack",encoded) })
         }
     }
     private fun readSamples(tag: CompoundTag, name: String, grid: MicroGrid, registries: HolderLookup.Provider): Boolean {
@@ -212,7 +378,10 @@ class MicroWaterparkBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(
             val key = StackKey.of(sample) ?: return false
             when (name) {
                 "Selected" -> if (c.part == MicroPartDef.CREATIVE_PUMP) c.selected = key else return false
-                "Contents" -> if (c.water > 0) c.content = key else return false
+                "Contents" -> {
+                    if (c.water <= 0 || c.needsWater && key !== PlainWater) return false
+                    c.content = key
+                }
                 "Paths" -> c.pathFluid = key
             }
         }
@@ -231,7 +400,12 @@ class MicroWaterparkBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(
             } else null
         if (loaded == null && preserved == null) CreateWaterparked.LOGGER.warn("Preserving unknown micro waterpark at {}",blockPos)
         preserved = if (loaded == null) tag.copy() else null
-        grid = loaded ?: MicroGrid(); revision = tag.getInt("Revision"); shapeMask = -1
+        // Dry schematic data carries no revision. When the printer explicitly
+        // replaces an existing host, its next sync must still be newer.
+        if (tag.contains("Revision", Tag.TAG_INT.toInt()) || level !is ServerLevel) revision = tag.getInt("Revision")
+        grid = loaded ?: MicroGrid()
+        shapeMask = -1
+        collision = null
         val counters = tag.getLongArray("Meters")
         var n = 0
         if (counters.size == 3*grid.occupied.countOneBits()) grid.each { _,c ->
@@ -240,12 +414,6 @@ class MicroWaterparkBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(
         (level as? ServerLevel)?.let { MicroWaterWorld.changed(it,blockPos) }
     }
 
-    private fun visual(c: MicroCell, time: Long) = Visual(c.water,c.flowMask,c.speed,c.phase,
-        if (c.phase == BucketPhase.FILL) 0 else time - c.phase.duration + c.remaining,
-        c.part == MicroPartDef.BRASS_PUMP && c.rate > 0 || c.selected != null && c.flow > 0,c.open,
-        c.path.map { MicroPoint(it.x-3*blockPos.x,it.y-3*blockPos.y,it.z-3*blockPos.z) },
-        c.selected,c.content,c.pathFluid,c.flow > 0)
-
     override fun getUpdateTag(registries: HolderLookup.Provider) = CompoundTag().also { tag ->
         saveAdditional(tag,registries)
         if (!readOnly) {
@@ -253,7 +421,7 @@ class MicroWaterparkBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(
             tag.putLong("Clock",t); tag.putIntArray("Links",connections)
             tag.put("Paths",samples(registries) { it.pathFluid })
             grid.each { i,c ->
-                val state = visual(c,t)
+                val state = c.visualAt(blockPos,t,sent[i])
                 tag.putIntArray("V$i",state.packed())
                 if (level is ServerLevel) sent.observeMicroTag(i,state)
             }
@@ -285,8 +453,41 @@ class MicroWaterparkBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(
     }
     private fun apply(i: Int, v: Visual, time: Long) {
         val old = frames[i]
-        frames[i] = Frame(v,time,old?.angleAt(time.toDouble()) ?: 0.0,
+        val frame = Frame(v,time,old?.angleAt(time.toDouble()) ?: 0.0,
             old?.valveAt(time.toDouble()) ?: if (v.open) 0.0 else 90.0)
+        frames[i] = frame
+        val c = grid[i] ?: return
+        val fixture = c.part.fixture ?: return
+        if (c.part == MicroPartDef.SPRAY_RING) {
+            frame.ringStreams = old?.ringStreams?.takeIf { old.state.path == v.path } ?: v.path.ringStreams()
+        }
+        val motion = old?.fixtureMotion?.takeIf { it.fixture == fixture } ?: FixtureMotion(fixture)
+        val outlet = when {
+            c.sweep != null -> v.since.coerceIn(0L,SweeperJet.TURN-1L).toInt() and -2
+            !v.paid -> -1
+            frame.ringStreams?.size == 8 -> 8
+            else -> fixture.microOutlet(i,c.face,v.path.firstOrNull())
+        }
+        val countdown = if (c.part == MicroPartDef.TIMED_CURTAIN && v.phase == BucketPhase.TIP)
+            (v.since-time+CurtainControl.LIMIT).coerceIn(0L,CurtainControl.LIMIT.toLong()).toInt() else 0
+        val lift = if (c.part == MicroPartDef.LIFT_PLATFORM) {
+            val next = v.since.coerceIn(0,LiftPlatform.TRAVEL.toLong()).toInt() and -2
+            val before = c.lift
+            if (next != before) {
+                if (next > before) level?.takeIf { it.isClientSide }?.let {
+                    LiftPlatform.raise(it,blockPos,0,i,before,next)
+                }
+                c.control = next
+                deckMoved()
+            }
+            next
+        } else 0
+        motion.update(time,outlet,v.water.toDouble()/c.part.capacity,countdown,lift,-v.speed/100f)
+        if (c.part == MicroPartDef.DIVING_PLATFORM) {
+            val delay = if (v.phase == BucketPhase.TIP) DiveAim.remaining(time-v.since) else 0
+            motion.aim(time,delay)
+        }
+        frame.fixtureMotion = motion
     }
     fun receive(delta: MicroStatePayload) {
         if (delta.revision > revision) {
@@ -308,21 +509,17 @@ class MicroWaterparkBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(
     fun sync(world: ServerLevel, urgent: Boolean): Boolean {
         val time = world.gameTime
         if (!urgent && time-lastSent < 4) return true
-        val states = mutableListOf<Visual>()
-        var mask = 0
-        grid.each { i,c ->
-            val v = visual(c,time)
-            if (v != sent[i] || (time % 40L == 0L && (c.flow != 0 || c.speed != 0 || v.active))) {
-                mask = mask or (1 shl i); states += v; sent[i] = v
-            }
-        }
-        if (mask == 0) return false
+        val delta = grid.visualDelta(blockPos,revision,time,sent) ?: return false
         lastSent = time
-        PacketDistributor.sendToPlayersTrackingChunk(world,ChunkPos(blockPos),MicroStatePayload(blockPos,revision,time,mask,states))
+        PacketDistributor.sendToPlayersTrackingChunk(world,ChunkPos(blockPos),delta)
         return false
     }
     override fun getModelData(): ModelData = ModelData.of(LAYOUT,RenderLayout(buildList {
-        grid.each { i,c -> add(RenderSlot(i,c.part,c.face,connections[i],c.mode)) }
+        val preview = level as? SchematicLevel
+        grid.each { i,c ->
+            val links = if (preview == null) connections[i] else MicroSchematic.links(preview,blockPos,i,c)
+            add(RenderSlot(i,c.part,c.face,links,c.mode))
+        }
     }))
     companion object {
         val LAYOUT = ModelProperty<RenderLayout>()

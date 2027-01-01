@@ -1,0 +1,11 @@
+{
+  "multipart": [
+    {"apply":{"model":"create_waterparked:block/directory/post"}},
+    {"when":{"down":"false"},"apply":{"model":"create_waterparked:block/directory/post_foot"}},
+    {"when":{"up":"false"},"apply":{"model":"create_waterparked:block/directory/post_cap"}},
+    {"when":{"north":"true"},"apply":{"model":"create_waterparked:block/directory/post_arm"}},
+    {"when":{"east":"true"},"apply":{"model":"create_waterparked:block/directory/post_arm","y":90}},
+    {"when":{"south":"true"},"apply":{"model":"create_waterparked:block/directory/post_arm","y":180}},
+    {"when":{"west":"true"},"apply":{"model":"create_waterparked:block/directory/post_arm","y":270}}
+  ]
+}

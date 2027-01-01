@@ -1,5 +1,6 @@
 package net.omori_sunny.create_waterparked.client.editor
 
+import net.omori_sunny.create_waterparked.client.SlideClientSession
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideTrackItem
 import net.omori_sunny.create_waterparked.game.WaterslideTrackPlacement
 import net.omori_sunny.create_waterparked.network.WaterslideAnchorClearPayload
@@ -18,11 +19,8 @@ object WaterslideHotbarSync {
 
     @JvmStatic
     fun onClientTick(event: ClientTickEvent.Post) {
-        val mc = Minecraft.getInstance()
-        val player = mc.player ?: run {
-            lastSlot = -1
-            return
-        }
+        val player = Minecraft.getInstance().player ?: return reset()
+        if (SlideClientSession.isReplayView()) return reset()
         val selected = player.inventory.selected
         if (lastSlot >= 0 && selected != lastSlot) {
             val prev = player.inventory.getItem(lastSlot)

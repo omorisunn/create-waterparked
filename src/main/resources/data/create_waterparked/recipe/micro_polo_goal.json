@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "create_waterparked:micro_fountain_nozzle"
+    },
+    {
+      "item": "create_waterparked:beach_net"
+    },
+    {
+      "item": "minecraft:note_block"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:micro_polo_goal",
+    "count": 1
+  }
+}

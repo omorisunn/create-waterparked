@@ -20,6 +20,7 @@ import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlo
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorConfig
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
 import net.omori_sunny.create_waterparked.game.flow.api.*
+import net.omori_sunny.create_waterparked.game.flow.solver.sweptWallRadius
 import net.omori_sunny.create_waterparked.game.flow.solver.FrozenEdge
 import net.omori_sunny.create_waterparked.game.flow.solver.FlowSource
 import net.omori_sunny.create_waterparked.game.flow.solver.JetSweep
@@ -36,33 +37,29 @@ import kotlin.math.abs
 object WaterFlowSimulation {
     private fun freeze(data: ReplicatedEdge) = if (data.frames.size < 2) null else FrozenEdge(data.field.edge, data.frames,
         data.config ?: WaterslideSectorConfig.defaultConfig(), Vec3(0.0,-32.0,0.0), false, false)
-    class CurveWater internal constructor(val data: ReplicatedEdge, internal val geometry: FrozenEdge?,internal val body: Flow.Shape) {
+    class CurveWater internal constructor(val data: ReplicatedEdge, internal val geometry: FrozenEdge?,
+                                          internal val body: Flow.Shape, prior: CurveWater? = null) {
         val shape: Any get() = body
         internal val coordinates get() = body.coordinates
         val field = data.field
         val exists = field.wetSpans.isNotEmpty()
         internal val first = BlockPos.of(field.edge.primaryStart)
         internal val last = BlockPos.of(field.edge.primaryEnd)
-        internal val bounds = data.frames.firstOrNull()?.let { frame ->
-            var box = AABB(frame.center,frame.center)
-            var radius = 0.0
-            for (f in data.frames) {
-                box = box.minmax(AABB(f.center,f.center))
-                radius = maxOf(radius,(f.radius*f.maxMultiplier).toDouble())
+        internal val bounds: AABB? = prior?.bounds ?: WaterBounds.tube(data.frames)
+        internal val jetBounds = WaterBounds.jets(field.exits)
+    }
+    private class Curves(edges: Map<SlideEdgeKey,CurveWater>, val versions: WaterAnchorVersions) :
+        Map<SlideEdgeKey,CurveWater> by edges {
+        val wet = ArrayList<CurveWater>()
+        val jets = ArrayList<CurveWater>()
+        init {
+            for (curve in edges.values) {
+                if (curve.exists) wet.add(curve)
+                if (curve.jetBounds != null) jets.add(curve)
             }
-            box.inflate(radius+.05)
-        }
-        internal val jetBounds = field.exits.fold(null as AABB?) { box,exit ->
-            var result = box
-            for (p in exit.flight) {
-                val point = AABB(p.position,p.position)
-                result = result?.minmax(point) ?: point
-            }
-            result
         }
     }
-    private val snapshots = ConcurrentHashMap<FlowSpaceKey, Map<SlideEdgeKey, CurveWater>>()
-    private val versions = ConcurrentHashMap<FlowSpaceKey, MutableMap<Long, Int>>()
+    private val snapshots = ConcurrentHashMap<FlowSpaceKey, Curves>()
     private val carriers = ConcurrentHashMap<java.util.UUID,WeakReference<AbstractContraptionEntity>>()
     @Volatile private var epoch: Long? = null
     @Volatile private var rev = 0
@@ -95,7 +92,7 @@ object WaterFlowSimulation {
     }
     fun endScene(key: FlowSpaceKey.Ponder) {
         val old = scenes.remove(key) ?: return
-        old.handle.close(); snapshots.remove(key); versions.remove(key); rev++
+        old.handle.close(); snapshots.remove(key); rev++
     }
     fun endScenes() { for (k in scenes.keys.toList()) endScene(k) }
     fun publishScene(key: FlowSpaceKey.Ponder, fields: Collection<SlideSurfaceField>) {
@@ -172,8 +169,9 @@ object WaterFlowSimulation {
             if (sections.size > 1) runs += WetSpan(sections.first().s,sections.last().s,0,fluid,.0,fluxQ=.2,sections=sections)
             sections.clear()
         }
+        val sampler = SurfaceProfileBuilder.SectionSampler(edge,0,.2,fluid.relativeViscosity)
         for (s in edge.arc) {
-            val f = SurfaceProfileBuilder.section(edge,s,.0,0,.2,fluid.relativeViscosity,.0,sections.lastOrNull())
+            val f = sampler.sample(s,.0,.0,sections.lastOrNull())
             if (f == null) flush() else sections.add(f)
         }
         flush()
@@ -184,16 +182,22 @@ object WaterFlowSimulation {
         val id = SlideEdgeKey(k,bc.bePositions.first,bc.bePositions.second)
         publish(k, snapshots[k].orEmpty().values.filter { it.field.edge != id }.map { it.data })
     }
-    private fun unchanged(a: ReplicatedEdge, b: ReplicatedEdge, geometryOnly: Boolean = false): Boolean {
+    private fun sameGeometry(a: ReplicatedEdge, b: ReplicatedEdge): Boolean {
         if (a === b) return true
         val x = a.field; val y = b.field
-        if ((!geometryOnly && (x.generation != y.generation || x.geometryRev != y.geometryRev || x.sourceRev != y.sourceRev)) || x.primaryDirection != y.primaryDirection ||
-            x.length != y.length || x.wetSpans.size != y.wetSpans.size || x.junctions.size != y.junctions.size || x.exits.size != y.exits.size ||
+        if (x.primaryDirection != y.primaryDirection ||
+            x.length != y.length ||
             a.config?.startAngle != b.config?.startAngle || a.config?.sectors != b.config?.sectors || a.frames.size != b.frames.size) return false
         for (i in a.frames.indices) {
             val u = a.frames[i]; val v = b.frames[i]
             if (u.t != v.t || u.center != v.center || u.tangent != v.tangent || u.lateral != v.lateral || u.up != v.up || u.radius != v.radius || !u.profile.contentEquals(v.profile)) return false
         }
+        return true
+    }
+
+    private fun sameBody(x: SlideSurfaceField, y: SlideSurfaceField): Boolean {
+        if (x === y) return true
+        if (x.wetSpans.size != y.wetSpans.size || x.junctions.size != y.junctions.size || x.exits.size != y.exits.size) return false
         for (i in x.wetSpans.indices) {
             val u = x.wetSpans[i]; val v = y.wetSpans[i]
             if (u.arc != v.arc || u.flowSign != v.flowSign || u.fluid != v.fluid || u.runId != v.runId || u.sourceId != v.sourceId ||
@@ -206,46 +210,97 @@ object WaterFlowSimulation {
         }
         for (i in x.exits.indices) {
             val u = x.exits[i]; val v = y.exits[i]
-            if (geometryOnly) {
-                if (u.s != v.s || u.runId != v.runId || u.fluid != v.fluid || (u.flight.size < 2) != (v.flight.size < 2)) return false
-                continue
-            }
-            if (u.s != v.s || u.origin != v.origin || u.velocity != v.velocity || u.frame != v.frame || u.fluid != v.fluid || u.fluxQ != v.fluxQ ||
-                u.runId != v.runId || u.target != v.target || u.target?.primaryDirection != v.target?.primaryDirection || u.flight != v.flight || u.impact != v.impact) return false
+            if (u.s != v.s || u.runId != v.runId || u.fluid != v.fluid || (u.flight.size < 2) != (v.flight.size < 2)) return false
         }
         return true
     }
+
+    // Only called after comparing all frames, runs and junctions.
+    private fun sameRevision(x: SlideSurfaceField, y: SlideSurfaceField): Boolean {
+        if (x === y) return true
+        if (x.generation != y.generation || x.geometryRev != y.geometryRev || x.sourceRev != y.sourceRev) return false
+        for (i in x.exits.indices) {
+            val u = x.exits[i]; val v = y.exits[i]
+            if (u.s != v.s || u.origin != v.origin || u.velocity != v.velocity || u.frame != v.frame || u.fluid != v.fluid || u.fluxQ != v.fluxQ ||
+                u.runId != v.runId || !JetSweep.sameFlight(u,v)) return false
+        }
+        return true
+    }
+
+    /** Reuse frame and track data by input index. Ordered snapshots are common
+     * when only a jet has changed. Reordering is valid and falls back to key lookup. */
+    private fun buildCurves(k: FlowSpaceKey, entries: List<ReplicatedEdge>,
+                       old: Map<SlideEdgeKey,CurveWater>): Map<SlideEdgeKey,CurveWater> {
+        val curves = arrayOfNulls<CurveWater>(entries.size)
+        val geometry = arrayOfNulls<FrozenEdge>(entries.size)
+        val bodies = arrayOfNulls<Flow.Shape>(entries.size)
+        val prior = old.values.iterator()
+        var ordered = old.size == entries.size
+        var flightOnly = ordered
+        for ((i,data) in entries.withIndex()) {
+            val field = data.field
+            require(field.edge.space == k)
+            val candidate = if (ordered) prior.next() else null
+            if (candidate?.field?.edge != field.edge) ordered = false
+            val previous = if (ordered) candidate else old[field.edge]
+            // A speed or material edit can keep the tube and bounds, but must
+            // reconnect tracks and invalidate the cached liquid mesh.
+            val match = previous?.takeIf { sameGeometry(it.data,data) }
+            curves[i] = match
+            geometry[i] = match?.geometry ?: freeze(data)
+            if (match != null && sameBody(match.field,field)) {
+                bodies[i] = match.body
+                if (match.field.geometryRev != field.geometryRev) flightOnly = false
+            } else flightOnly = false
+        }
+        // A duplicate scene edge can mask a deletion. Wire pages are already unique.
+        if (flightOnly && !ordered) {
+            val seen = HashSet.newHashSet<SlideEdgeKey>(entries.size)
+            flightOnly = entries.all { seen.add(it.field.edge) }
+        }
+        // Reconnect all tracks after a changed body or ring, since even one
+        // upstream change can affect downstream prefixes and wall insets.
+        val tracks = if (flightOnly) emptyMap() else {
+            val spans = ArrayList<Flow.Span>(entries.size)
+            for ((i,data) in entries.withIndex()) Flow.appendSpans(data,geometry[i],spans)
+            Flow.connect(spans) { old[it]?.coordinates }
+        }
+        // Replace only invalidated candidates. A duplicate publication needs
+        // neither a new map nor a new set of anchor stamps.
+        var changed = !flightOnly
+        for ((i,data) in entries.withIndex()) {
+            val previous = curves[i]
+            val body = if (flightOnly) checkNotNull(bodies[i]) else Flow.shape(tracks[data.field.edge].orEmpty(),bodies[i])
+            if (previous != null && previous.body === body && sameRevision(previous.field,data.field)) continue
+            curves[i] = CurveWater(data,geometry[i],body,previous)
+            changed = true
+        }
+        if (!changed) return old
+        val next = LinkedHashMap.newLinkedHashMap<SlideEdgeKey,CurveWater>(entries.size)
+        for (candidate in curves) {
+            val curve = checkNotNull(candidate)
+            next[curve.field.edge] = curve
+        }
+        return next
+    }
+
     internal fun publish(k: FlowSpaceKey, entries: List<ReplicatedEdge>) {
         if (k is FlowSpaceKey.World) { install(); require(epoch == null || k.epoch == epoch); epoch = k.epoch }
-        val old = snapshots[k].orEmpty()
-        val reusable = HashMap<SlideEdgeKey,CurveWater>()
-        val geometry = entries.associate { e ->
-            require(e.field.edge.space == k)
-            val prior = old[e.field.edge]?.takeIf { unchanged(it.data,e,true) }
-            if (prior != null) reusable[e.field.edge] = prior
-            e.field.edge to (prior?.geometry ?: freeze(e))
-        }
-        // An unchanged local edge can still inherit a different upstream prefix or wall inset.
-        val tracks = Flow.connect(entries.flatMap { Flow.spans(it,geometry[it.field.edge]) },old.mapValues { it.value.coordinates })
-        val next = entries.associate { e ->
-            val coords = tracks[e.field.edge].orEmpty()
-            val prior = reusable[e.field.edge]
-            val body = Flow.shape(coords,prior?.body)
-            e.field.edge to if (prior!=null && prior.body===body && unchanged(prior.data,e)) prior
-                else CurveWater(e,geometry[e.field.edge],body)
-        }
-        val changed = (old.keys + next.keys).filter { old[it] !== next[it] }
-        if (changed.isEmpty()) return
-        if (next.isEmpty()) {
-            snapshots.remove(k); versions.remove(k)
+        if (entries.isEmpty()) {
+            if (snapshots.remove(k) == null) return
             if (k is FlowSpaceKey.Contraption) carriers.remove(k.contraptionId)
-        } else {
-            snapshots[k] = next
-            val v = versions.computeIfAbsent(k) { ConcurrentHashMap() }
-            val version = rev+1
-            for (e in changed) { v[e.primaryStart] = version; v[e.primaryEnd] = version }
+            rev++
+            return
         }
-        rev++ // publish only after all per-anchor versions are visible
+        val previous = snapshots[k]
+        val old = previous.orEmpty()
+        val next = buildCurves(k,entries,old)
+        if (next === old) return
+        // Keep zero reserved for missing anchors, including after an Int wrap.
+        val version = if (rev == -1) 1 else rev+1
+        val stamps = WaterAnchorVersions.update(previous?.versions,old,next,version) ?: return
+        snapshots[k] = Curves(next,stamps)
+        rev = version // geometry and endpoint versions are now visible in one snapshot
     }
     fun key(level: Level, space: SlideSpace): FlowSpaceKey? {
         if (level !== Minecraft.getInstance().level) return scene(level)
@@ -257,7 +312,10 @@ object WaterFlowSimulation {
             is SlideSpace.Contraption -> (level.getEntity(space.entityId) as? AbstractContraptionEntity)?.let { FlowSpaceKey.Contraption(e,d,it.uuid) }
         }
     }
-    fun versionAt(space: FlowSpaceKey?, pos: BlockPos) = if (space == null) 0 else versions[space]?.get(pos.asLong()) ?: 0
+    fun versionAt(space: FlowSpaceKey?, pos: BlockPos): Int {
+        val curves = snapshots[space ?: return 0] ?: return 0
+        return curves.versions[pos.asLong()]
+    }
     fun versionAt(level: Level, pos: BlockPos) = versionAt(key(level, SlideSpace.ofLevelAndSub(level,pos)),pos)
     @JvmStatic fun version() = rev
     @JvmStatic fun resultFor(level: Level, space: SlideSpace, bc: BezierConnection) = fieldFor(level,space,bc.bePositions.first,bc.bePositions.second)
@@ -267,12 +325,16 @@ object WaterFlowSimulation {
         return snapshots[k]?.get(SlideEdgeKey(k,a,b))
     }
     fun record(edge: SlideEdgeKey) = snapshots[edge.space]?.get(edge)
-    fun forEachVisibleEdge(visit: (SlideEdgeKey) -> Unit) {
+    fun forEachVisibleEdge(visit: (SlideEdgeKey) -> Unit) = forEachVisibleCurve(false) { visit(it.field.edge) }
+
+    internal fun forEachVisibleCurve(jetsOnly: Boolean, visit: (CurveWater) -> Unit) {
         val level = Minecraft.getInstance().level ?: return
         for ((k,m) in snapshots) {
             if (k !is FlowSpaceKey.World || k.dimension != level.dimension().location() || k.epoch != epoch) continue
+            val curves = if (jetsOnly) m.jets else m.wet
+            if (curves.isEmpty()) continue
             if (k is FlowSpaceKey.Contraption && carrier(k) == null || k is FlowSpaceKey.SubLevel && sub(k) == null) continue
-            for (c in m.values) if (c.exists) visit(c.field.edge)
+            for (c in curves) if (c.exists) visit(c)
         }
     }
     private fun sub(k: FlowSpaceKey.SubLevel): ClientSubLevel? {
@@ -306,13 +368,13 @@ object WaterFlowSimulation {
     }
     fun intersectsWateredTubeBox(level: Level, box: AABB, space: SlideSpace = SlideSpace.Main): Boolean {
         val k = key(level,space) ?: return false
-        for (c in snapshots[k]?.values ?: return false) {
+        for (c in snapshots[k]?.wet ?: return false) {
             if (c.bounds?.intersects(box) != true) continue
             val edge = c.geometry ?: continue
-            WetCoverage.clip(edge.arc,c.field.wetSpans,{it.s0},{it.s1}) { _,run,lo,hi ->
-                val a = edge.frame(lo); val b = edge.frame(hi)
-                val radius = maxOf(a.radius*a.maxMultiplier,b.radius*b.maxMultiplier).toDouble()
-                if (AABB(a.center,b.center).inflate(radius).intersects(box)) {
+            WetCoverage.clip(edge.arc,c.field.wetSpans,{it.s0},{it.s1}) { i,run,lo,hi ->
+                val a = if (lo == edge.arc[i]) edge.frames[i] else edge.frame(lo)
+                val b = if (hi == edge.arc[i+1]) edge.frames[i+1] else edge.frame(hi)
+                if (WaterBounds.overlaps(box,a.center,b.center,sweptWallRadius(a,b))) {
                     val mid = SurfaceProfileBuilder.surface(edge,c.field,(lo+hi)*.5,.5)
                     if (mid != null && mid.runId == run.runId && AABB(mid.surface,mid.bottom).minmax(AABB(mid.leftEdge,mid.rightEdge)).inflate((hi-lo)*.5+.05).intersects(box)) return true
                 }
@@ -322,10 +384,13 @@ object WaterFlowSimulation {
     }
     fun intersectsStreamBox(level: Level, box: AABB, radius: Double): Boolean {
         if (level !== Minecraft.getInstance().level) return false
-        for (m in snapshots.values) for (c in m.values) {
-            if (c.field.edge.space !is FlowSpaceKey.World) continue
-            for (x in c.field.exits) for (i in 1 until x.flight.size) {
-                if (AABB(x.flight[i-1].position,x.flight[i].position).inflate(radius).intersects(box)) return true
+        for ((key,curves) in snapshots) {
+            if (key !is FlowSpaceKey.World || key.dimension != level.dimension().location() || key.epoch != epoch) continue
+            for (c in curves.jets) {
+                if (!WaterBounds.overlaps(box,c.jetBounds ?: continue,radius)) continue
+                for (x in c.field.exits) for (i in 1 until x.flight.size) {
+                    if (WaterBounds.overlaps(box,x.flight[i-1].position,x.flight[i].position,radius)) return true
+                }
             }
         }
         return false
@@ -334,7 +399,7 @@ object WaterFlowSimulation {
     @JvmStatic fun applyDebugTrajectories(polylines: List<List<Vec3>>) { debug = polylines }
     @JvmStatic fun clearDebugTrajectories() { debug = emptyList() }
     internal fun clearWorld() {
-        snapshots.keys.removeIf { it is FlowSpaceKey.World }; versions.keys.removeIf { it is FlowSpaceKey.World }
+        snapshots.keys.removeIf { it is FlowSpaceKey.World }
         carriers.clear(); epoch = null; rev++; clearDebugTrajectories()
     }
     @JvmStatic fun clear() { FlowReceiver.clear(); clearWorld(); handle?.close(); handle = null }

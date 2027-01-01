@@ -5,6 +5,7 @@ import dev.ryanhcode.sable.api.SubLevelAssemblyHelper
 import dev.ryanhcode.sable.api.physics.constraint.RotaryConstraintConfiguration
 import dev.ryanhcode.sable.api.physics.constraint.RotaryConstraintHandle
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle
+import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer
 import dev.ryanhcode.sable.sublevel.ServerSubLevel
 import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem
@@ -14,6 +15,7 @@ import net.minecraft.world.level.ChunkPos
 import net.minecraft.core.Direction
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.NbtUtils
+import net.minecraft.nbt.NumericTag
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Block
@@ -26,6 +28,8 @@ import net.minecraft.world.phys.Vec3
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.config.ModConfig
 import net.omori_sunny.create_waterparked.content.registry.ModBlocks
+import net.omori_sunny.create_waterparked.game.physics.initializeWorldBounds
+import net.omori_sunny.create_waterparked.mixin.ServerChunkCacheInvoker
 import org.joml.Quaterniond
 import org.joml.Vector3d
 import java.util.UUID
@@ -34,6 +38,8 @@ import java.util.UUID
 object RollerHingeTilt {
 
     private const val RECORD = "waterparked_hinge"
+    private const val RETURN_PENDING = "ReturnPending"
+    private const val WORLD_SHAFT = "WorldShaftInstalled"
     private const val DEGREES_PER_RPM_TICK = 6.0 / 20.0
     // the physics reads its swing in rad/s, and the belt carries it in blocks per tick
     private const val TICKS_PER_SECOND = 20.0
@@ -61,6 +67,7 @@ object RollerHingeTilt {
         var pinnedPos: Vector3d? = null
         var pinnedRot: Quaterniond? = null
         var healTicks = 0
+        var returning = false
         var loggedDiag = ""
         var lastDiagTick = -100L
         var reported = ""
@@ -74,13 +81,15 @@ object RollerHingeTilt {
     }
 
     private val runs = HashMap<UUID, Run>()
-    private val assembleCooldown = HashMap<BlockPos, Long>()
     private var disassembling = false
 
     // the plot controller carries the run's own copy of the record, so a lost tag can be rebuilt from it
-    private fun recordOf(sub: ServerSubLevel, deck: RollerConveyorBlockEntity, worldPivot: BlockPos): CompoundTag {
+    private fun recordOf(
+        sub: ServerSubLevel, deck: RollerConveyorBlockEntity, worldPivot: BlockPos, installed: Boolean
+    ): CompoundTag {
         val record = CompoundTag()
         record.putString("UUID", sub.uniqueId.toString())
+        if (installed) record.putBoolean(WORLD_SHAFT, true)
         record.put("Controller", NbtUtils.writeBlockPos(deck.blockPos))
         record.put("WorldPivot", NbtUtils.writeBlockPos(worldPivot))
         record.putString("Facing", (deck.hingeFacing ?: deck.deckFacing).serializedName)
@@ -101,7 +110,7 @@ object RollerHingeTilt {
         for (actor in sub.plot.blockEntityActors) {
             if (actor is RollerConveyorBlockEntity && actor.isController &&
                 actor.hingeSub.equals(sub.uniqueId.toString(), ignoreCase = true) &&
-                level.getBlockEntity(actor.blockPos) === actor) return actor
+                level.isLoaded(actor.blockPos) && level.getBlockEntity(actor.blockPos) === actor) return actor
         }
         return null
     }
@@ -173,8 +182,13 @@ object RollerHingeTilt {
 
     // the run is pinned again on every physics substep, so physics never gets to move it between game ticks
     @JvmStatic
-    fun pinRun(sub: ServerSubLevel) {
-        val run = runs[sub.uniqueId] ?: return
+    @JvmOverloads
+    fun pinRun(sub: ServerSubLevel, deck: RollerConveyorBlockEntity? = null) {
+        val run = runs[sub.uniqueId]
+        if (run == null) {
+            if (deck != null) resumeLocked(sub, deck)
+            return
+        }
         // an unlocked run hangs on its bearing and a fallback run on nothing at all, so neither is pinned here
         if (!run.locked) return
         val pivot = run.pivot ?: return
@@ -205,7 +219,7 @@ object RollerHingeTilt {
     @JvmStatic
     fun toggleLock(level: Level, pos: BlockPos): Boolean {
         val segment = level.getBlockEntity(pos) as? RollerConveyorBlockEntity ?: return false
-        val linked = segment.controllerPosition()?.let { level.getBlockEntity(it) }
+        val linked = segment.controllerPosition()?.takeIf(level::isLoaded)?.let { level.getBlockEntity(it) }
         val head = linked as? RollerConveyorBlockEntity ?: segment
         if (!head.hingeAssembled()) return false
         if (level.isClientSide) return true
@@ -219,6 +233,7 @@ object RollerHingeTilt {
     @JvmStatic
     fun toggleLockAtShaft(level: Level, pos: BlockPos): Boolean {
         val server = level as? ServerLevel ?: return false
+        if (!server.isLoaded(pos)) return false
         val shaft = server.getBlockEntity(pos) as? RollerWorldShaftBlockEntity ?: return false
         val id = shaft.runId ?: return false
         val sub = SubLevelContainer.getContainer(server)?.getSubLevel(id) as? ServerSubLevel ?: return false
@@ -226,9 +241,19 @@ object RollerHingeTilt {
         val record = tag.getCompound(RECORD)
         var deck = NbtUtils.readBlockPos(record, "Controller").orElse(null)?.let { plotDeckOf(server, sub, it) }
         if (deck == null) deck = hingedDeckInPlot(server, sub)
-        if (deck == null || !deck.hingeAssembled()) return false
+        if (deck == null || !deck.hingeAssembled() || record.getBoolean(RETURN_PENDING)) return false
+        val saved = NbtUtils.readBlockPos(record, "WorldPivot").orElse(null)
+        if (!matchesShaft(pos, saved, deck)) return false
         deck.setHingeLocked(!deck.hingeLocked)
         return true
+    }
+
+    // A copied shaft can have a genuine run ID. Require every available anchor to agree
+    // with its location, allowing an old record to recover from the plot controller.
+    private fun matchesShaft(pos: BlockPos, saved: BlockPos?, deck: RollerConveyorBlockEntity?): Boolean {
+        if (saved != null && saved != pos) return false
+        val anchor = deck?.hingeWorldPivot ?: return saved != null
+        return anchor == pos
     }
 
     // the latch the driver last applied to a run, read back by its own world shaft so both name one state
@@ -332,18 +357,36 @@ object RollerHingeTilt {
         return (rate * pivotIndex / TICKS_PER_SECOND).toFloat()
     }
 
-    // the run has to be pinned on the assembly tick itself, or gravity already has a tick of free fall
-    private fun holdAtOnce(sub: ServerSubLevel) {
-        val handle = RigidBodyHandle.of(sub)
-        if (handle == null || !handle.isValid()) {
-            CreateWaterparked.LOGGER.error("[roller hinge] assembled run {} has no handle to pin it", sub.uniqueId)
-            return
-        }
-        val pose = sub.logicalPose()
-        handle.teleport(pose.position(), pose.orientation())
-        val linear = handle.getLinearVelocity(Vector3d())
-        val angular = handle.getAngularVelocity(Vector3d())
-        handle.addLinearAndAngularVelocity(linear.negate(), angular.negate())
+    // A reload frees the old run. The plot can receive physics before the world shaft ticks.
+    // Read the matching saved pair only, without looking up the shaft or touching its chunk.
+    private fun resumeLocked(sub: ServerSubLevel, deck: RollerConveyorBlockEntity) {
+        if (!deck.hingeLocked || deck.hingeSub != sub.uniqueId.toString()) return
+        val record = sub.userDataTag?.getCompound(RECORD) ?: return
+        if (!record.getBoolean(WORLD_SHAFT) || record.getString("UUID") != deck.hingeSub) return
+        val pivot = deck.hingeWorldPivot ?: return
+        if (NbtUtils.readBlockPos(record, "WorldPivot").orElse(null) != pivot ||
+            NbtUtils.readBlockPos(record, "Controller").orElse(null) != deck.blockPos) return
+        // A malformed saved vertical facing has no left or right rail.
+        val facing = deck.hingeFacing?.takeIf { it.axis.isHorizontal } ?: return
+        val face = deck.hingeSide.face(facing) ?: return
+        val angle = usableAngle(storedAngle(record), deck)
+        if (!angle.isFinite()) return
+        holdAtOnce(sub, pivot, face, facing, angle)
+    }
+
+    // Sable may run several physics steps before the world shaft can tick. Remember the
+    // assembled pose immediately so pinRun can hold it and the first drive starts here.
+    private fun holdAtOnce(
+        sub: ServerSubLevel, worldPivot: BlockPos, face: Direction, facing: Direction, angle: Float
+    ) {
+        val run = runs.getOrPut(sub.uniqueId) { Run() }
+        val pivot = shaftCentre(worldPivot, face)
+        val axis = axisOf(facing)
+        run.pivot = pivot
+        run.axis = axis
+        run.angle = angle
+        captureBase(sub, pivot, axis, angle, run)
+        hold(sub, run, pivot, axis, angle)
     }
 
     // temporary: one line per state change, so a run that never tilts names its own cause
@@ -356,10 +399,10 @@ object RollerHingeTilt {
         angle: Float,
         held: Boolean
     ) {
+        if (!CreateWaterparked.LOGGER.isDebugEnabled || level.gameTime - run.lastDiagTick < 20L) return
         val physics = SubLevelPhysicsSystem.get(level) != null
         val fingerprint = "$rpm|${(angle / 5f).toInt()}|$held|${deck != null}|$physics"
         if (fingerprint == run.loggedDiag) return
-        if (level.gameTime - run.lastDiagTick < 20L) return
         run.loggedDiag = fingerprint
         run.lastDiagTick = level.gameTime
         CreateWaterparked.LOGGER.debug(
@@ -373,21 +416,22 @@ object RollerHingeTilt {
         if (level !is ServerLevel) return
         if (level.isClientSide) return
         val now = level.gameTime
-        pruneCooldowns(level, now)
-        val key = deck.blockPos.immutable()
-        if ((assembleCooldown[key] ?: 0L) > now) return
+        if (deck.hingeRetryAt > now) return
         val side = deck.hingeSide
         val pivot = deck.hingePivot
         if (side == RollerHinge.Side.NONE || pivot == null) {
-            assembleCooldown.remove(key)
+            deck.hingeRetryAt = 0L
             return
         }
+        // A plot controller may tick before its saved run has reclaimed it. A nested assembly
+        // has no world cell to which it can ever return.
+        if (plotCoordinate(level, deck.blockPos)) return
         val facing = deck.deckFacing
         val face = side.face(facing) ?: return
         val run = RollerDeck.segments(level, deck.blockPos, facing)
         val pivotIndex = run.indexOf(pivot)
         if (run.firstOrNull() != deck.blockPos || pivotIndex < 0) {
-            assembleCooldown[key] = now + ASSEMBLE_RETRY_TICKS
+            deck.hingeRetryAt = now + ASSEMBLE_RETRY_TICKS
             return
         }
         val limit = run.size + BLOCK_MARGIN
@@ -401,27 +445,30 @@ object RollerHingeTilt {
                 state.getValue(RollerConveyorBlock.HORIZONTAL_FACING) == facing
         }
         if (gathered.assemblyState() != SubLevelAssemblyHelper.GatherResult.State.SUCCESS) {
-            assembleCooldown[key] = now + ASSEMBLE_RETRY_TICKS
+            deck.hingeRetryAt = now + ASSEMBLE_RETRY_TICKS
             return
         }
         // the whole run leaves the world, pivot cell included, so the deck has no hole in it
         val blocks = gathered.blocks() ?: return
         if (blocks.size != run.size || !blocks.containsAll(run)) {
             CreateWaterparked.LOGGER.debug("[roller hinge] incomplete run at {} for pivot {}", deck.blockPos, pivot)
-            assembleCooldown[key] = now + ASSEMBLE_RETRY_TICKS
+            deck.hingeRetryAt = now + ASSEMBLE_RETRY_TICKS
             return
         }
         val bounds = gathered.boundingBox() ?: return
         val pivotState = level.getBlockState(pivot)
+        // A plot slot can be recycled in the same tick. Sable writes to its new holder directly,
+        // but reads through ServerLevel can still hit the previous occupant in vanilla's four-slot cache.
+        clearPlotCache(level)
         val assembled = RollerSubLevelScope.around {
             runCatching { SubLevelAssemblyHelper.assembleBlocks(level, pivot, blocks, bounds) }
         }
         val sub = assembled.getOrElse { error ->
             CreateWaterparked.LOGGER.error("[roller hinge] assembly failed at {}", deck.blockPos, error)
-            assembleCooldown[key] = now + ASSEMBLE_RETRY_TICKS
+            deck.hingeRetryAt = now + ASSEMBLE_RETRY_TICKS
             return
         }
-        assembleCooldown.remove(key)
+        deck.hingeRetryAt = 0L
         CreateWaterparked.LOGGER.debug(
             "[roller hinge diag] assembled {} blocks={} pivot={} anchor={} plotCenter={}",
             deck.blockPos, blocks.size, pivot, pivot, sub.plot.centerBlock
@@ -432,18 +479,7 @@ object RollerHingeTilt {
         val plotPivot = sub.plot.centerBlock
         val chain = plotChain(run, plotPivot, pivot)
         val plotController = chain.first()
-        val members = chain.mapNotNull { level.getBlockEntity(it) as? RollerConveyorBlockEntity }
-        if (members.size != chain.size || !placeWorldShaft(level, pivot, RollerConveyorBlock.rotationAxisOf(pivotState), sub.uniqueId)) {
-            CreateWaterparked.LOGGER.error("[roller hinge] incomplete assembly at {}, restoring the marked run", pivot)
-            val head = layDownWorld(level, facing, pivotIndex, run.size, pivot)
-            val restored = level.getBlockEntity(head) as? RollerConveyorBlockEntity
-            restored?.loadWithComponents(deck.saveWithFullMetadata(level.registryAccess()), level.registryAccess())
-            level.setBlockAndUpdate(pivot, pivotState)
-            restored?.notifyUpdate()
-            releaseSub(level, sub)
-            assembleCooldown[key] = now + ASSEMBLE_RETRY_TICKS
-            return
-        }
+        val members = claimPlot(level, sub, deck, chain, pivot, pivotState, pivotIndex) ?: return
         members.forEachIndexed { index, member ->
             member.clearKineticInformation()
             member.setDeck(plotController, index, chain.size)
@@ -452,13 +488,49 @@ object RollerHingeTilt {
         plotDeck.setHingeAssembly(sub.uniqueId.toString(), facing, pivotIndex, pivot, side, deck.hingeOwned)
         (sub as? RollerSubLevel)?.setRun(plotController, plotPivot, side, facing, pivotIndex, chain)
         val tag = sub.userDataTag ?: CompoundTag()
-        tag.put(RECORD, recordOf(sub, plotDeck, pivot))
+        tag.put(RECORD, recordOf(sub, plotDeck, pivot, installed = true))
         sub.userDataTag = tag
-        holdAtOnce(sub)
+        holdAtOnce(sub, pivot, face, facing, 0f)
+        sub.initializeWorldBounds()
         CreateWaterparked.LOGGER.debug(
             "[roller hinge] assembled {} blocks about {} side {} shaft {}",
             blocks.size, pivot, side.serializedName, pivot.relative(face)
         )
+    }
+
+    // Claim only the members held by this plot. Matching coordinates alone can identify
+    // a retired plot with exactly the same shape as the new one.
+    internal fun claimPlot(
+        level: ServerLevel, sub: ServerSubLevel, source: RollerConveyorBlockEntity, chain: List<BlockPos>,
+        pivot: BlockPos, pivotState: BlockState, pivotIndex: Int
+    ): List<RollerConveyorBlockEntity>? {
+        val members = chain.mapNotNull { pos ->
+            val chunk = sub.plot.getChunk(sub.plot.toLocal(ChunkPos(pos))) ?: return@mapNotNull null
+            val member = chunk.getBlockEntity(pos) as? RollerConveyorBlockEntity ?: return@mapNotNull null
+            member.takeIf { !it.isRemoved && level.getBlockEntity(pos) === it }
+        }
+        if (members.size == chain.size &&
+            placeWorldShaft(level, pivot, RollerConveyorBlock.rotationAxisOf(pivotState), sub.uniqueId)
+        ) return members
+
+        val facing = pivotState.getValue(RollerConveyorBlock.HORIZONTAL_FACING)
+        val row = layDownWorld(level, facing, pivotIndex, chain.size, pivot, sub.uniqueId) ?: run {
+            CreateWaterparked.LOGGER.error("[roller hinge] incomplete assembly at {}, retaining plot {}", pivot, sub.uniqueId)
+            return null
+        }
+        val restored = row.controller
+        if (restored != null) {
+            restored.loadWithComponents(source.saveWithFullMetadata(level.registryAccess()), level.registryAccess())
+            level.setBlockAndUpdate(pivot, pivotState)
+            restored.notifyUpdate()
+            // Assembly removed the original controller. Throttle its live replacement.
+            restored.hingeRetryAt = level.gameTime + ASSEMBLE_RETRY_TICKS
+        } else {
+            source.releaseInventory()?.dropAt(level, row.dropAt)
+        }
+        releaseSub(level, sub)
+        CreateWaterparked.LOGGER.warn("[roller hinge] rejected incomplete assembly at {}, restored the run", pivot)
+        return null
     }
 
     // the run's plot cells in travel order, counted from the pivot the world shaft stands at
@@ -475,91 +547,177 @@ object RollerHingeTilt {
         return true
     }
 
-    private fun removeWorldShaft(level: ServerLevel, pos: BlockPos) {
-        (level.getBlockEntity(pos) as? RollerWorldShaftBlockEntity)?.runId = null
-        if (level.getBlockState(pos).block !is RollerWorldShaftBlock) return
-        level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState())
-    }
-
     // the run goes home at most once at a time, whatever took its shaft away
-    private fun closeRunGuarded(level: ServerLevel, sub: ServerSubLevel): Boolean {
+    private fun closeRunGuarded(level: ServerLevel, sub: ServerSubLevel, shaft: BlockPos? = null): Boolean {
         if (disassembling) return false
         disassembling = true
         return try {
-            closeRun(level, sub)
+            closeRun(level, sub, shaft)
         } finally {
             disassembling = false
         }
     }
 
-    private fun closeRun(level: ServerLevel, sub: ServerSubLevel): Boolean {
+    private fun closeRun(level: ServerLevel, sub: ServerSubLevel, shaft: BlockPos?): Boolean {
+        if (sub.isRemoved) return false
         val tag = sub.userDataTag ?: CompoundTag()
         val record = tag.getCompound(RECORD)
-        var deck = NbtUtils.readBlockPos(record, "Controller").orElse(null)?.let { plotDeckOf(level, sub, it) }
-        if (deck == null) deck = hingedDeckInPlot(level, sub)
-        if (deck == null) return layDownAndRelease(level, sub, tag, record)
-        disassemble(level, sub, tag, record, deck)
+        val recorded = NbtUtils.readBlockPos(record, "Controller").orElse(null)
+        val deck = recorded?.let { plotDeckOf(level, sub, it) } ?: hingedDeckInPlot(level, sub)
+        val saved = NbtUtils.readBlockPos(record, "WorldPivot").orElse(null)
+        if (shaft != null && !matchesShaft(shaft, saved, deck)) return false
+        val worldPivot = deck?.hingeWorldPivot ?: saved ?: return false
+        val facing = deck?.hingeFacing ?: RollerHinge.savedFacing(record.getString("Facing")) ?: return false
+        val pivotIndex = deck?.hingeIndex ?: record.getInt("Index")
+        val length = deck?.deckLength ?: record.getInt("Length")
+        // A damaged record must not turn into an unbounded placement or touch an unrelated plot.
+        if (facing.axis.isVertical || length !in 1..256 || pivotIndex !in 0 until length || plotCoordinate(level, worldPivot)) {
+            return false
+        }
+        // Missing chunks and stale actor links do not prove that the deck has no inventory.
+        val unresolved = deck == null && (
+            (recorded != null && sub.plot.contains(recorded.x.toDouble(), recorded.z.toDouble()) && !level.isLoaded(recorded)) ||
+                sub.plot.blockEntityActors.any { it is RollerConveyorBlockEntity && it.isController && !it.isRemoved }
+            )
+        val row = if (unresolved) null else layDownWorld(level, facing, pivotIndex, length, worldPivot, sub.uniqueId)
+        if (row == null) {
+            // No cell has changed. Keep the plot and cargo, even across a world reload.
+            if (!record.getBoolean(RETURN_PENDING)) {
+                record.putBoolean(RETURN_PENDING, true)
+                tag.put(RECORD, record)
+                sub.userDataTag = tag
+            }
+            parkRun(sub, facing)
+            val container = SubLevelContainer.getContainer(level) as? ServerSubLevelContainer ?: return false
+            RollerLegacyAdoption.retry(container, sub.uniqueId)
+            return false
+        }
+        val target = row.controller
+        if (deck != null && target != null) {
+            target.loadWithComponents(deck.saveWithFullMetadata(level.registryAccess()), level.registryAccess())
+            target.setHinge(RollerHinge.Side.NONE, null, false)
+            target.clearHingeAssembly()
+            target.healChain()
+        } else {
+            deck?.releaseInventory()?.dropAt(level, row.dropAt)
+        }
+        tag.remove(RECORD)
+        sub.userDataTag = tag
+        forgetRun(sub)
+        releaseSub(level, sub)
+        CreateWaterparked.LOGGER.debug("[roller hinge] run {} laid back down at {}", sub.uniqueId, worldPivot)
         return true
     }
 
-    // a shaft that leaves the world takes its run with it, so the two can never drift apart
+    // A blocked return no longer has a driving shaft. Hold the current pose until space opens.
+    private fun parkRun(sub: ServerSubLevel, facing: Direction) {
+        val run = runs.getOrPut(sub.uniqueId) { Run() }
+        if (run.returning) return
+        run.returning = true
+        run.locked = true
+        run.fallback = false
+        forgetBearing(run)
+        val pivot = Vector3d(sub.logicalPose().position())
+        val axis = axisOf(facing)
+        run.axis = axis
+        run.pivot = pivot
+        run.angle = 0f
+        captureBase(sub, pivot, axis, 0f, run)
+        pinRun(sub)
+    }
+
     @JvmStatic
     fun dismantleRun(level: Level, pos: BlockPos): Boolean {
-        if (level !is ServerLevel) return false
+        if (level !is ServerLevel || disassembling || !level.isLoaded(pos)) return false
+        return dismantleRun(level, pos, runOfShaft(level, pos) ?: return false)
+    }
+
+    internal fun dismantleRun(level: ServerLevel, pos: BlockPos, id: UUID): Boolean {
         if (disassembling) return false
-        val id = runOfShaft(level, pos)
-        disassembling = true
-        return try {
-            removeWorldShaft(level, pos)
-            if (id == null) false else {
-                val sub = SubLevelContainer.getContainer(level)?.getSubLevel(id) as? ServerSubLevel
-                if (sub != null) closeRun(level, sub)
-                else {
-                    // the run itself is gone, so nothing may keep its bearing
-                    forgetRun(id)
-                    true
-                }
-            }
-        } finally {
-            disassembling = false
-        }
+        val sub = SubLevelContainer.getContainer(level)?.getSubLevel(id) as? ServerSubLevel
+            ?: return false
+        return closeRunGuarded(level, sub, pos)
     }
 
     // a run assembled before the world shaft existed gets one, once its pivot is back inside its plot
     @JvmStatic
-    fun adoptLegacyRun(level: ServerLevel, sub: ServerSubLevel): Boolean {
-        if (sub.isRemoved) return false
-        val tag = sub.userDataTag ?: return false
+    fun adoptLegacyRun(level: ServerLevel, sub: ServerSubLevel): Boolean =
+        checkLegacyRun(level, sub) == Adoption.ADOPTED
+
+    internal fun checkLegacyRun(level: ServerLevel, sub: ServerSubLevel): Adoption {
+        if (sub.isRemoved) return Adoption.SKIP
+        val tag = sub.userDataTag ?: return Adoption.SKIP
         val record = tag.getCompound(RECORD)
-        if (record.isEmpty) return false
-        val worldPivot = NbtUtils.readBlockPos(record, "WorldPivot").orElse(null) ?: return false
+        if (record.isEmpty) return Adoption.SKIP
+        val installed = record.getBoolean(WORLD_SHAFT)
+        if (installed && record.getString("UUID") != sub.uniqueId.toString()) return Adoption.SKIP
+        if (record.getBoolean(RETURN_PENDING)) {
+            return if (closeRunGuarded(level, sub)) Adoption.ADOPTED else Adoption.RETRY
+        }
+        val worldPivot = NbtUtils.readBlockPos(record, "WorldPivot").orElse(null) ?: return Adoption.SKIP
+        if (level.isOutsideBuildHeight(worldPivot) || plotCoordinate(level, worldPivot)) return Adoption.SKIP
+        if (!level.isLoaded(worldPivot)) return Adoption.RETRY
         val worldState = level.getBlockState(worldPivot)
-        if (worldState.block is RollerWorldShaftBlock) {
-            val shaft = level.getBlockEntity(worldPivot) as? RollerWorldShaftBlockEntity ?: return false
-            if (shaft.runId != null || hingedDeckInPlot(level, sub) == null) return false
+        val shaft = if (worldState.block is RollerWorldShaftBlock) {
+            val existing = level.getBlockEntity(worldPivot) as? RollerWorldShaftBlockEntity ?: return Adoption.SKIP
+            if (existing.runId != null) return Adoption.SKIP
+            existing
+        } else null
+        // The shaft may have been broken while its plot was unloaded. Require the live plot
+        // controller to confirm the saved world position before restoring a run or relinking a shaft.
+        if (installed) {
+            val controller = NbtUtils.readBlockPos(record, "Controller").orElse(null) ?: return Adoption.SKIP
+            if (level.isOutsideBuildHeight(controller) ||
+                !sub.plot.contains(controller.x.toDouble(), controller.z.toDouble())
+            ) return Adoption.SKIP
+            if (!level.isLoaded(controller)) return Adoption.RETRY
+            val deck = plotDeckOf(level, sub, controller) ?: return Adoption.SKIP
+            if (deck.hingeWorldPivot != worldPivot) return Adoption.SKIP
+            if (shaft == null) return if (closeRunGuarded(level, sub)) Adoption.ADOPTED else Adoption.RETRY
+        }
+        if (shaft != null) {
+            if (!installed && hingedDeckInPlot(level, sub) == null) return Adoption.SKIP
             shaft.runId = sub.uniqueId
             shaft.notifyUpdate()
-            return true
+            return Adoption.ADOPTED
         }
-        if (worldState.block !is RollerConveyorBlock) return false
-        val plotPivot = NbtUtils.readBlockPos(record, "Pivot").orElse(null) ?: return false
-        val facing = directionOf(record.getString("Facing")) ?: return false
-        val worldDeck = level.getBlockEntity(worldPivot) as? RollerConveyorBlockEntity ?: return false
+        if (worldState.block !is RollerConveyorBlock) return Adoption.SKIP
+        val plotPivot = NbtUtils.readBlockPos(record, "Pivot").orElse(null) ?: return Adoption.SKIP
+        val facing = RollerHinge.savedFacing(record.getString("Facing")) ?: return Adoption.SKIP
+        if (worldState.getValue(RollerConveyorBlock.HORIZONTAL_FACING) != facing) return Adoption.SKIP
+        if (!sub.plot.contains(plotPivot.x.toDouble(), plotPivot.z.toDouble()) || level.isOutsideBuildHeight(plotPivot)) return Adoption.SKIP
+        if (!level.isLoaded(plotPivot)) return Adoption.RETRY
+        val worldDeck = level.getBlockEntity(worldPivot) as? RollerConveyorBlockEntity ?: return Adoption.SKIP
         if (!level.getBlockState(plotPivot).canBeReplaced()) {
             CreateWaterparked.LOGGER.warn("[roller hinge] run {} cannot be adopted, its plot pivot cell {} is taken", sub.uniqueId, plotPivot)
-            return false
+            return Adoption.SKIP
         }
         val pivotTag = worldDeck.saveWithFullMetadata(level.registryAccess())
-        if (!movePivotIntoPlot(level, sub, plotPivot, worldState, pivotTag)) return false
+        if (!movePivotIntoPlot(level, sub, plotPivot, worldState, pivotTag)) return Adoption.SKIP
         worldDeck.releaseInventory()
         level.setBlockAndUpdate(worldPivot, Blocks.AIR.defaultBlockState())
         rechainPlot(level, sub, tag, record, plotPivot, worldPivot, facing)
         if (!placeWorldShaft(level, worldPivot, RollerConveyorBlock.rotationAxisOf(worldState), sub.uniqueId)) {
             CreateWaterparked.LOGGER.warn("[roller hinge] adopted run {} but its world shaft did not come up", sub.uniqueId)
-            return false
+            return Adoption.SKIP
         }
         CreateWaterparked.LOGGER.debug("[roller hinge] adopted the run {} saved before the world shaft existed", sub.uniqueId)
-        return true
+        return Adoption.ADOPTED
+    }
+
+    // Only a live, matching pair can prove that this shaft was paid for. A neighboring
+    // drive, a copied shaft or an old unverified record must never mint a new item.
+    internal fun hasPaidShaft(level: ServerLevel, shaft: RollerWorldShaftBlockEntity): Boolean {
+        val pos = shaft.blockPos
+        if (shaft.isRemoved || shaft.level !== level || !level.isLoaded(pos) || level.getBlockEntity(pos) !== shaft) return false
+        val id = shaft.runId ?: return false
+        val sub = SubLevelContainer.getContainer(level)?.getSubLevel(id) as? ServerSubLevel ?: return false
+        val record = sub.userDataTag?.getCompound(RECORD) ?: return false
+        if (sub.isRemoved || !record.getBoolean(WORLD_SHAFT) || record.getBoolean(RETURN_PENDING) ||
+            record.getString("UUID") != id.toString() || NbtUtils.readBlockPos(record, "WorldPivot").orElse(null) != pos) return false
+        val controller = NbtUtils.readBlockPos(record, "Controller").orElse(null) ?: return false
+        val deck = plotDeckOf(level, sub, controller) ?: return false
+        return deck.hingeOwned && deck.hingeWorldPivot == pos
     }
 
     // the pivot block and its data move into the plot cell the record points at, so the chain has no hole
@@ -588,8 +746,10 @@ object RollerHingeTilt {
         val side = hingeMarker(level, deck)?.second ?: sideOf(record.getString("Side")) ?: deck.hingeSide
         val index = chain.indexOf(plotPivot)
         if (index < 0) return
+        val angle = usableAngle(storedAngle(record), deck)
+        if (!angle.isFinite()) return
         deck.clearKineticInformation()
-        deck.setHingeAssembly(sub.uniqueId.toString(), facing, index, worldPivot, side, deck.hingeOwned, record.getFloat("Angle"))
+        deck.setHingeAssembly(sub.uniqueId.toString(), facing, index, worldPivot, side, deck.hingeOwned, angle)
         record.putString("Side", side.serializedName)
         record.putInt("Index", index)
         record.put("Controller", NbtUtils.writeBlockPos(controller))
@@ -600,7 +760,8 @@ object RollerHingeTilt {
     }
 
     // the run a world shaft stands for: its own block entity first, the saved records second
-    private fun runOfShaft(level: ServerLevel, pos: BlockPos): UUID? {
+    internal fun runOfShaft(level: ServerLevel, pos: BlockPos): UUID? {
+        if (disassembling) return null
         val shaft = level.getBlockEntity(pos) as? RollerWorldShaftBlockEntity
         if (shaft?.runId != null) return shaft.runId
         val container = SubLevelContainer.getContainer(level) ?: return null
@@ -614,30 +775,15 @@ object RollerHingeTilt {
         return null
     }
 
-    // a run whose plot side cannot be found is written back from its own record and released
-    private fun layDownAndRelease(level: ServerLevel, sub: ServerSubLevel, tag: CompoundTag, record: CompoundTag): Boolean {
-        val worldPivot = NbtUtils.readBlockPos(record, "WorldPivot").orElse(null)
-        val facing = directionOf(record.getString("Facing"))
-        val length = record.getInt("Length")
-        if (worldPivot == null || facing == null || length <= 0) {
-            CreateWaterparked.LOGGER.debug("[roller hinge] run {} cannot be laid back down", sub.uniqueId)
-            return false
-        }
-        layDownWorld(level, facing, record.getInt("Index"), length, worldPivot)
-        tag.remove(RECORD)
-        sub.userDataTag = tag
-        forgetRun(sub)
-        releaseSub(level, sub)
-        CreateWaterparked.LOGGER.debug("[roller hinge] run {} laid back down at {}", sub.uniqueId, worldPivot)
-        return true
-    }
-
     // the world shaft owns the clock of its run, so the run's tick path takes the speed it is handed
     @JvmStatic
-    fun driveFromShaft(level: ServerLevel, sub: ServerSubLevel, rpm: Float) {
+    @JvmOverloads
+    fun driveFromShaft(
+        level: ServerLevel, sub: ServerSubLevel, rpm: Float, shaft: RollerWorldShaftBlockEntity? = null
+    ) {
         val tag = sub.userDataTag ?: CompoundTag()
-        drive(level, sub, tag, tag.getCompound(RECORD), rpm)
-        if (level.gameTime % SHAFT_LOG_TICKS != 0L) return
+        drive(level, sub, tag, tag.getCompound(RECORD), rpm, shaft)
+        if (!CreateWaterparked.LOGGER.isDebugEnabled || level.gameTime % SHAFT_LOG_TICKS != 0L) return
         val record = sub.userDataTag?.getCompound(RECORD) ?: CompoundTag()
         CreateWaterparked.LOGGER.debug(
             "[roller hinge diag] shaft rpm={} angle={} segments={} pose={}",
@@ -649,8 +795,12 @@ object RollerHingeTilt {
     private fun segmentsOf(sub: ServerSubLevel, record: CompoundTag): Int =
         (sub as? RollerSubLevel)?.takeIf { it.claimed }?.length ?: record.getInt("Length")
 
-    private fun drive(level: ServerLevel, sub: ServerSubLevel, tag: CompoundTag, record: CompoundTag, rpm: Float) {
-        val run = runs.getOrPut(sub.uniqueId) { Run() }
+    private fun drive(
+        level: ServerLevel, sub: ServerSubLevel, tag: CompoundTag, record: CompoundTag,
+        rpm: Float, shaft: RollerWorldShaftBlockEntity?
+    ) {
+        val existing = runs[sub.uniqueId]
+        if (existing?.returning == true || record.getBoolean(RETURN_PENDING)) return
         var rec = record
         val live = (sub as? RollerSubLevel)?.takeIf { it.claimed }
         val recorded = live?.controller ?: NbtUtils.readBlockPos(rec, "Controller").orElse(null)
@@ -658,22 +808,26 @@ object RollerHingeTilt {
         // the scan is the last resort, so it only runs on the same slow cadence as the record refill
         if (deck == null && level.gameTime % RECORD_SCAN_TICKS == 0L) deck = hingedDeckInPlot(level, sub)
         var worldPivot = NbtUtils.readBlockPos(rec, "WorldPivot").orElse(null)
-        var facing = live?.facing ?: directionOf(rec.getString("Facing"))
+        if (shaft != null && (shaft.isRemoved || shaft.level !== level || shaft.runId != sub.uniqueId ||
+                !matchesShaft(shaft.blockPos, worldPivot, deck))) return
+        val run = existing ?: Run().also { runs[sub.uniqueId] = it }
+        var facing = live?.facing ?: RollerHinge.savedFacing(rec.getString("Facing"))
         var side: RollerHinge.Side? = live?.side ?: sideOf(rec.getString("Side"))
-        val handle = RigidBodyHandle.of(sub)
-        val handleOk = handle != null && handle.isValid()
-        val physics = SubLevelPhysicsSystem.get(level) != null
-        diagEntry(sub, run, rec, recorded, worldPivot, facing, side, deck, handleOk, physics)
+        if (CreateWaterparked.LOGGER.isDebugEnabled) {
+            val handleOk = RigidBodyHandle.of(sub)?.isValid() == true
+            val physics = SubLevelPhysicsSystem.get(level) != null
+            diagEntry(sub, run, rec, recorded, worldPivot, facing, side, deck, handleOk, physics)
+        }
         if (deck != null && deck.hingeSide == RollerHinge.Side.NONE) restoreHinge(level, deck)
         if (deck != null && (recorded != deck.blockPos || worldPivot == null || facing == null ||
                 side == null || side == RollerHinge.Side.NONE || rec.getInt("Length") != deck.deckLength ||
                 !rec.contains("Pivot"))) {
             val anchor = deck.hingeWorldPivot ?: worldPivot ?: return
-            tag.put(RECORD, recordOf(sub, deck, anchor))
+            tag.put(RECORD, recordOf(sub, deck, anchor, installed = rec.getBoolean(WORLD_SHAFT)))
             sub.userDataTag = tag
             rec = tag.getCompound(RECORD)
             worldPivot = NbtUtils.readBlockPos(rec, "WorldPivot").orElse(null)
-            facing = directionOf(rec.getString("Facing"))
+            facing = RollerHinge.savedFacing(rec.getString("Facing"))
             side = sideOf(rec.getString("Side"))
             CreateWaterparked.LOGGER.warn("[roller hinge] rebuilt the record of {} from its plot deck", sub.uniqueId)
         }
@@ -681,6 +835,9 @@ object RollerHingeTilt {
             report(run, sub, "has no hinge geometry, record {}", rec)
             return
         }
+        val previousAngle = storedAngle(rec)
+        val startAngle = usableAngle(previousAngle, deck)
+        if (!startAngle.isFinite()) return
         if (deck != null) {
             run.healTicks++
             if (run.healTicks >= HEAL_TICKS) {
@@ -699,7 +856,7 @@ object RollerHingeTilt {
                 val anchoredAxis = run.axis
                 // an unlocked run is already held by its own bearing, so only a locked one is pinned here
                 if (run.locked && anchoredPivot != null && anchoredAxis != null) {
-                    hold(sub, run, anchoredPivot, anchoredAxis, rec.getFloat("Angle"))
+                    hold(sub, run, anchoredPivot, anchoredAxis, startAngle)
                 }
                 return
             }
@@ -713,17 +870,18 @@ object RollerHingeTilt {
         deck?.setSpeed(rpm)
         val pivot = run.pivot ?: shaftCentre(worldPivot, face).also { run.pivot = it }
         val axis = run.axis ?: axisOf(facing).also { run.axis = it }
-        if (run.basePos == null || run.baseRot == null) captureBase(sub, pivot, axis, rec.getFloat("Angle"), run)
+        if (run.basePos == null || run.baseRot == null) captureBase(sub, pivot, axis, startAngle, run)
         // a bearing the engine dropped is no bearing at all, so the latch is taken from the deck once more.
         // A run already fallen back is left alone, so no tick ever rebuilds a bearing the engine refuses.
         if (!run.locked && !run.fallback && !bearingHolds(run)) run.locked = true
         applyLatch(level, sub, deck, run)
+        shaft?.setRunLatch(run.locked, run.fallback)
         var angle = run.angle
         var held = false
         if (run.locked || run.fallback) {
             // the shaft drives the angle, and only a locked run is pinned to the pose that angle gives it
             val limit = ModConfig.rollerHingeMaxAngleDegrees().toFloat()
-            angle = rec.getFloat("Angle") + (rpm * DEGREES_PER_RPM_TICK * ANGLE_SIGN).toFloat()
+            angle = startAngle + (rpm * DEGREES_PER_RPM_TICK * ANGLE_SIGN).toFloat()
             if (limit > 0f) angle = angle.coerceIn(-limit, limit)
             run.angle = angle
             held = run.locked && hold(sub, run, pivot, axis, angle)
@@ -737,7 +895,7 @@ object RollerHingeTilt {
             deck?.setHingeSwing(measuredSwing(sub, axis, rec.getInt("Index")))
         }
         diag(level, run, sub, deck, rpm, angle, held)
-        if (angle != rec.getFloat("Angle")) {
+        if (angle != previousAngle) {
             rec.putFloat("Angle", angle)
             tag.put(RECORD, rec)
             sub.userDataTag = tag
@@ -748,8 +906,11 @@ object RollerHingeTilt {
 
     // temporary: prints the block that owns a cell and its six neighbours
     private fun diagPivotCell(level: ServerLevel, stage: String, pivot: BlockPos) {
+        if (!CreateWaterparked.LOGGER.isDebugEnabled || !level.isLoaded(pivot)) return
         val cells = Direction.values().joinToString(",") { side ->
-            side.serializedName + "=" + level.getBlockState(pivot.relative(side)).block
+            val pos = pivot.relative(side)
+            val block = if (level.isLoaded(pos)) level.getBlockState(pos).block.toString() else "unloaded"
+            side.serializedName + "=" + block
         }
         CreateWaterparked.LOGGER.debug(
             "[roller hinge diag] pivot {} {} holds={} neighbours={}",
@@ -757,7 +918,7 @@ object RollerHingeTilt {
         )
     }
 
-    private fun plotCoordinate(level: ServerLevel, pos: BlockPos): Boolean {
+    internal fun plotCoordinate(level: ServerLevel, pos: BlockPos): Boolean {
         val container = SubLevelContainer.getContainer(level)
         if (container != null) return container.inBounds(ChunkPos(pos))
         return abs(pos.x) > PLOT_COORD_LIMIT || abs(pos.z) > PLOT_COORD_LIMIT
@@ -768,16 +929,12 @@ object RollerHingeTilt {
         // After assembly the marker lives on the plot, not on the world shaft. A tail pivot can
         // be much farther from the head than the old hinge limit.
         val span = deck.deckLength.coerceIn(1, ModConfig.rollerDeckMaxLength())
-        fun markerAt(offset: Int): Triple<BlockPos, RollerHinge.Side, Int>? {
-            val pos = deck.positionForOffset(offset)
+        return findRollerMarker(deck.blockPos, deck.deckFacing, span, deck.hingeIndex, level::isLoaded) { pos, offset ->
             val state = level.getBlockState(pos)
-            if (state.block !is RollerConveyorBlock) return null
+            if (state.block !is RollerConveyorBlock) return@findRollerMarker null
             val side = state.getValue(RollerConveyorBlock.HINGE)
-            return if (side != RollerHinge.Side.NONE) Triple(pos, side, offset) else null
+            if (side != RollerHinge.Side.NONE) Triple(pos.immutable(), side, offset) else null
         }
-        if (deck.hingeIndex in 0 until span) markerAt(deck.hingeIndex)?.let { return it }
-        for (offset in 0 until span) if (offset != deck.hingeIndex) markerAt(offset)?.let { return it }
-        return null
     }
 
     // a lay down that skipped an occupied pivot leaves its marker behind while the entity was cleared
@@ -810,73 +967,48 @@ object RollerHingeTilt {
     private fun comOf(sub: ServerSubLevel): Vector3d? =
         runCatching { sub.massTracker.centerOfMass }.getOrNull()?.let { Vector3d(it) }
 
-    private fun disassemble(
-        level: ServerLevel,
-        sub: ServerSubLevel,
-        tag: CompoundTag,
-        record: CompoundTag,
-        plotDeck: RollerConveyorBlockEntity
-    ) {
-        val worldPivot = NbtUtils.readBlockPos(record, "WorldPivot").orElse(null)
-        val facing = directionOf(record.getString("Facing"))
-        val side = sideOf(record.getString("Side")) ?: RollerHinge.Side.NONE
-        val pivotIndex = record.getInt("Index")
-        if (worldPivot == null || facing == null) {
-            CreateWaterparked.LOGGER.debug("[roller hinge] run {} cannot be laid back down", sub.uniqueId)
-            return
-        }
-        removeWorldShaft(level, worldPivot)
-        val controllerPos = layDownWorld(level, facing, pivotIndex, plotDeck.deckLength, worldPivot)
-        val worldDeck = level.getBlockEntity(controllerPos) as? RollerConveyorBlockEntity
-        if (worldDeck != null) {
-            worldDeck.loadWithComponents(
-                plotDeck.saveWithFullMetadata(level.registryAccess()), level.registryAccess()
-            )
-            worldDeck.setHinge(RollerHinge.Side.NONE, null, false)
-            worldDeck.clearHingeAssembly()
-            worldDeck.healChain()
-        }
-        tag.remove(RECORD)
-        sub.userDataTag = tag
-        forgetRun(sub)
-        releaseSub(level, sub)
-        CreateWaterparked.LOGGER.debug("[roller hinge] run {} laid back down at {}", sub.uniqueId, controllerPos)
-    }
+    private data class RestoredRow(val controller: RollerConveyorBlockEntity?, val dropAt: BlockPos)
 
-    // the chain only ever sits on its own row from the world pivot, so it rebuilds without any plot state
+    // Probe the whole footprint before changing anything. A blocked cell keeps its occupant.
     private fun layDownWorld(
         level: ServerLevel,
         facing: Direction,
         pivotIndex: Int,
         length: Int,
-        worldPivot: BlockPos
-    ): BlockPos {
-        // a run being laid down always belongs to the world, so a plot cell here is a bug
-        if (plotCoordinate(level, worldPivot)) {
-            CreateWaterparked.LOGGER.error("[roller hinge] refused to lay a run down at plot coordinates {}", worldPivot)
-            return worldPivot.relative(facing, -pivotIndex)
+        worldPivot: BlockPos,
+        owner: UUID
+    ): RestoredRow? {
+        val cells = List(length) { worldPivot.relative(facing, it - pivotIndex) }
+        if (cells.any { !level.isLoaded(it) || plotCoordinate(level, it) }) return null
+        val shaft = level.getBlockEntity(worldPivot) as? RollerWorldShaftBlockEntity
+        val ownsShaft = shaft?.runId == owner
+        fun clear(pos: BlockPos): Boolean {
+            val state = level.getBlockState(pos)
+            return state.isAir || state.`is`(Blocks.WATER)
         }
-        for (index in 0 until length) {
-            val pos = worldPivot.relative(facing, index - pivotIndex)
-            // a segment still standing at the pivot keeps its block and only loses the hinge marker
-            val standing = level.getBlockState(pos)
-            val keepsMarker = index == pivotIndex && standing.block is RollerConveyorBlock &&
-                standing.getValue(RollerConveyorBlock.HINGE) != RollerHinge.Side.NONE
-            if (keepsMarker) {
-                level.setBlockAndUpdate(pos, standing.setValue(RollerConveyorBlock.HINGE, RollerHinge.Side.NONE))
+        // Prefer open space above the row. Newly placed rollers only occupy its lower 3/16.
+        val dropAt = cells.asSequence().map { it.above() }.firstOrNull { level.isLoaded(it) && clear(it) }
+            ?: cells.firstOrNull { clear(it) || (it == worldPivot && ownsShaft) }
+            ?: return null
+        if (ownsShaft) level.setBlockAndUpdate(worldPivot, Blocks.AIR.defaultBlockState())
+
+        val state = ModBlocks.ROLLER_CONVEYOR.defaultBlockState()
+            .setValue(RollerConveyorBlock.HORIZONTAL_FACING, facing)
+        var blocked = 0
+        for (pos in cells) {
+            if (!clear(pos)) {
+                blocked++
                 continue
             }
-            if (!level.getBlockState(pos).canBeReplaced()) {
-                CreateWaterparked.LOGGER.debug("[roller hinge] {} is occupied, the run keeps that gap", pos)
-                continue
-            }
-            val state = ModBlocks.ROLLER_CONVEYOR.defaultBlockState()
-                .setValue(RollerConveyorBlock.HORIZONTAL_FACING, facing)
-                .setValue(RollerConveyorBlock.HINGE, RollerHinge.Side.NONE)
-                .setValue(BlockStateProperties.WATERLOGGED, false)
-            level.setBlockAndUpdate(pos, state)
+            val wet = level.getFluidState(pos).isSource
+            if (!level.setBlockAndUpdate(pos, state.setValue(BlockStateProperties.WATERLOGGED, wet))) blocked++
         }
-        return worldPivot.relative(facing, -pivotIndex)
+        // A complete row can still have merged with a neighbouring conveyor. Never overwrite its cargo.
+        val controller = if (blocked != 0) null else (level.getBlockEntity(cells.first()) as? RollerConveyorBlockEntity)
+            ?.takeIf { it.isController && it.deckLength == length && it.deckFacing == facing &&
+                it.hingeSide == RollerHinge.Side.NONE && it.inventory?.hasCargo() == false }
+        repeat(blocked) { Block.dropResources(state, level, dropAt) }
+        return RestoredRow(controller, dropAt)
     }
 
     private fun releaseSub(level: ServerLevel, sub: ServerSubLevel) {
@@ -884,21 +1016,16 @@ object RollerHingeTilt {
         if (container.getSubLevel(sub.uniqueId) == null) return
         sub.plot.kickAllEntities()
         container.removeSubLevel(sub, SubLevelRemovalReason.REMOVED)
+        clearPlotCache(level)
     }
 
-    // a run that is gone or unwrenched leaves no assembly cooldown behind
-    private fun pruneCooldowns(level: ServerLevel, now: Long) {
-        val iterator = assembleCooldown.entries.iterator()
-        while (iterator.hasNext()) {
-            val entry = iterator.next()
-            if (entry.value > now && level.getBlockEntity(entry.key) is RollerConveyorBlockEntity) continue
-            iterator.remove()
-        }
+    private fun clearPlotCache(level: ServerLevel) {
+        (level.chunkSource as ServerChunkCacheInvoker).`waterparked$clearChunkCache`()
     }
 
     // A saved controller is an absolute plot cell. Only this run's controller can answer a shaft click.
     private fun plotDeckOf(level: ServerLevel, sub: ServerSubLevel, plotController: BlockPos): RollerConveyorBlockEntity? {
-        if (!sub.plot.contains(plotController.x.toDouble(), plotController.z.toDouble())) return null
+        if (!sub.plot.contains(plotController.x.toDouble(), plotController.z.toDouble()) || !level.isLoaded(plotController)) return null
         val deck = level.getBlockEntity(plotController) as? RollerConveyorBlockEntity ?: return null
         return deck.takeIf { it.isController && it.hingeSub.equals(sub.uniqueId.toString(), ignoreCase = true) }
     }
@@ -911,9 +1038,13 @@ object RollerHingeTilt {
     private fun axisOf(facing: Direction): Vector3d =
         if (facing.axis == Direction.Axis.X) Vector3d(0.0, 0.0, 1.0) else Vector3d(1.0, 0.0, 0.0)
 
-    // records written before the facing was stored in its serialized form still read back in any case
-    private fun directionOf(name: String): Direction? =
-        Direction.byName(name) ?: Direction.values().firstOrNull { it.name.equals(name, ignoreCase = true) }
+    // A damaged tag must never pass NaN or infinity to the pose math. The controller
+    // stores the same angle separately and can supply it when its record is corrupt.
+    private fun storedAngle(record: CompoundTag): Float =
+        (record.get("Angle") as? NumericTag)?.asFloat ?: Float.NaN
+
+    private fun usableAngle(angle: Float, deck: RollerConveyorBlockEntity?): Float =
+        if (deck != null && !angle.isFinite()) deck.hingeAngle else angle
 
     private fun sideOf(name: String): RollerHinge.Side? =
         RollerHinge.Side.entries.firstOrNull { it.serializedName == name }

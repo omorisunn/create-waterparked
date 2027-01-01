@@ -5,6 +5,7 @@ import dev.engine_room.flywheel.api.instance.Instance
 import dev.engine_room.flywheel.api.instance.Instancer
 import dev.engine_room.flywheel.api.visual.BlockEntityVisual
 import dev.engine_room.flywheel.api.visual.DynamicVisual
+import dev.engine_room.flywheel.api.visual.LightUpdatedVisual
 import dev.engine_room.flywheel.api.visual.SectionTrackedVisual
 import dev.engine_room.flywheel.api.visual.ShaderLightVisual
 import dev.engine_room.flywheel.api.visualization.VisualizationContext
@@ -16,7 +17,6 @@ import dev.ryanhcode.sable.sublevel.SubLevel
 import dev.silvergold.simulatedcoasters.client.track.BezierHandleDragManager
 import dev.silvergold.simulatedcoasters.client.track.BezierHandleEditMode
 import dev.silvergold.simulatedcoasters.track.CoasterBezierRailFrames
-import dev.silvergold.simulatedcoasters.track.anchor.CoasterAnchorpointBlockEntity
 import it.unimi.dsi.fastutil.longs.LongArraySet
 import it.unimi.dsi.fastutil.longs.LongSet
 import net.createmod.catnip.animation.AnimationTickHolder
@@ -40,10 +40,8 @@ import net.omori_sunny.create_waterparked.config.ModClientConfig
 import net.omori_sunny.create_waterparked.config.ModConfig
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorConfig
-import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSupportPart
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideTrackMaterials
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
-import net.omori_sunny.create_waterparked.game.SlideProfile
 import net.omori_sunny.create_waterparked.game.physics.SlideSpace
 import net.omori_sunny.create_waterparked.client.water.render.LiquidMesh
 import net.omori_sunny.create_waterparked.client.water.render.LiquidInstance
@@ -51,7 +49,6 @@ import net.omori_sunny.create_waterparked.client.water.render.WetCoverage
 import net.minecraft.client.multiplayer.ClientLevel
 import org.joml.Vector3d
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.function.Consumer
 import kotlin.math.abs
 import kotlin.math.max
@@ -63,13 +60,21 @@ class WaterslideTubeVisual(
 ) : AbstractVisual(ctx, be.level, partialTick),
     BlockEntityVisual<WaterslideAnchorBlockEntity>,
     ShaderLightVisual,
+    LightUpdatedVisual,
     SimpleDynamicVisual {
 
     private val subLevel: SubLevel? = Sable.HELPER.getContaining(be)
-    private val curves = CopyOnWriteArrayList<TubeCurve>()
-    private var lastDataSig = ""
+    private val lifetime = TubeVisualLifetime()
+    // Neighbour searches only read the immutable curve endpoints. Publish all
+    // replacements at once so a search never needs to lock a second visual.
+    @Volatile private var curves: List<TubeCurve> = emptyList()
+    private val geometryInputs = TubeGeometryInputs()
+    private var previewAt: BlockPos? = null
+    private var previewSkeleton = false
+    private var smoothLighting = Minecraft.useAmbientOcclusion()
+    private var lastDataSig = Long.MIN_VALUE
     private var waterVersion = WaterFlowSimulation.versionAt(be.level!!,be.blockPos)
-    private var seenRevision = WaterFlowSimulation.version()
+    @Volatile private var seenRevision = WaterFlowSimulation.version()
     @Volatile private var retryTick = Long.MIN_VALUE
     private var supportInstances = emptyList<SupportInstance>()
     private var supportBatches = emptyList<WaterslideTubeMesh.SupportBatch>()
@@ -77,8 +82,7 @@ class WaterslideTubeVisual(
     private var lightSections: SectionTrackedVisual.SectionCollector? = null
 
     init {
-        collect()
-        lastDataSig = dataSignature()
+        rebuild()
         ACTIVE.add(this)
     }
 
@@ -91,7 +95,9 @@ class WaterslideTubeVisual(
         @JvmField val arcDistance: Double
     )
 
-    override fun update(partialTick: Float) {
+    override fun update(partialTick: Float) = lifetime.whileLive { refresh() }
+
+    private fun refresh() {
         val scale = ModClientConfig.polygonScale()
         if (scale != lastPolygonScale) {
             lastPolygonScale = scale
@@ -106,71 +112,29 @@ class WaterslideTubeVisual(
             refreshWaterInstances()
             return
         }
-        collect()
-        lastDataSig = sig
+        rebuild(sig)
     }
 
-    private fun dataSignature(): String {
-        val sb = StringBuilder()
-        sb.append(ModClientConfig.polygonScale()).append('|')
-        sb.append(ModConfig.wallThickness()).append('|')
-        sb.append(ModConfig.sectorBorderPx()).append('|')
-        sb.append(be.radius).append('|')
-        sb.append(be.supportRevision).append('|').append(be.mountingFace).append('|')
-        sb.append(be.supportMaterial(WaterslideSupportPart.BRACKET)).append('|')
-        sb.append(be.supportMaterial(WaterslideSupportPart.BEAM)).append('|')
-        sb.append(be.isSupportVisible(WaterslideSupportPart.BRACKET)).append('|')
-        sb.append(be.isSupportVisible(WaterslideSupportPart.BEAM)).append('|')
-        for ((key, cfg) in be.sectorConfigs) {
-            sb.append(key.asLong()).append('=')
-            sb.append(cfg.startAngle).append(';')
-            for (s in cfg.sectors) {
-                sb.append(s.id).append(',').append(s.material).append(',').append(s.blockId)
-                    .append(',').append(s.type).append(',').append(s.widthDegrees).append(';')
-            }
-        }
-        for ((key, profile) in be.curveProfiles) {
-            sb.append("p").append(key.asLong()).append('=').append(profile.signature()).append(';')
-        }
-        for ((key, raw) in be.anchorPeerCurvesView) {
-            if (raw == null) continue
-            sb.append(owner(raw, be.level!!)).append(raw.axes.first).append(raw.axes.second)
-            val neighborBe = be.level?.getBlockEntity(key)
-                as? net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity
-            if (ModClientConfig.fusionConnectedTextures()) neighborBe?.sectorConfigs?.forEach { (pos,cfg) ->
-                sb.append(pos.asLong()).append(cfg.startAngle).append(cfg.sectors)
-            }
-            for ((nKey, nProfile) in neighborBe?.curveProfiles ?: emptyMap()) {
-                sb.append("n").append(key.asLong()).append('>').append(nKey.asLong())
-                    .append('=').append(nProfile.signature()).append(';')
-            }
-        }
-        val lvl = be.level
-        for ((key, raw) in be.anchorPeerCurvesView) {
-            if (raw == null) continue
-            val bc = if (raw.isPrimary) raw else raw.secondary()
-            val h0 = bc.starts.first
-            val h1 = bc.starts.second
-            sb.append(key.asLong()).append('=')
-                .append(bc.getSegmentCount()).append(',')
-                .append(h0.x).append(',').append(h0.y).append(',').append(h0.z).append(',')
-                .append(h1.x).append(',').append(h1.y).append(',').append(h1.z).append(',')
-                .append(WaterslideRadiusEdit.radiusAt(
-                    lvl!!, bc.bePositions.second, ModConfig.defaultSlideRadius()
-                )).append(';')
-        }
-        return sb.toString()
+    private fun rebuild(signature: Long = dataSignature()) {
+        collect()
+        lastDataSig = signature
     }
+
+    private fun dataSignature(): Long =
+        be.level?.let { geometryInputs.revision(it, be) } ?: Long.MIN_VALUE
 
     override fun beginFrame(ctx: DynamicVisual.Context) {
         if (retryTick != Long.MIN_VALUE) return // scheduled on the client tick, not every draw pass
-        val global = WaterFlowSimulation.version()
-        if (global == seenRevision) return
-        if (waterVersion != WaterFlowSimulation.versionAt(be.level ?: return,be.blockPos)) {
-            refreshWaterInstances()
-            if (retryTick != Long.MIN_VALUE) return
+        if (WaterFlowSimulation.version() == seenRevision) return
+        lifetime.whileLive {
+            val global = WaterFlowSimulation.version()
+            if (global == seenRevision || retryTick != Long.MIN_VALUE) return
+            if (waterVersion != WaterFlowSimulation.versionAt(be.level ?: return,be.blockPos)) {
+                refreshWaterInstances()
+                if (retryTick != Long.MIN_VALUE) return
+            }
+            seenRevision = global
         }
-        seenRevision = global
     }
 
     private fun refreshWaterInstances() {
@@ -196,7 +160,7 @@ class WaterslideTubeVisual(
                 if (raw == null) continue
                 val bc = if (raw.isPrimary) raw else raw.secondary()
                 if (!WaterslideTrackMaterials.isWaterslide(bc)) continue
-                next.add(TubeCurve(key,bc,owner(raw,be.level!!)))
+                next.add(TubeCurve(key,WaterslideRadiusEdit.previewCurve(be.level!!,bc),owner(raw,be.level!!)))
             }
             for (curve in next) curve.rebuildInstances()
             refreshSupports(force = true)
@@ -206,7 +170,7 @@ class WaterslideTubeVisual(
             return
         }
         for (curve in curves) curve.delete()
-        curves.clear(); curves.addAll(next)
+        curves = next
         waterVersion = version
         seenRevision = revision
         retryTick = Long.MIN_VALUE
@@ -271,40 +235,63 @@ class WaterslideTubeVisual(
         return out
     }
 
-    override fun setSectionCollector(sectionCollector: SectionTrackedVisual.SectionCollector) {
+    override fun setSectionCollector(sectionCollector: SectionTrackedVisual.SectionCollector) = lifetime.whileLive {
         lightSections = sectionCollector
         sectionCollector.sections(collectLightSections())
     }
 
-    override fun collectCrumblingInstances(consumer: Consumer<Instance?>) {
+    // The remote curve can bake before its light packet arrives. The tube
+    // shader has a per-instance light attribute, so updating Flywheel's light
+    // volume alone would leave the far wall dark until a geometry rebuild.
+    override fun updateLight(partialTick: Float) = lifetime.whileLive {
+        val level = be.level ?: return@whileLive
+        for (curve in curves) curve.relight()
+        val anchor = Vec3.atLowerCornerOf(be.blockPos)
+        for (i in supportInstances.indices) {
+            val instance = supportInstances[i]
+            val light = tubeLight(level,anchor.add(supportBatches[i].center))
+            if (instance.light != light) instance.light(light).setChanged()
+        }
+    }
+
+    override fun collectCrumblingInstances(consumer: Consumer<Instance?>) = lifetime.whileLive {
         for (instance in supportInstances) consumer.accept(instance)
         for (c in curves) {
             c.collectCrumblingInstances(consumer)
         }
     }
 
-    override fun _delete() {
+    override fun _delete() = lifetime.retire {
+        ready.remove(be,this)
+        ACTIVE.remove(this)
+        lightSections = null
         supportInstances.forEach { it.delete() }
         supportInstances = emptyList()
         supportBatches = emptyList()
         for (c in curves) {
             c.delete()
         }
-        curves.clear()
-        ready.remove(be,this)
-        ACTIVE.remove(this)
+        curves = emptyList()
     }
 
-    private fun refreshAnchorCurves(anchor: BlockPos) {
-        if (anchor == be.blockPos || be.anchorPeerCurvesView.containsKey(anchor)) refreshSupports()
-        for (c in ArrayList(curves)) {
-            if (!curves.contains(c)) continue
-            if (anchor == c.curve.bePositions.first ||
-                anchor == c.curve.bePositions.second
-            ) {
-                c.refresh()
-            }
+    private fun inputsChanged(): Boolean {
+        lifetime.whileLive { return dataSignature() != lastDataSig }
+        return false
+    }
+
+    private fun updateEditor(anchor: BlockPos?, skeleton: Boolean, audit: Boolean) {
+        val selected = anchor?.takeIf { it == be.blockPos || be.anchorPeerCurvesView.containsKey(it) }
+        val focusChanged = selected != previewAt
+        val appearanceChanged = focusChanged || (selected != null && skeleton != previewSkeleton)
+        previewAt = selected
+        previewSkeleton = skeleton
+        if (audit) {
+            refresh()
+        } else if ((selected != null || focusChanged) && retryTick == Long.MIN_VALUE) {
+            val signature = dataSignature()
+            if (signature != lastDataSig) rebuild(signature)
         }
+        if (appearanceChanged) for (curve in curves) curve.updateAppearance()
     }
 
     private fun tubeLight(level: Level, pos: Vec3): Int =
@@ -332,14 +319,18 @@ class WaterslideTubeVisual(
         private val renderTube: Boolean
     ) {
         private val level: Level = be.level!!
-        var frames: List<WaterslideTubeMesh.TubeSegmentFrame>
-        private lateinit var wallPrefixArcs: FloatArray
-        private var models: WaterslideTubeMesh.TubeModels
-        private var config: WaterslideSectorConfig
+        val frames: List<WaterslideTubeMesh.TubeSegmentFrame>
+        private val wallPrefixArcs: FloatArray
+        private val lighting: TubeLighting
+        private var seams: List<TubeSeam>? = null
+        private val models: WaterslideTubeMesh.TubeModels
+        private val config: WaterslideSectorConfig
         private val instances = ArrayList<WaterslideTubeInstance>()
         private var waterInstances = emptyList<LiquidInstance>()
-        private var translucent = false
-        private var showSkeleton = false
+        private fun selected() = previewAt != null &&
+            (previewAt == curve.bePositions.first || previewAt == curve.bePositions.second)
+        private var translucent = selected()
+        private var showSkeleton = previewSkeleton
         private var mirror = 1f
         private var water: WaterFlowSimulation.CurveWater? = null
         val origin: Vec3 = Vec3.atLowerCornerOf(renderOrigin())
@@ -347,16 +338,16 @@ class WaterslideTubeVisual(
         init {
             val a = curve.bePositions.first
             val b = curve.bePositions.second
-            val r0 = WaterslideRadiusEdit.radiusAt(
-                level, a, ModConfig.defaultSlideRadius()
-            )
-            val r1 = WaterslideRadiusEdit.radiusAt(
-                level, b, ModConfig.defaultSlideRadius()
-            )
+            val r0 = tubeRadius(level, a, ModConfig.defaultSlideRadius())
+            val r1 = tubeRadius(level, b, ModConfig.defaultSlideRadius())
             frames = WaterslideTubeMesh.sampleSegments(
                 level, curve, r0, r1, origin, subLevel != null
             )
-            rebuildWallArcs()
+            lighting = TubeLighting(frames.size)
+            wallPrefixArcs = FloatArray(frames.size + 1)
+            for (i in frames.indices) {
+                wallPrefixArcs[i + 1] = wallPrefixArcs[i] + WaterslideTubeMesh.arcLength(frames[i])
+            }
             val sub = subLevel
             if (sub != null && CreateWaterparked.LOGGER.isDebugEnabled) {
                 val raw0 = curve.getPosition(0.0)
@@ -389,61 +380,11 @@ class WaterslideTubeVisual(
                     else "${frames[0].prevSpine}->${frames[0].currSpine}"
                 )
             }
-            config = be.sectorConfigFor(peer)
+            config = tubeConfig(level, be, peer)
             models = WaterslideTubeMesh.modelsFor(
                 level, config, (r0 + r1) * 0.5f
             )
         }
-
-        private fun modelsFor(frame: WaterslideTubeMesh.TubeSegmentFrame): WaterslideTubeMesh.TubeModels =
-            if (frame.midProfile == null) models
-            else WaterslideTubeMesh.modelsFor(config, (frame.prevRadius + frame.currRadius) * 0.5f, frame.midProfile)
-
-        // groups by cross-section shape only: wall uvs fold in the shader from real world arcs,
-        // so the baked radius no longer influences tiling
-        private fun frameShapeGroups(): List<Pair<FloatArray?, IntArray>> {
-            val groups = LinkedHashMap<String, MutableList<Int>>()
-            val shapes = HashMap<String, FloatArray?>()
-            for (i in frames.indices) {
-                val p = frames[i].midProfile
-                val key = if (p == null) "circle" else SlideProfile.contentSignature(p)
-                if (key !in shapes) shapes[key] = p
-                groups.getOrPut(key) { mutableListOf() }.add(i)
-            }
-            return groups.map { (k, idx) -> shapes[k] to idx.toIntArray() }
-        }
-
-        fun refresh() {
-            val a = curve.bePositions.first
-            val b = curve.bePositions.second
-            val r0 = WaterslideRadiusEdit.radiusAt(
-                level, a, ModConfig.defaultSlideRadius()
-            )
-            val r1 = WaterslideRadiusEdit.radiusAt(
-                level, b, ModConfig.defaultSlideRadius()
-            )
-            frames = WaterslideTubeMesh.sampleSegments(
-                level, curve, r0, r1, origin, subLevel != null
-            )
-            rebuildWallArcs()
-            val preview = WaterslideSectorEdit.previewConfigFor(a, b)
-            config = preview ?: be.sectorConfigFor(peer)
-            models = WaterslideTubeMesh.modelsFor(level, config, (r0 + r1) * 0.5f)
-            refreshInstances()
-        }
-
-        private fun rebuildWallArcs() {
-            wallPrefixArcs = FloatArray(frames.size + 1)
-            for (i in frames.indices) {
-                wallPrefixArcs[i + 1] = wallPrefixArcs[i] +
-                    WaterslideTubeMesh.arcLength(frames[i])
-            }
-        }
-
-        // Piggyback on the visibility tick. Probe one wet sample, not every frame on
-        // every slide. Sub-level samples are not in camera space and must not leak here.
-        private fun isOpenEnd(anchor: BlockPos): Boolean =
-            (level.getBlockEntity(anchor) as? CoasterAnchorpointBlockEntity)?.legCount() == 1
 
         fun refreshField(force: Boolean = false) {
             // Ponder can pause and seek independently of flw_ticks. Its BER owns the water only.
@@ -458,23 +399,70 @@ class WaterslideTubeVisual(
             waterInstances = built
             water = next
         }
-        fun setTranslucent(value: Boolean) {
-            if (translucent == value) return
-            translucent = value
-            refreshInstances()
-        }
-
-        fun setShowSkeleton(value: Boolean) {
-            if (showSkeleton == value) return
-            showSkeleton = value
-            if (translucent) {
-                refreshInstances()
-            }
+        fun updateAppearance() {
+            val selected = selected()
+            val changed = translucent != selected || (selected && showSkeleton != previewSkeleton)
+            translucent = selected
+            showSkeleton = previewSkeleton
+            if (changed) refreshInstances()
         }
 
         // In-place editor changes run outside collect()'s transactional rebuild.
         private fun refreshInstances() {
             try { rebuildInstances() } catch (bad: RuntimeException) { retry(bad) }
+        }
+
+        private fun sampleLight() {
+            lighting.sample(frames, origin, smoothLighting, ::toWorldPos) {
+                LevelRenderer.getLightColor(level, it)
+            }
+            seams = if (smoothLighting) PortalTubeLighting.on(level, curve) else null
+            lighting.join(seams, curve, frames, wallPrefixArcs)
+        }
+
+        fun refreshSeams() {
+            if (seams != PortalTubeLighting.on(level, curve)) relight()
+        }
+
+        fun relight() {
+            if (instances.isEmpty()) return
+            sampleLight()
+            val pos = BlockPos.MutableBlockPos()
+            var previous = Long.MIN_VALUE
+            var light = 0
+            for (instance in instances) {
+                val frame = instance.lightingFrame
+                if (frame >= 0) {
+                    if (instance.light != lighting.start(frame) || instance.endLight != lighting.end(frame)) {
+                        instance.lightSegment(frame, lighting)
+                        instance.setChanged()
+                    }
+                    continue
+                }
+                if (frame == TubeRims.START_LIGHT || frame == TubeRims.END_LIGHT) {
+                    val rim = lighting.rim(frame == TubeRims.START_LIGHT)
+                    if (rim != null) {
+                        if (instance.light != rim) instance.light(rim).setChanged()
+                        continue
+                    }
+                }
+                val a = instance.prevSpine
+                val b = instance.currSpine
+                val x = origin.x + (a.x + b.x)*.5
+                val y = origin.y + (a.y + b.y)*.5
+                val z = origin.z + (a.z + b.z)*.5
+                if (subLevel == null) pos.set(x,y,z)
+                else {
+                    val world = toWorldPos(Vec3(x,y,z))
+                    pos.set(world.x,world.y,world.z)
+                }
+                val key = pos.asLong()
+                if (key != previous) {
+                    light = LevelRenderer.getLightColor(level,pos)
+                    previous = key
+                }
+                if (instance.light != light) instance.light(light).setChanged()
+            }
         }
 
         fun rebuildInstances() {
@@ -486,13 +474,14 @@ class WaterslideTubeVisual(
             val mirror = this.mirror
             val atlas = if (IrisColorwheelCompat.shadersInUse()) 1f else 0f
             val connected = net.omori_sunny.create_waterparked.client.fusion.SlideWallGrid.build(level,curve,config,frames,wallPrefixArcs)
-            net.omori_sunny.create_waterparked.client.fusion.SlideWallGrid.instantiate(connected,frames,instancerProvider(),instances,translucent) { i ->
-                tubeLight(level,frames[i].prevSpine.add(origin))
-            }
+            sampleLight()
+            net.omori_sunny.create_waterparked.client.fusion.SlideWallGrid.instantiate(
+                connected,frames,instancerProvider(),instances,translucent,lighting)
             run {
-                for ((shape, idxs) in frameShapeGroups()) {
+                val uvProfile = frames.getOrNull(frames.size/2)?.midProfile
+                for ((shape,idxs) in tubeShapeGroups(frames)) {
                     val groupModels = if (shape == null) models
-                    else WaterslideTubeMesh.modelsFor(config, frames[idxs[0]].let { (it.prevRadius + it.currRadius) * 0.5f }, shape)
+                    else WaterslideTubeMesh.wallModels(config, (frames.first().prevRadius+frames.last().currRadius)*.5f, uvProfile,shape)
                     for (sw in groupModels.sectorWalls) {
                         val spr = WaterslideTubeMesh.spriteInfoFor(sw.blockId) ?: continue
                         val wallInstancer: Instancer<WaterslideTubeInstance> =
@@ -500,10 +489,9 @@ class WaterslideTubeVisual(
                                 WaterslideTubeInstanceType.INSTANCE, if (translucent) sw.preview else sw.model)
                         val wall = arrayOfNulls<WaterslideTubeInstance>(idxs.size)
                         wallInstancer.createInstances(wall)
-                        for ((slot, i) in idxs.withIndex()) {
+                        for (slot in 0 until idxs.size) {
+                            val i = idxs.getInt(slot)
                             val f = frames[i]
-                            val mid = f.prevSpine.add(f.currSpine).scale(0.5).add(origin)
-                            val light = tubeLight(level, mid)
                             val inst = wall[slot]!!
                             inst
                                 .setSegment(
@@ -512,8 +500,8 @@ class WaterslideTubeVisual(
                                     f.prevLateral, f.currLateral,
                                     f.prevRadius, f.currRadius
                                 )
-                                .light(light)
-                                .setChanged()
+                            inst.lightSegment(i, lighting)
+                            inst.setChanged()
                             inst.wallThickness = wallThickness
                             inst.mirror = mirror
                             inst.isWater = 0f
@@ -535,79 +523,9 @@ class WaterslideTubeVisual(
                 }
             }
 
-            val first = frames[0]
-            val last = frames[frames.size - 1]
-
-            if (isOpenEnd(curve.bePositions.first)) {
-                val capModels = if (first.prevProfile == null) models
-                else WaterslideTubeMesh.modelsFor(config, first.prevRadius, first.prevProfile)
-                val startTip = first.prevSpine
-                val startTan = first.prevTangent
-                val startLight = tubeLight(level, startTip.add(origin))
-                // one cap instance per sector so every material keeps its own sprite
-                val startTargets = capModels.sectorStartCaps.map { (if (translucent) it.preview else it.model) to WaterslideTubeMesh.spriteInfoFor(it.blockId) }
-                for ((model, capSpr) in startTargets) {
-                    val startCap = instancerProvider()
-                        .instancer(WaterslideTubeInstanceType.INSTANCE, model).createInstance()
-                    startCap
-                        .setSegment(
-                            startTip, startTip.add(startTan.scale(0.001)),
-                            startTan, startTan,
-                            first.prevLateral, first.prevLateral,
-                            first.prevRadius, first.prevRadius
-                        )
-                        .light(startLight)
-                        .setChanged()
-                    startCap.wallThickness = wallThickness
-                    startCap.mirror = mirror
-                    startCap.isWater = 0f
-                    if (capSpr != null) {
-                        startCap.spriteU0 = capSpr[0]; startCap.spriteU1 = capSpr[1]
-                        startCap.spriteV0 = capSpr[2]; startCap.spriteV1 = capSpr[3]
-                        startCap.texW = capSpr[4]; startCap.texH = capSpr[5]; startCap.borderPx = capSpr[6]
-                    }
-                    startCap.waterAtlasUV = atlas
-                    if (translucent) {
-                        startCap.color(1f, 1f, 1f, 0.35f)
-                    }
-                    instances.add(startCap)
-                }
-            }
-
-            if (isOpenEnd(curve.bePositions.second)) {
-                val capModels = if (last.currProfile == null) models
-                else WaterslideTubeMesh.modelsFor(config, last.currRadius, last.currProfile)
-                val endTip = last.currSpine
-                val endTan = last.currTangent
-                val endLight = tubeLight(level, endTip.add(origin))
-                val endTargets = capModels.sectorEndCaps.map { (if (translucent) it.preview else it.model) to WaterslideTubeMesh.spriteInfoFor(it.blockId) }
-                for ((model, capSprEnd) in endTargets) {
-                    val endCap = instancerProvider()
-                        .instancer(WaterslideTubeInstanceType.INSTANCE, model).createInstance()
-                    endCap
-                        .setSegment(
-                            endTip, endTip.add(endTan.scale(0.001)),
-                            endTan, endTan,
-                            last.currLateral, last.currLateral,
-                            last.currRadius, last.currRadius
-                        )
-                        .light(endLight)
-                        .setChanged()
-                    endCap.wallThickness = wallThickness
-                    endCap.mirror = mirror
-                    endCap.isWater = 0f
-                    if (capSprEnd != null) {
-                        endCap.spriteU0 = capSprEnd[0]; endCap.spriteU1 = capSprEnd[1]
-                        endCap.spriteV0 = capSprEnd[2]; endCap.spriteV1 = capSprEnd[3]
-                        endCap.texW = capSprEnd[4]; endCap.texH = capSprEnd[5]; endCap.borderPx = capSprEnd[6]
-                    }
-                    endCap.waterAtlasUV = atlas
-                    if (translucent) {
-                        endCap.color(1f, 1f, 1f, 0.35f)
-                    }
-                    instances.add(endCap)
-                }
-            }
+            TubeRims.capture(level,curve,config,frames,subLevel!=null).instantiate(
+                config,frames,instancerProvider(),instances,translucent,mirror,atlas
+            ) { first, tip -> lighting.rim(first) ?: tubeLight(level,tip.add(origin)) }
 
             refreshField(true)
 
@@ -724,21 +642,22 @@ class WaterslideTubeVisual(
             if ((editExited || dragEnded) && refreshAnchor != null) {
                 refreshChainAfterEdit(lvl, refreshAnchor)
             }
-            for (visual in ArrayList(ACTIVE)) {
+            val smooth = Minecraft.useAmbientOcclusion()
+            val portalsChanged = PortalTubeLighting.refresh(lvl, smooth)
+            for (visual in ACTIVE) {
                 if (visual.be.isRemoved || visual.be.level !== lvl) continue
-                if (visual.supportRevision != visual.be.supportRevision && lvl.gameTime >= visual.retryTick) visual.refreshSupports()
-                if ((!dragging || visual.retryTick != Long.MIN_VALUE) && lvl.gameTime >= visual.retryTick &&
-                    (lvl.gameTime + visual.be.blockPos.asLong()) % 10L == 0L) visual.update(0f)
-                for (c in visual.curves) {
-                    if (!visual.curves.contains(c)) continue
-                    c.setShowSkeleton(showSkeleton)
-                    val belongs = edit && editAnchor != null &&
-                        (editAnchor == c.curve.bePositions.first ||
-                            editAnchor == c.curve.bePositions.second)
-                    c.setTranslucent(belongs)
-                }
-                if (refreshAnchor != null) {
-                    visual.refreshAnchorCurves(refreshAnchor)
+                visual.lifetime.whileLive {
+                    if (smooth != visual.smoothLighting) {
+                        visual.smoothLighting = smooth
+                        for (curve in visual.curves) curve.relight()
+                    } else if (portalsChanged) {
+                        for (curve in visual.curves) curve.refreshSeams()
+                    }
+                    if (visual.supportRevision != visual.be.supportRevision && lvl.gameTime >= visual.retryTick)
+                        visual.refreshSupports()
+                    val audit = (!dragging || visual.retryTick != Long.MIN_VALUE) &&
+                        lvl.gameTime >= visual.retryTick && (lvl.gameTime + visual.be.blockPos.asLong()) % 10L == 0L
+                    visual.updateEditor(editAnchor, showSkeleton, audit)
                 }
             }
             wasEditing = editingNow
@@ -752,41 +671,47 @@ class WaterslideTubeVisual(
 
         @JvmStatic
         fun refreshAnchor(anchor: BlockPos) {
-            val mc = Minecraft.getInstance()
-            val lvl = mc.level ?: return
-            var changed = false
-            for (visual in ArrayList(ACTIVE)) {
-                if (visual.be.isRemoved || visual.be.level !== lvl) continue
-                if (visual.be.blockPos == anchor) {
-                    val sig = visual.dataSignature()
-                    if (sig == visual.lastDataSig) continue
-                    visual.collect()
-                    visual.lastDataSig = sig
-                    changed = true
-                }
-            }
-            if (changed) {
-                refreshChainAfterEdit(lvl, anchor)
-                for (visual in ArrayList(ACTIVE)) {
-                    if (visual.be.isRemoved || visual.be.level !== lvl) continue
-                    visual.refreshAnchorCurves(anchor)
-                }
+            val level = Minecraft.getInstance().level ?: return
+            for (visual in ACTIVE) {
+                if (visual.be.isRemoved || visual.be.level !== level || visual.be.blockPos != anchor) continue
+                if (!visual.inputsChanged()) continue
+                refreshChainAfterEdit(level, anchor)
+                return
             }
         }
 
         @JvmStatic
         fun refreshChain(level: Level, edges: List<Pair<Long, Long>>, skipAnchor: BlockPos) {
-            for (visual in ArrayList(ACTIVE)) {
-                if (visual.be.isRemoved || visual.be.level !== level) continue
-                visual.collect()
+            val edited = HashSet<BlockPos>()
+            for ((a, b) in edges) {
+                edited.add(BlockPos.of(a))
+                edited.add(BlockPos.of(b))
             }
+            if (edited.isNotEmpty()) refreshRegion(level, edited, skipAnchor)
         }
 
         @JvmStatic
         fun refreshChainAfterEdit(level: Level, anchor: BlockPos) {
-            for (visual in ArrayList(ACTIVE)) {
-                if (visual.be.isRemoved || visual.be.level !== level) continue
-                visual.collect()
+            refreshRegion(level, setOf(anchor), null)
+        }
+
+        private fun refreshRegion(level: Level, edited: Set<BlockPos>, skip: BlockPos?) {
+            // A join can use the neighbor's profile, frame and connected texture. Include
+            // previous curves as well, since the edited connection may just have been cut.
+            val active = ACTIVE.filter { !it.be.isRemoved && it.be.level === level }
+            val region = TubeEditRegion(edited)
+            for (visual in active) {
+                val here = visual.be.blockPos
+                for (peer in visual.be.anchorPeerCurvesView.keys) region.observe(here, peer)
+                for (c in visual.curves) region.observe(c.curve.bePositions.first, c.curve.bePositions.second)
+            }
+            for (visual in active) {
+                val here = visual.be.blockPos
+                if (here == skip || visual.be.isRemoved) continue
+                if (region.includes(here) || visual.be.anchorPeerCurvesView.keys.any(region::includes) ||
+                    visual.curves.any { region.includes(it.curve.bePositions.first) || region.includes(it.curve.bePositions.second) }) {
+                    visual.lifetime.whileLive { visual.rebuild() }
+                }
             }
         }
 
@@ -795,15 +720,15 @@ class WaterslideTubeVisual(
             for (visual in ACTIVE) {
                 val be = visual.be
                 if (be.level !== level || be.isRemoved || !anchors.contains(be.blockPos.asLong())) continue
-                visual.refreshWaterInstances()
+                visual.lifetime.whileLive { visual.refreshWaterInstances() }
             }
         }
 
         @JvmStatic
         fun refreshAll() {
-            for (visual in ArrayList(ACTIVE)) {
+            for (visual in ACTIVE) {
                 if (visual.be.isRemoved) continue
-                visual.collect()
+                visual.lifetime.whileLive { visual.rebuild() }
             }
         }
 

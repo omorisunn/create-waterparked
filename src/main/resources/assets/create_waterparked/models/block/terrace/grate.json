@@ -1,0 +1,91 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#hardware",
+    "hardware": "create_waterparked:block/pool/terrace/hardware",
+    "plate": "create_waterparked:block/pool/terrace/grate"
+  },
+  "elements": [
+    {
+      "name": "north rim",
+      "from": [0,0,0],
+      "to": [16,3,2],
+      "faces": {
+        "north": {"uv": [6,7.5,14,9], "texture": "#hardware", "cullface": "north"},
+        "east": {"uv": [9.5,7.5,10.5,9], "texture": "#hardware", "cullface": "east"},
+        "south": {"uv": [6,7.5,14,9], "texture": "#hardware"},
+        "west": {"uv": [9.5,7.5,10.5,9], "texture": "#hardware", "cullface": "west"},
+        "up": {"uv": [0,0,16,2], "texture": "#plate"},
+        "down": {"uv": [0,2,16,0], "texture": "#plate", "cullface": "down"}
+      }
+    },
+    {
+      "name": "south rim",
+      "from": [0,0,14],
+      "to": [16,3,16],
+      "faces": {
+        "north": {"uv": [6,7.5,14,9], "texture": "#hardware"},
+        "east": {"uv": [9.5,7.5,10.5,9], "texture": "#hardware", "cullface": "east"},
+        "south": {"uv": [6,7.5,14,9], "texture": "#hardware", "cullface": "south"},
+        "west": {"uv": [9.5,7.5,10.5,9], "texture": "#hardware", "cullface": "west"},
+        "up": {"uv": [0,14,16,16], "texture": "#plate"},
+        "down": {"uv": [0,16,16,14], "texture": "#plate", "cullface": "down"}
+      }
+    },
+    {
+      "name": "west rim",
+      "from": [0,0,2],
+      "to": [2,3,14],
+      "faces": {
+        "east": {"uv": [7,7.5,13,9], "texture": "#hardware"},
+        "west": {"uv": [7,7.5,13,9], "texture": "#hardware", "cullface": "west"},
+        "up": {"uv": [0,2,2,14], "texture": "#plate"},
+        "down": {"uv": [0,14,2,2], "texture": "#plate", "cullface": "down"}
+      }
+    },
+    {
+      "name": "east rim",
+      "from": [14,0,2],
+      "to": [16,3,14],
+      "faces": {
+        "east": {"uv": [7,7.5,13,9], "texture": "#hardware", "cullface": "east"},
+        "west": {"uv": [7,7.5,13,9], "texture": "#hardware"},
+        "up": {"uv": [14,2,16,14], "texture": "#plate"},
+        "down": {"uv": [14,14,16,2], "texture": "#plate", "cullface": "down"}
+      }
+    },
+    {
+      "name": "zinc slat",
+      "from": [2,1,3],
+      "to": [14,3,5],
+      "faces": {
+        "north": {"uv": [2,5,14,7], "texture": "#plate"},
+        "south": {"uv": [2,5,14,7], "texture": "#plate"},
+        "up": {"uv": [2,3,14,5], "texture": "#plate"},
+        "down": {"uv": [2,5,14,3], "texture": "#plate"}
+      }
+    },
+    {
+      "name": "zinc slat",
+      "from": [2,1,7],
+      "to": [14,3,9],
+      "faces": {
+        "north": {"uv": [2,5,14,7], "texture": "#plate"},
+        "south": {"uv": [2,5,14,7], "texture": "#plate"},
+        "up": {"uv": [2,7,14,9], "texture": "#plate"},
+        "down": {"uv": [2,9,14,7], "texture": "#plate"}
+      }
+    },
+    {
+      "name": "zinc slat",
+      "from": [2,1,11],
+      "to": [14,3,13],
+      "faces": {
+        "north": {"uv": [2,5,14,7], "texture": "#plate"},
+        "south": {"uv": [2,5,14,7], "texture": "#plate"},
+        "up": {"uv": [2,11,14,13], "texture": "#plate"},
+        "down": {"uv": [2,13,14,11], "texture": "#plate"}
+      }
+    }
+  ]
+}

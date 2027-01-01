@@ -1,0 +1,25 @@
+{
+  "loader": "neoforge:composite",
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "create_waterparked:block/pool/furniture/slats"
+  },
+  "children": {
+    "base": {
+      "parent": "create_waterparked:block/furniture/bench"
+    },
+    "left": {
+      "parent": "create_waterparked:block/furniture/bench_left"
+    },
+    "right": {
+      "parent": "create_waterparked:block/furniture/bench_right"
+    }
+  },
+  "display": {
+    "gui": {
+      "rotation": [24,211,0],
+      "translation": [0,0,0],
+      "scale": [0.78,0.78,0.78]
+    }
+  }
+}

@@ -11,9 +11,6 @@ import net.omori_sunny.create_waterparked.config.ModConfig
 // the run of roller segments a deck is made of, gathered the way its segments face
 object RollerDeck {
 
-    private var chainDiag = ""
-    private var cutWarn = ""
-
     // re-gathers the run a segment belongs to, the way that segment itself faces
     @JvmStatic
     fun init(level: Level, pos: BlockPos) {
@@ -33,120 +30,116 @@ object RollerDeck {
         return segments(level, pos, level.getBlockState(pos).getValue(RollerConveyorBlock.HORIZONTAL_FACING))
     }
 
-    fun segments(level: LevelReader, pos: BlockPos, facing: Direction): List<BlockPos> {
-        if (!isSegment(level, pos)) return emptyList()
-        var head = pos
-        var guard = ModConfig.rollerDeckMaxLength()
-        while (guard-- > 0) {
-            val candidate = head.relative(facing.opposite)
-            if (!level.hasChunkAt(candidate)) return emptyList()
-            if (!isSegment(level, candidate)) break
-            head = candidate
+    fun segments(level: LevelReader, pos: BlockPos, facing: Direction): List<BlockPos> =
+        segments(level, pos, facing, ModConfig.rollerDeckMaxLength())
+
+    private fun segments(level: LevelReader, pos: BlockPos, facing: Direction, limit: Int): List<BlockPos> {
+        var incomplete = false
+        val range = rollerPartition(limit) { offset ->
+            val cell = pos.relative(facing, offset)
+            if (!loaded(level, cell)) {
+                incomplete = true
+                return@rollerPartition null
+            }
+            // A crossing row can accept loads via its side input, but remains a separate deck.
+            if (!alongAxis(level, cell, facing)) return@rollerPartition null
+            controllerOf(level, cell) ?: cell
         }
-        val positions = ArrayList<BlockPos>()
-        var current = head
-        guard = ModConfig.rollerDeckMaxLength()
-        while (guard-- > 0) {
-            positions.add(current)
-            val next = current.relative(facing)
-            if (!level.hasChunkAt(next)) return emptyList()
-            if (!isSegment(level, next)) break
-            current = next
-        }
-        reportCut(level, pos, facing, current)
-        return positions
+        // A chunk boundary is not a deck end. Keep the old ownership until both sides are visible.
+        return if (incomplete) emptyList() else range.map { pos.relative(facing, it) }
     }
 
     fun controllerOf(level: LevelReader, pos: BlockPos): BlockPos? =
         (level.getBlockEntity(pos) as? RollerConveyorBlockEntity)?.controllerPosition()
 
-    // a segment carries a shaft where the run ends, so a lone block carries a pulley on both faces
-    fun isEnd(level: LevelReader, pos: BlockPos, facing: Direction): Boolean =
-        !isSegment(level, pos.relative(facing)) || !isSegment(level, pos.relative(facing.opposite))
+    private fun alongAxis(level: LevelReader, pos: BlockPos, facing: Direction): Boolean {
+        val state = level.getBlockState(pos)
+        return state.block is RollerConveyorBlock &&
+            state.getValue(RollerConveyorBlock.HORIZONTAL_FACING).axis == facing.axis
+    }
+
+    // A segment has an end whenever either adjacent cell is outside its physical run.
+    fun isEnd(level: LevelReader, pos: BlockPos, facing: Direction): Boolean {
+        fun open(cell: BlockPos) = !loaded(level, cell) || !alongAxis(level, cell, facing)
+        return open(pos.relative(facing)) || open(pos.relative(facing.opposite))
+    }
 
     // a hinged run turns about its shaft, so its travel direction is fixed until the shaft comes back out
     fun isHinged(level: LevelReader, pos: BlockPos): Boolean {
-        val candidates = ArrayList<BlockPos>(5)
-        candidates.add(pos)
-        for (side in Direction.Plane.HORIZONTAL) candidates.add(pos.relative(side))
-        for (candidate in candidates) {
-            val segment = level.getBlockEntity(candidate) as? RollerConveyorBlockEntity ?: continue
-            val controllerPos = segment.controllerPosition() ?: candidate
-            val controller = level.getBlockEntity(controllerPos) as? RollerConveyorBlockEntity ?: continue
-            if (controller.hingeSide != RollerHinge.Side.NONE) return true
+        val state = level.getBlockState(pos)
+        if (state.block !is RollerConveyorBlock) return false
+        val facing = state.getValue(RollerConveyorBlock.HORIZONTAL_FACING)
+        fun hinged(cell: BlockPos): Boolean {
+            if (!loaded(level, cell)) return false
+            val member = level.getBlockEntity(cell) as? RollerConveyorBlockEntity ?: return false
+            if (cell != pos && member.deckFacing.axis != facing.axis) return false
+            if (member.isController) return member.hingeSide != RollerHinge.Side.NONE
+            val head = member.controllerPosition() ?: return false
+            if (!loaded(level, head)) return false
+            val controller = level.getBlockEntity(head) as? RollerConveyorBlockEntity ?: return false
+            return controller.hingeSide != RollerHinge.Side.NONE
         }
-        return false
+        // A parallel row beside this run can have an independent hinge.
+        return hinged(pos) || hinged(pos.relative(facing)) || hinged(pos.relative(facing.opposite))
     }
+
+    // Roller runs only step horizontally, so every probe stays at the original build height.
+    private fun loaded(level: LevelReader, pos: BlockPos): Boolean =
+        if (level is Level) level.isLoaded(pos) else level.isAreaLoaded(pos, 0)
 
     fun isSegment(level: LevelReader, pos: BlockPos): Boolean =
-        level.hasChunkAt(pos) && level.getBlockState(pos).block is RollerConveyorBlock
+        loaded(level, pos) && level.getBlockState(pos).block is RollerConveyorBlock
 
     // one run travels one way: every member gets its controller, its place, its length, and that direction
-    private fun refresh(level: Level, pos: BlockPos, facing: Direction, alignRun: Boolean) {
+    internal fun refresh(
+        level: Level, pos: BlockPos, facing: Direction, alignRun: Boolean,
+        limit: Int = ModConfig.rollerDeckMaxLength()
+    ) {
         if (level.isClientSide) return
-        val positions = segments(level, pos, facing)
-        reportChain(level, pos, facing, positions)
+        val positions = segments(level, pos, facing, limit)
         if (positions.isEmpty()) return
         val controllerPos = positions.first()
-        val facingBefore = HashMap<BlockPos, Direction>()
-        val controllersBefore = ArrayList<BlockPos>()
-        for (member in positions) {
-            facingBefore[member] = level.getBlockState(member).getValue(RollerConveyorBlock.HORIZONTAL_FACING)
-            val segment = level.getBlockEntity(member) as? RollerConveyorBlockEntity ?: continue
-            val controller = segment.controllerPosition() ?: continue
-            if (controller !in controllersBefore) controllersBefore.add(controller)
-        }
-        for ((chainIndex, member) in positions.withIndex()) {
-            val segment = level.getBlockEntity(member) as? RollerConveyorBlockEntity ?: continue
-            segment.setDeck(controllerPos, chainIndex, positions.size)
-        }
-        if (alignRun) for (member in positions) align(level, member, facing)
         val controller = level.getBlockEntity(controllerPos) as? RollerConveyorBlockEntity ?: return
-        for (old in controllersBefore) {
-            if (old == controllerPos || old !in positions) continue
-            val oldSegment = level.getBlockEntity(old) as? RollerConveyorBlockEntity ?: continue
-            if (oldSegment === controller) continue
-            val released = oldSegment.releaseInventory() ?: continue
-            // a run turned end for end mirrors its loads about its old front edge, any other rebuild shifts them
-            if (facingBefore[old] == facing.opposite) released.mirrorAbout(oldSegment.index + 1)
-            else released.shiftBy(oldSegment.index)
-            val target = controller.inventory ?: continue
-            released.mergeInto(target)
+        val keptHead = controller.isController
+        val oldHeads = mutableMapOf<RollerConveyorBlockEntity, Direction>()
+        for ((index, member) in positions.withIndex()) {
+            val segment = level.getBlockEntity(member) as? RollerConveyorBlockEntity ?: continue
+            if (segment !== controller && segment.isController) oldHeads[segment] = segment.deckFacing
+            segment.setDeck(controllerPos, index, positions.size)
         }
-    }
-
-    // a run longer than the deck cap is cut, and that is never silent
-    private fun reportCut(level: LevelReader, pos: BlockPos, facing: Direction, tail: BlockPos) {
-        if (!isSegment(level, tail.relative(facing))) return
-        val limit = ModConfig.rollerDeckMaxLength()
-        val line = "$pos|$tail|$limit"
-        if (line == cutWarn) return
-        cutWarn = line
-        CreateWaterparked.LOGGER.warn(
-            "[roller chain] run at {} is longer than deckMaxLength {} and was cut at {}",
-            pos, limit, tail
-        )
-    }
-
-    // temporary: where a run's own walk stopped, so a short count names the cell that ended it
-    private fun reportChain(level: Level, pos: BlockPos, facing: Direction, positions: List<BlockPos>) {
-        if (level.isClientSide) return
-        val tail = positions.lastOrNull() ?: pos
-        val next = tail.relative(facing)
-        val line = "${positions.size}|${next}|${level.hasChunkAt(next)}|${isSegment(level, next)}"
-        if (line == chainDiag) return
-        chainDiag = line
-        CreateWaterparked.LOGGER.debug(
-            "[roller chain] from={} facing={} count={} tail={} next={} chunk={} deck={}",
-            pos, facing, positions.size, tail, next, level.hasChunkAt(next), isSegment(level, next)
+        var merged = false
+        if (alignRun) for (member in positions) {
+            if (!align(level, member, facing)) continue
+            // A one-cell row can reverse in place without changing owners. Only the
+            // block-state transition may mirror it, even if placement re-enters refresh.
+            if (keptHead && member == controllerPos) {
+                controller.deckInventory?.mirrorAbout(1)
+                merged = true
+            }
+        }
+        for ((old, previousFacing) in oldHeads) {
+            if (old.deckInventory == null) continue
+            val target = controller.inventory ?: break
+            val released = old.releaseInventory() ?: continue
+            // Reversing a deck mirrors its loads about its former leading edge.
+            if (previousFacing == facing.opposite) released.mirrorAbout(old.index + 1)
+            else released.shiftBy(old.index)
+            released.mergeInto(target)
+            merged = true
+        }
+        if (merged) controller.notifyUpdate()
+        if (CreateWaterparked.LOGGER.isDebugEnabled) CreateWaterparked.LOGGER.debug(
+            "[roller chain] from={} facing={} count={} head={} tail={}",
+            pos, facing, positions.size, controllerPos, positions.last()
         )
     }
 
     // one run travels one way, so every member is turned to the direction its controller keeps
-    private fun align(level: Level, pos: BlockPos, facing: Direction) {
+    private fun align(level: Level, pos: BlockPos, facing: Direction): Boolean {
         val state = level.getBlockState(pos)
-        if (state.getValue(RollerConveyorBlock.HORIZONTAL_FACING) == facing) return
+        if (state.getValue(RollerConveyorBlock.HORIZONTAL_FACING) == facing) return false
         KineticBlockEntity.switchToBlockState(level, pos, state.setValue(RollerConveyorBlock.HORIZONTAL_FACING, facing))
+        return true
     }
 
 }

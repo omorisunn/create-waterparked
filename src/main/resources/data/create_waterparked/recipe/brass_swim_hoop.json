@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "BCB",
+    "T T",
+    "BRB"
+  ],
+  "key": {
+    "B": {
+      "item": "create:brass_sheet"
+    },
+    "C": {
+      "item": "create_waterparked:cyan_pool_tiles"
+    },
+    "T": {
+      "item": "create_waterparked:red_pool_tiles"
+    },
+    "R": {
+      "item": "minecraft:redstone"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_swim_hoop",
+    "count": 1
+  }
+}

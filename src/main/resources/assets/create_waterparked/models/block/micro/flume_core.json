@@ -1,317 +1,69 @@
 {
+  "parent": "minecraft:block/block",
   "textures": {
-    "copper": "create_waterparked:block/micro/copper",
-    "flume": "create_waterparked:block/micro/flume",
-    "particle": "create_waterparked:block/micro/flume"
+    "particle": "create:block/copper_underside",
+    "cast": "create_waterparked:block/micro/flume"
   },
   "elements": [
     {
-      "name": "enamel floor",
-      "from": [
-        2,
-        0,
-        2
-      ],
-      "to": [
-        14,
-        2,
-        14
-      ],
+      "name": "Liner",
+      "from": [2,0,2],
+      "to": [14,2,14],
       "faces": {
-        "up": {
-          "texture": "#flume",
-          "uv": [
-            1.0,
-            1.0,
-            7.0,
-            7.0
-          ]
-        },
-        "down": {
-          "texture": "#copper",
-          "uv": [
-            8.0,
-            0.0,
-            14.0,
-            6.0
-          ]
-        }
+        "up": {"uv": [7, 0.25, 9, 2.25], "texture": "#cast"},
+        "down": {"uv": [9.5, 0.25, 11.5, 2.25], "texture": "#cast"}
       }
     },
     {
-      "name": "corner post",
-      "from": [
-        0,
-        0,
-        0
-      ],
-      "to": [
-        2,
-        8,
-        2
-      ],
+      "name": "Post",
+      "from": [0,0,0],
+      "to": [2,8,2],
       "faces": {
-        "north": {
-          "texture": "#flume",
-          "uv": [
-            8.0,
-            0.0,
-            9.0,
-            4.0
-          ]
-        },
-        "east": {
-          "texture": "#flume",
-          "uv": [
-            8.0,
-            0.0,
-            9.0,
-            4.0
-          ]
-        },
-        "south": {
-          "texture": "#flume",
-          "uv": [
-            8.0,
-            0.0,
-            9.0,
-            4.0
-          ]
-        },
-        "west": {
-          "texture": "#flume",
-          "uv": [
-            8.0,
-            0.0,
-            9.0,
-            4.0
-          ]
-        },
-        "up": {
-          "texture": "#flume",
-          "uv": [
-            0.0,
-            12.0,
-            1.0,
-            13.0
-          ]
-        },
-        "down": {
-          "texture": "#copper",
-          "uv": [
-            8.0,
-            0.0,
-            9.0,
-            1.0
-          ]
-        }
+        "north": {"uv": [14.5, 0.25, 14.833333333, 1.583333333], "texture": "#cast"},
+        "east": {"uv": [14.5, 0.25, 14.833333333, 1.583333333], "texture": "#cast"},
+        "south": {"uv": [14.5, 0.25, 14.833333333, 1.583333333], "texture": "#cast"},
+        "west": {"uv": [14.5, 0.25, 14.833333333, 1.583333333], "texture": "#cast"},
+        "up": {"uv": [2.75, 4.75, 3.083333333, 5.083333333], "texture": "#cast"},
+        "down": {"uv": [3.75, 4.75, 4.083333333, 5.083333333], "texture": "#cast"}
       }
     },
     {
-      "name": "corner post",
-      "from": [
-        0,
-        0,
-        14
-      ],
-      "to": [
-        2,
-        8,
-        16
-      ],
+      "name": "Post",
+      "from": [0,0,14],
+      "to": [2,8,16],
       "faces": {
-        "north": {
-          "texture": "#flume",
-          "uv": [
-            8.0,
-            0.0,
-            9.0,
-            4.0
-          ]
-        },
-        "east": {
-          "texture": "#flume",
-          "uv": [
-            8.0,
-            0.0,
-            9.0,
-            4.0
-          ]
-        },
-        "south": {
-          "texture": "#flume",
-          "uv": [
-            8.0,
-            0.0,
-            9.0,
-            4.0
-          ]
-        },
-        "west": {
-          "texture": "#flume",
-          "uv": [
-            8.0,
-            0.0,
-            9.0,
-            4.0
-          ]
-        },
-        "up": {
-          "texture": "#flume",
-          "uv": [
-            0.0,
-            12.0,
-            1.0,
-            13.0
-          ]
-        },
-        "down": {
-          "texture": "#copper",
-          "uv": [
-            8.0,
-            0.0,
-            9.0,
-            1.0
-          ]
-        }
+        "north": {"uv": [14.5, 0.25, 14.833333333, 1.583333333], "texture": "#cast"},
+        "east": {"uv": [14.5, 0.25, 14.833333333, 1.583333333], "texture": "#cast"},
+        "south": {"uv": [14.5, 0.25, 14.833333333, 1.583333333], "texture": "#cast"},
+        "west": {"uv": [14.5, 0.25, 14.833333333, 1.583333333], "texture": "#cast"},
+        "up": {"uv": [2.75, 4.75, 3.083333333, 5.083333333], "texture": "#cast"},
+        "down": {"uv": [3.75, 4.75, 4.083333333, 5.083333333], "texture": "#cast"}
       }
     },
     {
-      "name": "corner post",
-      "from": [
-        14,
-        0,
-        0
-      ],
-      "to": [
-        16,
-        8,
-        2
-      ],
+      "name": "Post",
+      "from": [14,0,0],
+      "to": [16,8,2],
       "faces": {
-        "north": {
-          "texture": "#flume",
-          "uv": [
-            15.0,
-            0.0,
-            16.0,
-            4.0
-          ]
-        },
-        "east": {
-          "texture": "#flume",
-          "uv": [
-            15.0,
-            0.0,
-            16.0,
-            4.0
-          ]
-        },
-        "south": {
-          "texture": "#flume",
-          "uv": [
-            15.0,
-            0.0,
-            16.0,
-            4.0
-          ]
-        },
-        "west": {
-          "texture": "#flume",
-          "uv": [
-            15.0,
-            0.0,
-            16.0,
-            4.0
-          ]
-        },
-        "up": {
-          "texture": "#flume",
-          "uv": [
-            0.0,
-            12.0,
-            1.0,
-            13.0
-          ]
-        },
-        "down": {
-          "texture": "#copper",
-          "uv": [
-            8.0,
-            0.0,
-            9.0,
-            1.0
-          ]
-        }
+        "north": {"uv": [14.5, 0.25, 14.833333333, 1.583333333], "texture": "#cast"},
+        "east": {"uv": [14.5, 0.25, 14.833333333, 1.583333333], "texture": "#cast"},
+        "south": {"uv": [14.5, 0.25, 14.833333333, 1.583333333], "texture": "#cast"},
+        "west": {"uv": [14.5, 0.25, 14.833333333, 1.583333333], "texture": "#cast"},
+        "up": {"uv": [2.75, 4.75, 3.083333333, 5.083333333], "texture": "#cast"},
+        "down": {"uv": [3.75, 4.75, 4.083333333, 5.083333333], "texture": "#cast"}
       }
     },
     {
-      "name": "corner post",
-      "from": [
-        14,
-        0,
-        14
-      ],
-      "to": [
-        16,
-        8,
-        16
-      ],
+      "name": "Post",
+      "from": [14,0,14],
+      "to": [16,8,16],
       "faces": {
-        "north": {
-          "texture": "#flume",
-          "uv": [
-            15.0,
-            0.0,
-            16.0,
-            4.0
-          ]
-        },
-        "east": {
-          "texture": "#flume",
-          "uv": [
-            15.0,
-            0.0,
-            16.0,
-            4.0
-          ]
-        },
-        "south": {
-          "texture": "#flume",
-          "uv": [
-            15.0,
-            0.0,
-            16.0,
-            4.0
-          ]
-        },
-        "west": {
-          "texture": "#flume",
-          "uv": [
-            15.0,
-            0.0,
-            16.0,
-            4.0
-          ]
-        },
-        "up": {
-          "texture": "#flume",
-          "uv": [
-            0.0,
-            12.0,
-            1.0,
-            13.0
-          ]
-        },
-        "down": {
-          "texture": "#copper",
-          "uv": [
-            8.0,
-            0.0,
-            9.0,
-            1.0
-          ]
-        }
+        "north": {"uv": [14.5, 0.25, 14.833333333, 1.583333333], "texture": "#cast"},
+        "east": {"uv": [14.5, 0.25, 14.833333333, 1.583333333], "texture": "#cast"},
+        "south": {"uv": [14.5, 0.25, 14.833333333, 1.583333333], "texture": "#cast"},
+        "west": {"uv": [14.5, 0.25, 14.833333333, 1.583333333], "texture": "#cast"},
+        "up": {"uv": [2.75, 4.75, 3.083333333, 5.083333333], "texture": "#cast"},
+        "down": {"uv": [3.75, 4.75, 4.083333333, 5.083333333], "texture": "#cast"}
       }
     }
   ]

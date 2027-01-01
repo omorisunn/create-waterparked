@@ -1,0 +1,73 @@
+{
+  "multipart": [
+    {
+      "apply": {
+        "model": "create_waterparked:block/queue/stanchion_red",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "alignment": "auto"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/dial_auto",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "alignment": "x"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/dial_axis",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "alignment": "z"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/dial_axis",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "north": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/rope_red",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "east": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/rope_red",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "south": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/rope_red",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "west": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/queue/rope_red",
+        "y": 270
+      }
+    }
+  ]
+}

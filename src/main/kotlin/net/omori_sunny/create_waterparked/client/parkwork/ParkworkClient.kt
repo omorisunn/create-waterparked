@@ -6,9 +6,11 @@ import dev.engine_room.flywheel.lib.model.baked.PartialModel
 import net.createmod.catnip.animation.AnimationTickHolder
 import net.createmod.ponder.api.level.PonderLevel
 import net.minecraft.client.Minecraft
+import net.minecraft.client.ParticleStatus
 import net.minecraft.client.renderer.*
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer
 import net.minecraft.client.renderer.texture.TextureAtlas
+import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.resources.ResourceLocation
@@ -24,15 +26,55 @@ import net.neoforged.neoforge.client.event.ModelEvent
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.client.compat.IrisColorwheelCompat
 import net.omori_sunny.create_waterparked.client.ponder.ponderBuffers
+import net.omori_sunny.create_waterparked.content.current.CurrentMotion
 import net.omori_sunny.create_waterparked.content.parkwork.*
 import net.omori_sunny.create_waterparked.content.parkwork.WorkKind.*
 import kotlin.math.abs
+
+/** Only exposed vessels show stored water. A sealed, charged fixture can
+ * still draw its moving part, but it has nothing for the fluid pass.
+ * Keep the last paid jet even if the reservoir is already empty. */
+internal fun WorkSpec.hasWaterGeometry(volume: Int, ends: IntArray): Boolean =
+    ends.isNotEmpty() || volume > 0 && (basin || spillway || kind == TIPPING_BUCKET)
+
+/** All outlets start inside the housing. X and Z move monotonically, Y
+ * reaches at most one apex. Only a descending hit can draw a full foam tile. */
+internal fun WorkSpec.waterRenderBounds(pos: BlockPos, face: Direction, jets: List<Jet>, ends: IntArray): AABB {
+    val radius = if (kind == WHIRLPOOL_JET && ends.any { it < 0 }) CurrentMotion.Orbit.entries[size.span].edge
+        else .5*size.span
+    var x0 = .5-radius-.35; var z0 = x0
+    var x1 = .5+radius+.35; var z1 = x1
+    var y0 = -.35; var y1 = height/16.0+.35
+    for (i in 0 until minOf(ends.size,jets.size)) {
+        val stop = ends[i]
+        if (stop == 0) continue
+        val jet = jets[i]
+        val end = minOf(jet.end,abs(stop.toDouble())/ParkworkFlow.STEPS)
+        val tip = ParkworkFlow.point(jet,end,face)
+        val margin = if (stop < 0 && !jet.straightUp && 2*end > jet.dy) .5 else .35
+        if (kind == SWEEPER_JET) {
+            // The clipped outlet travels through an arc, not the chord
+            // connecting the last two packets. Bound it through a reversal.
+            val radial = kotlin.math.hypot(tip.x-.5,tip.z-.5)+margin*1.415
+            x0 = minOf(x0,.5-radial)
+            z0 = minOf(z0,.5-radial)
+            x1 = maxOf(x1,.5+radial)
+            z1 = maxOf(z1,.5+radial)
+        }
+        x0 = minOf(x0,tip.x-margin); x1 = maxOf(x1,tip.x+margin)
+        z0 = minOf(z0,tip.z-margin); z1 = maxOf(z1,tip.z+margin)
+        y0 = minOf(y0,tip.y-.35)
+        y1 = maxOf(y1,jet.height((jet.dy*.5).coerceIn(.0,end))/16+.35)
+    }
+    return AABB(pos.x+x0,pos.y+y0,pos.z+z0,pos.x+x1,pos.y+y1,pos.z+z1)
+}
 
 object ParkworkClient {
     private val moving = WorkSpec.all.filter { it.isWheel || it.kind == TIPPING_BUCKET }.associateWith {
         PartialModel.of(ResourceLocation.fromNamespaceAndPath(CreateWaterparked.ID,"block/parkwork/${it.id}_moving"))
     }
     fun register(modBus: IEventBus, gameBus: IEventBus) {
+        FixtureVisuals.init()
         modBus.addListener(::renderers)
         gameBus.addListener(::particles)
         registerPlacementHelpers()
@@ -65,6 +107,13 @@ object ParkworkClient {
 
     private fun deferMachine(be: BlockEntity, light: Int, overlay: Int) {
         deferredMachines[be] = Deferred(light, overlay)
+    }
+
+    internal fun releaseWorld() {
+        clearDeferredWater()
+        visible.clear()
+        JetFoam.clear()
+        WhirlpoolFoam.clear()
     }
 
     internal fun clearDeferredWater() {
@@ -110,14 +159,19 @@ object ParkworkClient {
         val w = host.work; val spec = w.spec
         val dist = if (level is PonderLevel) 0.0 else if (spec.basin)
             w.cycle.layout!!.basinBox(w.facing).move(be.blockPos).distanceToSqr(camera) else camera.distanceToSqr(Vec3.atCenterOf(be.blockPos))
-        if (dist > 80 * 80 || w.ends.isEmpty() && w.cycle.water == 0) return
+        val ends = w.displayEnds(partial)
+        val now = when {
+            w.nozzleMotion != null -> NozzleMotion.renderTime(partial)
+            level is PonderLevel -> AnimationTickHolder.getRenderTime(level).toDouble()
+            else -> level.gameTime + partial.toDouble()
+        }
+        if (dist > 80 * 80 || !spec.hasWaterGeometry(w.cycle.water,ends)) return
         if (spec.basin) {
             val layout = w.cycle.layout!!
             val box = layout.waterBox(w.facing,w.spill!!.joins,w.cycle.water) ?: return
             val pose = poses.last()
             val color = BiomeColors.getAverageWaterColor(level,be.blockPos)
             if (!spec.flume) {
-                val now=if (level is PonderLevel) AnimationTickHolder.getRenderTime(level).toDouble() else level.gameTime+partial.toDouble()
                 WaterRibbons(pose,buffers,light,overlay,color,now,renderType).drain(spec,box,w.cycle.water.toDouble()/layout.capacity)
                 return
             }
@@ -141,21 +195,37 @@ object ParkworkClient {
             }
             return
         }
-        val now = if (level is PonderLevel) AnimationTickHolder.getRenderTime(level).toDouble() else level.gameTime + partial.toDouble()
         val face = be.blockState.getValue(HORIZONTAL_FACING)
-        val angle = if (spec.isWheel) w.angleAt(now) else tilt(w, now)
+        // Rotate the already clipped stream and its foam as one mesh. Never
+        // retrace collisions or generate an extra path on a render frame.
+        val sweep = if (spec.kind == SWEEPER_JET) w.fixtureMotion?.sweepCorrection(now) ?: .0 else .0
+        if (sweep != .0) {
+            poses.pushPose()
+            poses.translate(.5,.0,.5)
+            poses.mulPose(Axis.YP.rotationDegrees(sweep.toFloat()))
+            poses.translate(-.5,.0,-.5)
+        }
         val water = WaterRibbons(poses.last(), buffers, light, overlay, BiomeColors.getAverageWaterColor(level, be.blockPos), now, renderType)
         val fill = w.cycle.water.toDouble() / w.cycle.capacity
+        val jets = spec.jetsFor(be.blockState,w.cycle.driveCode)
+        if (dist < 44*44 && ends.isNotEmpty() && level === Minecraft.getInstance().level)
+            JetFoam.render(be,level,face,jets,ends,camera,water,w.nozzleMotion,now)
+        val whirlpool = w.whirlpool
+        if (whirlpool != null && level === Minecraft.getInstance().level)
+            WhirlpoolFoam.render(level,whirlpool,w.fixtureMotion,dist,water) {
+                whirlpool.impactSide(level,face,jets,w.ends) >= 0
+            }
         if (spec.kind == TIPPING_BUCKET) {
-            water.bucket(spec, face, angle, fill, w.ends)
+            water.bucket(spec, face, tilt(w, now), fill, w.ends)
             return
         }
         if (fill > 0 && spec.spillway) water.weir(spec, face, fill)
-        val jets = spec.jetsFor(be.blockState)
-        for ((i, end) in w.ends.withIndex()) if (end != 0) {
+        for ((i, end) in ends.withIndex()) if (end != 0) {
             val jet = jets[i]
-            water.stream(jet, face, minOf(jet.end,abs(end) / ParkworkFlow.STEPS), dist <= 40 * 40 || jet.straightUp)
+            water.stream(jet, face, minOf(jet.end,abs(end) / ParkworkFlow.STEPS),
+                dist <= 40 * 40 || jet.straightUp,w.nozzleMotion?.get(i))
         }
+        if (sweep != .0) poses.popPose()
     }
 
     private fun tilt(w: ParkworkMachine, now: Double): Double {
@@ -170,36 +240,72 @@ object ParkworkClient {
     }
     private fun particles(@Suppress("UNUSED_PARAMETER") event: ClientTickEvent.Post) {
         val mc = Minecraft.getInstance(); val level = mc.level
-        if (level == null || mc.isPaused) { visible.clear(); return }
+        if (level == null) return releaseWorld()
+        // Jets still animate outside the particle radius and in minimal mode.
+        if (!mc.isPaused && level.tickRateManager().runsNormally()) NozzleMotion.stepClock()
+        if (visible.isEmpty()) return
+        // Vanilla discards all three non-forced splash types at this setting.
+        if (mc.isPaused || mc.options.particles().get() == ParticleStatus.MINIMAL) { visible.clear(); return }
         val camera = mc.gameRenderer.mainCamera.position
         var budget = 72
         for (be in visible) {
-            if (be.isRemoved || be.level !== level || budget == 0) continue
+            if (budget == 0) break
+            if (be.isRemoved || be.level !== level) continue
             val work = (be as WorkHost).work
-            val face = be.blockState.getValue(HORIZONTAL_FACING)
-            val base = Vec3.atLowerCornerOf(be.blockPos)
-            val jets = work.spec.jetsFor(be.blockState)
+            val state = be.blockState
+            val face = state.getValue(HORIZONTAL_FACING)
+            val base = be.blockPos
+            val jets = work.spec.jetsFor(state,work.cycle.driveCode)
             val n = work.spec.size.span
             val dump = work.spec.kind == TIPPING_BUCKET
+            val now = NozzleMotion.renderTime()
+            val ends = work.displayEnds()
+            if (ends.size != jets.size) continue
+            val bubble = work.bubble
+            if (bubble != null) {
+                if (base.distToLowCornerSqr(camera.x,camera.y,camera.z) <= 32*32)
+                    budget -= bubble.particles(level,budget)
+                continue
+            }
             val r = level.random
             var local = if (dump) 6*n else 2*n
-            for (i in work.ends.indices) {
+            if (work.spec.kind == PULSE_GEYSER && base.distToLowCornerSqr(camera.x,camera.y,camera.z) <= 32*32)
+                budget -= FixtureVisuals.burst(level,Vec3(base.x+.5,base.y+1.0,base.z+.5),n,work.fixtureMotion,budget)
+            for (i in ends.indices) {
                 if (budget == 0 || local == 0) break
                 val k = (i+level.gameTime.mod(jets.size))%jets.size
-                val stop = work.ends[k]
-                if (stop >= 0 || jets[k].straightUp && -stop/ParkworkFlow.STEPS >= jets[k].end) continue
-                val p = base.add(ParkworkFlow.point(jets[k],-stop/ParkworkFlow.STEPS,face))
-                if (camera.distanceToSqr(p)>32*32) continue
+                val stop = ends[k]
+                val jet = jets[k]
+                val t = minOf(jet.end,abs(stop)/ParkworkFlow.STEPS)
+                val port = work.nozzleMotion?.get(k)
+                val pressure = port?.at(now,jet,t) ?: 1.0
+                if (pressure < .35) continue
+                if (stop > 0 && jet.straightUp && port != null) {
+                    // Only a free crest sheds droplets. Share the existing
+                    // nearby particle budget with all other water effects.
+                    if (t < jet.end || r.nextInt(if (port.open) 4 else 2) != 0) continue
+                    val p = ParkworkFlow.point(jet,t*pressure,face)
+                    val x = base.x+p.x; val y = base.y+p.y; val z = base.z+p.z
+                    if (camera.distanceToSqr(x,y,z) > 24*24) continue
+                    level.addParticle(ParticleTypes.SPLASH,x,y,z,(r.nextDouble()-.5)*.22,.0,(r.nextDouble()-.5)*.22)
+                    local--; budget--
+                    continue
+                }
+                if (stop >= 0 || jet.straightUp && (t >= jet.end || pressure < 1.0)) continue
+                val p = ParkworkFlow.point(jet,t,face)
+                val px = base.x+p.x; val py = base.y+p.y; val pz = base.z+p.z
+                if (camera.distanceToSqr(px,py,pz)>32*32) continue
                 repeat(minOf(budget,local,if (dump) 3 else 1)) {
-                    val x = p.x+(r.nextDouble()-.5)*.18; val z = p.z+(r.nextDouble()-.5)*.18
+                    val x = px+(r.nextDouble()-.5)*.18; val z = pz+(r.nextDouble()-.5)*.18
                     level.addParticle(if (r.nextInt(5)==0) ParticleTypes.FALLING_WATER else ParticleTypes.SPLASH,
-                        x,p.y+.03,z,(r.nextDouble()-.5)*.15,if (dump) .23 else .08,(r.nextDouble()-.5)*.15)
+                        x,py+.03,z,(r.nextDouble()-.5)*.15,if (dump) .23 else .08,(r.nextDouble()-.5)*.15)
                     local--; budget--
                 }
             }
             if (work.spec.isWheel && work.cycle.rpm>0 && budget>0) {
-                val p = base.add(ParkworkFlow.point(jets[jets.size/2],.4,face))
-                level.addParticle(ParticleTypes.SPLASH,p.x,p.y,p.z,face.stepX*.1,.18,face.stepZ*.1)
+                val p = ParkworkFlow.point(jets[jets.size/2],.4,face)
+                if (camera.distanceToSqr(base.x+p.x,base.y+p.y,base.z+p.z) > 32*32) continue
+                level.addParticle(ParticleTypes.SPLASH,base.x+p.x,base.y+p.y,base.z+p.z,face.stepX*.1,.18,face.stepZ*.1)
                 budget--
             }
         }
@@ -213,22 +319,12 @@ object ParkworkClient {
             getRenderBoundingBox(be).distanceToSqr(camera) <= viewDistance * viewDistance
         else super.shouldRender(be, camera)
         override fun getRenderBoundingBox(be: T): AABB {
-            val w = be.work; val spec = w.spec; val base = Vec3.atLowerCornerOf(be.blockPos)
+            val w = be.work; val spec = w.spec
             if (spec.spillway) return SpillwayRenderer.bounds(be)
             if (spec.basin) return w.cycle.layout!!.basinBox(w.facing).move(be.blockPos).inflate(.05)
-            val radius = .5*spec.size.span
-            val center = .5
-            var box = AABB(base.add(center-radius,0.0,center-radius),base.add(center+radius,spec.height/16.0,center+radius))
-            val face = be.blockState.getValue(HORIZONTAL_FACING)
-            val jets = spec.jetsFor(be.blockState)
-            for ((i,v) in w.ends.withIndex()) {
-                val jet = jets[i]
-                val end = minOf(jet.end,abs(v)/ParkworkFlow.STEPS)
-                val top = base.add(ParkworkFlow.point(jet,(jet.dy*.5).coerceIn(0.0,end),face))
-                val bottom = base.add(ParkworkFlow.point(jet,end,face))
-                box = box.minmax(AABB(top,bottom))
-            }
-            return box.inflate(.35)
+            val state = be.blockState
+            return spec.waterRenderBounds(be.blockPos,state.getValue(HORIZONTAL_FACING),spec.jetsFor(state,w.cycle.driveCode),
+                w.displayEnds())
         }
         override fun render(be: T, partial: Float, poses: PoseStack, buffers: MultiBufferSource, light: Int, overlay: Int) {
             val level = be.level ?: return
@@ -244,9 +340,19 @@ object ParkworkClient {
                 getRenderBoundingBox(be).distanceToSqr(mc.gameRenderer.mainCamera.position)
                 else mc.gameRenderer.mainCamera.position.distanceToSqr(Vec3.atCenterOf(be.blockPos))
             val face = be.blockState.getValue(HORIZONTAL_FACING)
-            val angle = if (spec.isWheel) w.angleAt(now) else tilt(w,now)
+            val fixture = spec.kind.fixture
+            if (fixture != null && dist <= 48*48) {
+                poses.pushPose()
+                poses.translate(.5,0.0,.5)
+                poses.mulPose(Axis.YP.rotationDegrees(180f-face.toYRot()))
+                poses.translate(-.5,0.0,-.5)
+                FixtureVisuals.draw(be.blockState,fixture,spec.size.span,w.fixtureMotion ?: w.updateFixtureMotion(),
+                    now,poses,ponderBuffers(level,buffers),light,overlay)
+                poses.popPose()
+            }
             val part = moving[spec]?.get()
             if (part != null) {
+                val angle = if (spec.isWheel) w.angleAt(now) else tilt(w,now)
                 poses.pushPose()
                 poses.translate(.5,spec.pivot/16.0,.5)
                 poses.mulPose(Axis.YP.rotationDegrees(180f-face.toYRot()))
@@ -256,14 +362,15 @@ object ParkworkClient {
                     be.blockState,part,1f,1f,1f,light,overlay)
                 poses.popPose()
             }
-            if (dist>80*80 || w.ends.isEmpty() && w.cycle.water == 0) return
+            val ends = w.displayEnds(partial)
+            if (dist>80*80 || !spec.hasWaterGeometry(w.cycle.water,ends)) return
             if (shouldDeferWorldWater(level)) {
                 deferMachine(be,light,overlay)
             } else {
                 drawMachineWater(be,be,level,partial,poses,ponderBuffers(level,buffers),light,overlay,mc.gameRenderer.mainCamera.position,
                     RenderType.entityTranslucent(TextureAtlas.LOCATION_BLOCKS))
             }
-            if (level === mc.level && dist<44*44 && w.ends.isNotEmpty()) visible.add(be)
+            if (level === mc.level && dist<44*44 && ends.isNotEmpty()) visible.add(be)
         }
     }
 }

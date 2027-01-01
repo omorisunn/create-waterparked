@@ -28,6 +28,7 @@ object SlideCargoTest {
         check(CargoRules.speed(1.0, -30.0) == 0.0 && CargoRules.speed(0.0, -30.0) < 0.0)
         check(CargoRules.speed(0.0, 0.0) == 0.0)
         check(runCatching { CargoRules.accept(5, 6, false) { error("invalid commit") } }.exceptionOrNull() is IllegalArgumentException)
+        CargoMotionTest.run()
         println("SlideCargoTest: ${checks + 6} scenarios passed")
     }
 }

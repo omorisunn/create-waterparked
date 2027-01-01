@@ -13,6 +13,7 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.util.FastColor
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
+import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.client.water.render.WaterFlecks
 import net.omori_sunny.create_waterparked.content.parkwork.*
 import net.omori_sunny.create_waterparked.network.SpillwaySlicePayload
@@ -65,6 +66,7 @@ internal class WaterRibbons(private val pose: PoseStack.Pose, buffers: MultiBuff
     private fun water(rgb: Int) = (((rgb shr 16 and 255)+70)/2 shl 16) or
         (((rgb shr 8 and 255)+235)/2 shl 8) or ((rgb and 255)+255)/2
     private val baseRgb=water(color)
+    private var renderer: JetRenderer? = null
     private fun quad(a: Vec3,b: Vec3,c: Vec3,d: Vec3,v0: Double = 0.0,v1: Double = 1.0,stream: Boolean = false,
                      u0: Double = 0.0,u1: Double? = null,curtain: WaterFlecks.Curtain? = null,
                      x0: Double = .0,x1: Double = 1.0,t0: Double = .0,t1: Double = .0,launch: Double = 1.25) {
@@ -86,35 +88,81 @@ internal class WaterRibbons(private val pose: PoseStack.Pose, buffers: MultiBuff
         emit(a,u0,v0); emit(b,u1 ?: if (stream) minOf(1.0,a.distanceTo(b)) else 1.0,v0)
         emit(c,u1 ?: if (stream) minOf(1.0,c.distanceTo(d)) else 1.0,v1); emit(d,u0,v1)
     }
-    fun stream(jet: Jet, face: Direction, end: Double, near: Boolean) {
-        val curtain=if (jet.sheet) WaterFlecks.Curtain(0,time) else null
-        var phase = (-time/12).mod(1.0)
-        var t=0.0
-        var a=ParkworkFlow.point(jet,t,face)
-        val side = if (jet.sheet) Vec3(-face.stepZ.toDouble(),0.0,face.stepX.toDouble()) else {
-            val dir = ParkworkFlow.point(jet,1.0,face).subtract(a)
-            if (abs(dir.x)+abs(dir.z)<1e-5) Vec3(1.0,0.0,0.0) else Vec3(dir.z,0.0,-dir.x).normalize()
-        }.scale(jet.width/32.0)
-        while (t<end) {
-            val next = if (jet.straightUp) end else minOf(end,t+if (jet.dy>0) 1.0 else 2.0)
-            val b = ParkworkFlow.point(jet,next,face)
-            val length = a.distanceTo(b)
-            val cross = if (jet.straightUp) Vec3(0.0,0.0,jet.width/32)
-                else side.cross(b.subtract(a)).normalize().scale(jet.width/32)
-            var used = 0.0
-            while (used<length-1e-6) {
-                val len = minOf(1.0-phase,length-used)
-                val from = a.lerp(b,used/length); val to = a.lerp(b,(used+len)/length)
-                fun strip(v: Vec3) = quad(from.subtract(v),from.add(v),to.add(v),to.subtract(v),phase,phase+len,true,
-                    curtain=curtain,x0=(jet.x-jet.width*.5)/16,x1=(jet.x+jet.width*.5)/16,
-                    t0=(t+(next-t)*used/length)/16,t1=(t+(next-t)*(used+len)/length)/16,launch=abs(jet.dz))
-                strip(side)
-                if (!jet.sheet && near) strip(cross)
-                phase = (phase+len).mod(1.0); used+=len
-            }
-            a=b; t=next
+    /** A patch covers one block. Stay inside its 16px tile at all four corners. */
+    fun foam(p: Vec3, packedLight: Int, seed: Int, alpha: Int) {
+        val sprite = atlas.apply(FOAM)
+        val frame = ((time.toLong()+seed) shr 1).toInt() and 3
+        val u = (frame and 1)*.5f
+        val v = (frame shr 1)*.5f
+        val color = (alpha shl 24) or 0xffffff
+        for (i in 0..3) {
+            val corner = (i+(seed ushr 3)) and 3
+            val x = if (i < 2) -.5f else .5f
+            val z = if (i == 0 || i == 3) -.5f else .5f
+            val tu = u + if (corner < 2) .001f else .499f
+            val tv = v + if (corner == 0 || corner == 3) .001f else .499f
+            out.addVertex(pose,p.x.toFloat()+x,p.y.toFloat(),p.z.toFloat()+z)
+                .setColor(color).setUv(sprite.getU(tu),sprite.getV(tv))
+                .setOverlay(overlay).setLight(packedLight).setNormal(pose,0f,1f,0f)
         }
     }
+
+    /** Three adjoining sections. Share the same time fraction at the seams. */
+    fun whirlpool(arc: WhirlpoolArc, x: Double, z: Double, alpha: Int) {
+        val sprite = atlas.apply(WHIRLPOOL)
+        val f = time-kotlin.math.floor(time)
+        val color = (alpha shl 24) or 0xffffff
+        val y = (-1.0/9+.013).toFloat()
+        fun edge(i: Int, outer: Boolean) {
+            val a = arc.from[i]
+            val b = arc.to[i]
+            val dx = if (outer) a.outerX+(b.outerX-a.outerX)*f else a.innerX+(b.innerX-a.innerX)*f
+            val dz = if (outer) a.outerZ+(b.outerZ-a.outerZ)*f else a.innerZ+(b.innerZ-a.innerZ)*f
+            val u = (.5 + (i.toDouble()/WhirlpoolArc.SEGMENTS-.5)*arc.extent).coerceIn(.001,.999)
+            val v = arc.row*.25f + if (outer) .249f else .001f
+            out.addVertex(pose,(x+dx).toFloat(),y,(z+dz).toFloat())
+                .setColor(color).setUv(sprite.getU(u.toFloat()),sprite.getV(v))
+                .setOverlay(overlay).setLight(light).setNormal(pose,0f,1f,0f)
+        }
+        for (i in 0 until WhirlpoolArc.SEGMENTS) if (arc.mask and (1 shl i) != 0) {
+            edge(i,false)
+            edge(i+1,false)
+            edge(i+1,true)
+            edge(i,true)
+        }
+    }
+
+    fun stream(jet: Jet, face: Direction, end: Double, near: Boolean, port: NozzleMotion.Port? = null) {
+        if (!jet.sheet) {
+            val jetRenderer = renderer ?: JetRenderer(pose,out,light,overlay,baseRgb).also { renderer = it }
+            jetRenderer.mesh.stream(jet,face,end,time,near,port)
+            return
+        }
+        val curtain = WaterFlecks.Curtain(0,time)
+        var phase = (-time/12).mod(1.0)
+        var t = .0
+        var a = ParkworkFlow.point(jet,t,face)
+        val side = Vec3(-face.stepZ.toDouble(),.0,face.stepX.toDouble()).scale(jet.width/32)
+        while (t < end) {
+            val next = minOf(end,t+if (jet.dy > 0) 1.0 else 2.0)
+            val b = ParkworkFlow.point(jet,next,face)
+            val length = a.distanceTo(b)
+            var used = .0
+            while (used < length-1e-6) {
+                val len = minOf(1.0-phase,length-used)
+                val from = a.lerp(b,used/length)
+                val to = a.lerp(b,(used+len)/length)
+                quad(from.subtract(side),from.add(side),to.add(side),to.subtract(side),phase,phase+len,true,
+                    curtain=curtain,x0=(jet.x-jet.width*.5)/16,x1=(jet.x+jet.width*.5)/16,
+                    t0=(t+(next-t)*used/length)/16,t1=(t+(next-t)*(used+len)/length)/16,launch=abs(jet.dz))
+                phase = (phase+len).mod(1.0)
+                used+=len
+            }
+            a=b
+            t=next
+        }
+    }
+
     private fun point(x: Double, y: Double, z: Double, face: Direction) =
         Vec3(.5-(x*face.stepZ+z*face.stepX)/16,y/16,.5+(x*face.stepX-z*face.stepZ)/16)
 
@@ -232,6 +280,8 @@ internal class WaterRibbons(private val pose: PoseStack.Pose, buffers: MultiBuff
         wing(0,-1,.5-r-box.minZ); wing(0,1,box.maxZ-.5-r)
     }
     companion object {
+        private val WHIRLPOOL = ResourceLocation.fromNamespaceAndPath(CreateWaterparked.ID,"block/park_whirlpool")
+        private val FOAM = ResourceLocation.fromNamespaceAndPath(CreateWaterparked.ID,"block/park_foam")
         /** Color-only entity-translucent pass drawn after vanilla translucent terrain so pool water remains visible behind curtains. */
         val TRANSLUCENT_COLOR_ONLY: RenderType = RenderType.create(
             "create_waterparked:parkwork_water_translucent",

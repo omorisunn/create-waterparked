@@ -1,5 +1,8 @@
 package net.omori_sunny.create_waterparked.game.flow.solver
 
+import com.simibubi.create.content.trains.track.BezierConnection
+import dev.ryanhcode.sable.Sable
+import net.minecraft.core.BlockPos
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
@@ -7,11 +10,14 @@ import net.omori_sunny.create_waterparked.config.ModConfig
 import net.omori_sunny.create_waterparked.content.waterslide.*
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry.Frame
-import net.omori_sunny.create_waterparked.game.SlideProfile
+import net.omori_sunny.create_waterparked.game.TubePolygon
+import net.omori_sunny.create_waterparked.game.physics.SlideSpaceAccess
+import net.omori_sunny.create_waterparked.game.physics.SubSlideSpaceAccess
+import net.omori_sunny.create_waterparked.game.physics.ContraptionSlideSpaceAccess
 import net.omori_sunny.create_waterparked.game.flow.api.SlideAnchorLiftContract as Lift
 import kotlin.math.*
 
-/** Unwrapped surface coordinates in blocks. Only the curved skins share vertex normals. */
+/** Unwrapped surface coordinates in blocks. Adjacent facets share UVs but keep their own normals. */
 data class SupportUV(val u: Double, val v: Double, val normal: Vec3? = null)
 data class SupportChart(val a: SupportUV, val b: SupportUV, val c: SupportUV, val d: SupportUV, val endCap: Boolean = false)
 
@@ -20,7 +26,7 @@ data class SupportFace @JvmOverloads constructor(val part: WaterslideSupportPart
     val c: Vec3, val d: Vec3, val chart: SupportChart? = null) {
     fun hit(from: Vec3,to: Vec3): SupportHit? {
         val delta = to.subtract(from)
-        fun triangle(y: Vec3,z: Vec3): SupportHit? {
+        fun triangle(y: Vec3,z: Vec3, second: Boolean): SupportHit? {
             val u = y.subtract(a); val v = z.subtract(a)
             val cross = delta.cross(v); val det = u.dot(cross)
             if (abs(det) < 1e-12) return null
@@ -32,14 +38,17 @@ data class SupportFace @JvmOverloads constructor(val part: WaterslideSupportPart
             if (t <= 1e-7 || t > 1.0) return null
             val raw = u.cross(v)
             val normal = raw.scale((if (det < 0) -1.0 else 1.0) / raw.length())
-            return SupportHit(this,t,from.lerp(to,t),normal)
+            // a,b belong to one ring and c,d to the next. Keep their
+            // barycentric weight even when the face is tapered or twisted.
+            return SupportHit(this,t,from.lerp(to,t),normal,(if (second) x+f else f).coerceIn(.0,1.0))
         }
-        val first = triangle(b,c) ?: return triangle(c,d)
-        val second = triangle(c,d) ?: return first
+        val first = triangle(b,c,false) ?: return triangle(c,d,true)
+        val second = triangle(c,d,true) ?: return first
         return if (first.fraction < second.fraction) first else second
     }
 }
-data class SupportHit(val face: SupportFace,val fraction: Double,val point: Vec3,val normal: Vec3)
+data class SupportHit @JvmOverloads constructor(val face: SupportFace,val fraction: Double,val point: Vec3,
+                                                val normal: Vec3,val along: Double = .0)
 
 object SupportGeometry {
     private val bracket = WaterslideSupportPart.BRACKET
@@ -51,7 +60,18 @@ object SupportGeometry {
     @JvmStatic fun pick(faces: List<SupportFace>,from: Vec3,to: Vec3): SupportHit? =
         faces.asSequence().mapNotNull { it.hit(from,to) }.minByOrNull { it.fraction }
 
-    @JvmStatic fun build(level: Level,be: WaterslideAnchorBlockEntity): List<SupportFace> {
+    @JvmStatic @JvmOverloads
+    fun build(level: Level, be: WaterslideAnchorBlockEntity, sides: Int = TubePolygon.DEFAULT_SIDES): List<SupportFace> =
+        build(level, be, sides, WaterslideAnchorBlockEntity::sectorConfigFor) { curve ->
+            SupportTube.frames(level, curve, SlideCurveGeometry.radiusAt(level, curve.bePositions.first),
+                SlideCurveGeometry.radiusAt(level, curve.bePositions.second), Sable.HELPER.getContaining(be) != null)
+        }
+
+    // Only the editor substitutes proposed frames and sectors. Authoritative
+    // support hits always use committed anchor state.
+    internal fun build(level: Level, be: WaterslideAnchorBlockEntity, sides: Int,
+                       sectors: (WaterslideAnchorBlockEntity, BlockPos) -> WaterslideSectorConfig,
+                       frames: (BezierConnection) -> List<Frame>): List<SupportFace> {
         if (!be.isSupportVisible(beam)) return emptyList()
         val foot = Lift.supportFoot(be.blockPos,be.mountingFace)
         val n = Vec3.atLowerCornerOf(be.mountingFace.normal)
@@ -61,12 +81,11 @@ object SupportGeometry {
             val bc = if (raw.isPrimary) raw else raw.secondary()
             if (!WaterslideTrackMaterials.isWaterslide(bc)) continue
             val a = bc.bePositions.first; val b = bc.bePositions.second
-            val config = (level.getBlockEntity(a) as? WaterslideAnchorBlockEntity)?.sectorConfigFor(b) ?: continue
-            val base = SlideCurveGeometry.sampleFrames(level,bc,SlideCurveGeometry.radiusAt(level,a),
-                SlideCurveGeometry.radiusAt(level,b),.25,false)
+            val config = sectors(level.getBlockEntity(a) as? WaterslideAnchorBlockEntity ?: continue, b)
+            val base = frames(bc)
             legs += (if (be.blockPos == a) base else base.asReversed()) to config
         }
-        return assemble(foot, n, legs, ModConfig.wallThickness().toDouble())
+        return assemble(foot, n, legs, ModConfig.wallThickness().toDouble(), sides)
     }
 
     private class Corner(val p: Vec3, val uv: SupportUV)
@@ -75,7 +94,8 @@ object SupportGeometry {
 
     /** Frames retain the primary frame axes, even when traversed from the secondary end. */
     internal fun assemble(foot: Vec3, n: Vec3, legs: List<Pair<List<Frame>, WaterslideSectorConfig>>,
-                          wall: Double): List<SupportFace> {
+                          wall: Double, sides: Int = TubePolygon.DEFAULT_SIDES): List<SupportFace> {
+        require(sides in TubePolygon.allowedSides)
         val faces = ArrayList<SupportFace>()
         val outside = ArrayList<SupportFace>()
         val inside = ArrayList<SupportFace>()
@@ -86,11 +106,6 @@ object SupportGeometry {
             if (ring.size < 2) null else strip(ring).takeIf { it.size >= 2 }?.let { it to config }
         }
         if (strips.isEmpty()) return emptyList()
-        // Use one grid at a shared mouth. Bound chord sag so the inner skin clears large tubes.
-        val r = strips.maxOf { (strip, _) -> strip.maxOf {
-            Lift.outerRadius(it.radius.toDouble(), wall, it.maxMultiplier.toDouble())
-        } } + Lift.BRACKET_GAP + Lift.BRACKET_THICKNESS
-        val step = min(Math.toRadians(5.0), 2 * acos(1 - Lift.CHORD_ERROR / r))
         val referenceTangent = strips[0].first[0].tangent
         for ((strip, config) in strips) {
             val start = strip.first()
@@ -99,31 +114,63 @@ object SupportGeometry {
             // Traversal decides winding. The primary tangent decides the sense of increasing
             // ring angle, which must agree at both sides of a shared anchor.
             val arcSign = if (start.tangent.dot(referenceTangent) < 0.0) -1.0 else 1.0
-            for ((lo, hi) in arcs(config, down)) {
-                val steps = 2 * ceil((hi - lo) / (2 * step)).toInt().coerceAtLeast(1)
-                val angles = DoubleArray(steps + 1) { lo + (hi - lo) * it / steps }
-                val outer = skin(strip, angles, wall, arcSign, true)
-                val inner = skin(strip, angles, wall, arcSign, false)
+            for (arc in SupportTube.arcs(config, down, sides)) {
+                val steps = arc.lastIndex
+                val outer = skin(strip, arc, wall, arcSign, true)
+                val inner = skin(strip, arc, wall, arcSign, false)
                 val mid = strip.indices.minBy { abs(strip[it].center.distanceTo(start.center) - Lift.BRACKET_LENGTH / 2) }
-                val j = angles.indices.minBy { outer[mid][it].p.distanceToSqr(foot) }
                 fun seat(i: Int): Seat {
-                    val contact = outer[i][j]
-                    return Seat(contact.p, contact.uv.normal!!.scale(-1.0), strip[i].tangent.cross(strip[i].radial(angles[j])))
+                    // The nearest point may be in the middle of a wide facet.
+                    // Snapping to a vertex would pull the post sideways.
+                    val frame = strip[i]
+                    val row = outer[i]
+                    val towards = foot.subtract(frame.center)
+                    val across = frame.tangent.cross(towards).normalize()
+                    var best = Double.POSITIVE_INFINITY
+                    var point = row.first().p
+                    var inward = frame.center.subtract(point).normalize()
+                    for (j in 0 until steps) {
+                        val a = row[j].p
+                        val edge = row[j+1].p.subtract(a)
+                        if (edge.lengthSqr() < 1e-14) continue
+                        // Project from the tube centre towards the mount. At a
+                        // symmetric corner both incident faces share this seat.
+                        val span = edge.dot(across)
+                        val t = if (abs(span) > 1e-10)
+                            (frame.center.subtract(a).dot(across) / span).coerceIn(.0, 1.0)
+                        else (foot.subtract(a).dot(edge) / edge.lengthSqr()).coerceIn(.0, 1.0)
+                        val contact = a.add(edge.scale(t))
+                        val distance = if (across.lengthSqr() > .0) abs(contact.subtract(frame.center).dot(across))
+                            else contact.distanceToSqr(foot)
+                        if (distance >= best) continue
+                        best = distance
+                        point = contact
+                        inward = if (t < 1e-6 || t > 1.0 - 1e-6) frame.center.subtract(point).normalize()
+                            else frame.tangent.cross(edge).normalize()
+                    }
+                    return Seat(point, inward, inward.cross(frame.tangent))
                 }
                 seats += seat(mid)
                 rims += seat(0)
                 rims += seat(strip.lastIndex)
 
-                fun quad(a: Corner, b: Corner, c: Corner, d: Corner, flip: Boolean, cap: Boolean = false): SupportFace {
+                fun quad(a: Corner, b: Corner, c: Corner, d: Corner, flip: Boolean,
+                         cap: Boolean = false, skin: Boolean = false): SupportFace {
                     val y = if (reverse != flip) d else b
                     val w = if (reverse != flip) b else d
-                    return SupportFace(bracket, a.p, y.p, c.p, w.p, SupportChart(a.uv, y.uv, c.uv, w.uv, cap))
+                    val normal = if (skin) {
+                        // Vec3.normalize zeroes small areas on short end cuts.
+                        val cross = c.p.subtract(a.p).cross(w.p.subtract(y.p))
+                        cross.scale(1.0 / max(1e-15, cross.length()))
+                    } else null
+                    fun uv(v: Corner) = if (normal != null) v.uv.copy(normal = normal) else v.uv
+                    return SupportFace(bracket, a.p, y.p, c.p, w.p, SupportChart(uv(a), uv(y), uv(c), uv(w), cap))
                 }
                 for (i in 0 until strip.lastIndex) {
                     val o = outer[i]; val p = outer[i+1]; val h = inner[i]; val q = inner[i+1]
                     for (k in 0 until steps) {
-                        outside += quad(o[k], o[k+1], p[k+1], p[k], false)
-                        inside += quad(h[k], h[k+1], q[k+1], q[k], true)
+                        outside += quad(o[k], o[k+1], p[k+1], p[k], false, skin = true)
+                        inside += quad(h[k], h[k+1], q[k+1], q[k], true, skin = true)
                     }
                     for (k in intArrayOf(0, steps)) {
                         fun side(pt: Corner, u: Double) = Corner(pt.p, SupportUV(u, pt.uv.v))
@@ -152,8 +199,9 @@ object SupportGeometry {
         for (cap in startCaps) faces += cap
         faces += outside
         faces += inside
+        val bores = legs.map { (ring, config) -> Bore(ring, config, sides) }
         for (group in listOf(seats, rims)) for (seat in group.sortedBy { it.point.distanceToSqr(foot) }) {
-            if (FootCut.entries.any { addBeam(faces, outside, inside, foot, n, seat, legs, it) }) return faces
+            if (FootCut.entries.any { addBeam(faces, outside, inside, foot, n, seat, bores, it) }) return faces
         }
         // If the edited tube itself crosses the mount, do not run a post through the bore.
         return faces
@@ -171,67 +219,53 @@ object SupportGeometry {
         }
     }
 
-    private fun strip(ring: List<Frame>): List<Frame> {
-        var length = 0.0
-        val strip = arrayListOf(ring.first())
+    /** At the half-block cut, interpolate the wall vertices themselves.
+     * Interpolating an orientation and drawing a new ring would leave a gap
+     * at the end of a bent, banked or tapered bracket. */
+    private class Slice(val a: Frame, val b: Frame = a, val t: Double = .0) {
+        val center = if (a === b) a.center else a.center.lerp(b.center, t)
+        val tangent = if (a === b) a.tangent else a.tangent.lerp(b.tangent, t).normalize()
+        val lateral = if (a === b) a.lateral else a.up.lerp(b.up, t).cross(tangent).normalize()
+        val up = if (a === b) a.up else tangent.cross(lateral)
+
+        fun at(node: SupportTube.RimPoint, extra: Double, wall: Double): Vec3 {
+            val from = node.at(a, extra, wall)
+            return if (a === b) from else from.lerp(node.at(b, extra, wall), t)
+        }
+    }
+
+    private fun strip(ring: List<Frame>): List<Slice> {
+        var remaining = Lift.BRACKET_LENGTH
+        val strip = arrayListOf(Slice(ring.first()))
         for (i in 1..ring.lastIndex) {
-            val p = ring[i-1]; val q = ring[i]; val ds = p.center.distanceTo(q.center)
+            val p = ring[i-1]; val q = ring[i]
+            val ds = p.center.distanceTo(q.center)
             if (ds <= 1e-8) continue
-            val t = min(1.0, (Lift.BRACKET_LENGTH - length) / ds)
-            val tangent = p.tangent.lerp(q.tangent, t).normalize()
-            val lat = p.up.lerp(q.up, t).cross(tangent).normalize()
-            strip += Frame(p.t + (q.t - p.t) * t.toFloat(), p.center.lerp(q.center, t), tangent, lat, tangent.cross(lat),
-                (p.radius + (q.radius - p.radius) * t).toFloat(), SlideProfile.blendShared(p.profile, q.profile, t.toFloat()))
-            length += t * ds
-            if (length >= Lift.BRACKET_LENGTH - 1e-7) break
+            if (ds > remaining + 1e-7) {
+                strip += Slice(p, q, remaining / ds)
+                break
+            }
+            strip += Slice(q)
+            remaining -= ds
+            if (remaining < 1e-7) break
         }
         return strip
     }
 
-    /** Join contiguous material sectors, including across 0 degrees. Only OPEN gaps get side caps. */
-    private fun arcs(config: WaterslideSectorConfig, down: Double): List<Pair<Double, Double>> {
-        val pieces = ArrayList<Pair<Double, Double>>()
-        for (placed in WaterslideSectorLayout.place(config)) {
-            if (placed.sector.material == SectorMaterial.OPEN) continue
-            val width = Math.toRadians((placed.endAngle - placed.startAngle).toDouble())
-            val first = unwrap(Math.toRadians(placed.startAngle.toDouble()), down)
-            for (turn in -1..1) {
-                val lo = max(first + turn*2*PI, down - PI/3)
-                val hi = min(first + turn*2*PI + width, down + PI/3)
-                if (hi > lo + 1e-6) pieces += lo to hi
-            }
-        }
-        val merged = ArrayList<Pair<Double, Double>>()
-        for ((lo, hi) in pieces.sortedBy { it.first }) {
-            val last = merged.lastOrNull()
-            if (last == null || lo > last.second + 1e-6) merged += lo to hi
-            else merged[merged.lastIndex] = last.first to max(last.second, hi)
-        }
-        return merged
-    }
-
-    /** One continuous chart per skin. Measure each generator independently on a bend and anchor U
-     * at the arc centre so changing radius does not drag the whole pattern to one side. */
-    private fun skin(strip: List<Frame>, angles: DoubleArray, wall: Double, arcSign: Double, outer: Boolean): Array<Array<Corner>> {
+    /** One texture repeat per block measured along the actual polygon edges.
+     * Anchor the U coordinate at the centre, including on asymmetric cuts. */
+    private fun skin(strip: List<Slice>, arc: List<SupportTube.RimPoint>, wall: Double,
+                     arcSign: Double, outer: Boolean): Array<Array<Corner>> {
         val extra = Lift.BRACKET_GAP + if (outer) Lift.BRACKET_THICKNESS else 0.0
-        val points = Array(strip.size) { i -> Array(angles.size) { j -> strip[i].at(angles[j], extra, wall) } }
-        val length = DoubleArray(angles.size)
+        val points = Array(strip.size) { i -> Array(arc.size) { j -> strip[i].at(arc[j], extra, wall) } }
+        val length = DoubleArray(arc.size)
         return Array(strip.size) { i ->
             val row = points[i]
-            val arc = DoubleArray(angles.size)
-            for (j in 1..angles.lastIndex) {
-                val ds = if (strip[i].profile == null) (angles[j] - angles[j-1]) * row[j].distanceTo(strip[i].center)
-                    else row[j].distanceTo(row[j-1])
-                arc[j] = arc[j-1] + ds
-            }
-            Array(angles.size) { j ->
+            val u = DoubleArray(arc.size)
+            for (j in 1..arc.lastIndex) u[j] = u[j-1] + row[j].distanceTo(row[j-1])
+            Array(arc.size) { j ->
                 if (i > 0) length[j] += row[j].distanceTo(points[i-1][j])
-                val across = row[min(j+1, row.lastIndex)].subtract(row[max(j-1, 0)])
-                val along = points[min(i+1, points.lastIndex)][j].subtract(points[max(i-1, 0)][j])
-                val radial = strip[i].radial(angles[j])
-                val normal = across.cross(along).normalize().let { if (it.lengthSqr() == 0.0) radial else it }
-                val oriented = if ((normal.dot(radial) > 0) == outer) normal else normal.scale(-1.0)
-                Corner(row[j], SupportUV(.5 + arcSign * (arc[j] - arc[angles.lastIndex / 2]), length[j], oriented))
+                Corner(row[j], SupportUV(.5 + arcSign * (u[j] - u.last() * .5), length[j]))
             }
         }
     }
@@ -270,7 +304,7 @@ object SupportGeometry {
     }
 
     private fun addBeam(faces: MutableList<SupportFace>, outer: List<SupportFace>, inner: List<SupportFace>,
-                        foot: Vec3, n: Vec3, seat: Seat, legs: List<Pair<List<Frame>, WaterslideSectorConfig>>,
+                        foot: Vec3, n: Vec3, seat: Seat, legs: List<Bore>,
                         footCut: FootCut): Boolean {
         val delta = seat.point.subtract(foot)
         val height = delta.dot(n)
@@ -330,20 +364,41 @@ object SupportGeometry {
         return true
     }
 
-    /** An edited, descending leg can pass through the mount itself, beyond the end of the strap.
-     * Require a separating plane between the prism and every nearby pair of bore rings. The
-     * support function of a tilted circle in direction d is R * |d cross tangent|. */
-    private fun clearsTube(legs: List<Pair<List<Frame>, WaterslideSectorConfig>>, base: Vec3,
-                           points: List<Vec3>, cut: Vec3): Boolean {
+    // Include the nominal bore across open gaps so a post cannot bridge
+    // the rider's path. A polygon's extreme projection lies at a vertex.
+    private class Bore(val ring: List<Frame>, config: WaterslideSectorConfig, sides: Int) {
+        private class Vertex(val deg: Float) {
+            val x = cos(Math.toRadians(deg.toDouble()))
+            val y = sin(Math.toRadians(deg.toDouble()))
+        }
+
+        private val vertices = buildList {
+            for (sector in WaterslideSectorLayout.place(config))
+                TubePolygon.visit(WaterslideSectorLayout.normalize(sector.startAngle),
+                    sector.endAngle - sector.startAngle, sides) { lo, _, _, _, _, _ -> add(Vertex(lo)) }
+        }
+
+        fun extent(f: Frame, d: Vec3): Double {
+            val x = -d.dot(f.lateral)
+            val y = -d.dot(f.up)
+            var extreme = .0
+            for (v in vertices) extreme = max(extreme, (x * v.x + y * v.y) * f.wallMultiplier(v.deg))
+            return extreme * Lift.innerRadius(f.radius.toDouble())
+        }
+    }
+
+    /** Require a separating plane between the prism and every nearby pair
+     * of bore rings, including the part beyond the saddle. */
+    private fun clearsTube(legs: List<Bore>, base: Vec3, points: List<Vec3>, cut: Vec3): Boolean {
         val reach = points.maxOf { it.length() }
-        for ((ring, _) in legs) for (i in 1..ring.lastIndex) {
-            val p = ring[i-1]; val q = ring[i]
+        for (bore in legs) for (i in 1..bore.ring.lastIndex) {
+            val p = bore.ring[i-1]; val q = bore.ring[i]
             val a = p.center.subtract(base); val b = q.center.subtract(base)
             val ra = Lift.innerRadius(p.radius.toDouble(), p.maxMultiplier.toDouble())
             val rb = Lift.innerRadius(q.radius.toDouble(), q.maxMultiplier.toDouble())
             if (a.length() > reach + max(ra, rb) + a.distanceTo(b)) continue
             fun separated(d: Vec3): Boolean {
-                val low = min(a.dot(d) - p.boreExtent(d, ra), b.dot(d) - q.boreExtent(d, rb))
+                val low = min(a.dot(d) - bore.extent(p, d), b.dot(d) - bore.extent(q, d))
                 return points.all { it.dot(d) < low }
             }
             if (separated(cut) || separated(p.tangent) || separated(q.tangent.scale(-1.0))) continue
@@ -355,37 +410,44 @@ object SupportGeometry {
         return true
     }
 
-    private fun Frame.boreExtent(d: Vec3, maxRadius: Double): Double {
-        val r = profile ?: return maxRadius * d.cross(tangent).length()
-        val towards = atan2(-d.dot(up), -d.dot(lateral))
-        val step = 2 * PI / r.size
-        var extent = 0.0
-        // Bound the projection of each linearly interpolated profile interval, not the circle
-        // through its largest lobe (which would rule out supports on the short side of an oval).
-        for (j in r.indices) {
-            val delta = abs(unwrap((j + .5) * step, towards) - towards)
-            val projection = cos(max(0.0, delta - step * .5))
-            extent = max(extent, projection * max(r[j], r[(j+1) % r.size]))
+    /** Only the broad phase uses the hydraulic samples. A circular proxy in
+     * front of a flat wall would hide the middle of the bracket from clicks. */
+    internal fun wallBlocks(edge: FrozenEdge, from: Vec3, to: Vec3, sides: Int, access: SlideSpaceAccess): Boolean {
+        val ray = AABB(from, to).inflate(1e-5)
+        val wall = ModConfig.wallThickness().toDouble()
+        fun overlaps(p: Frame, q: Frame): Boolean {
+            val r = (max(p.radius, q.radius) + wall) * max(p.maxMultiplier, q.maxMultiplier)
+            return AABB(p.center, q.center).inflate(r).intersects(ray)
         }
-        return Lift.innerRadius(radius.toDouble()) * extent * d.cross(tangent).length()
-    }
-
-    /** Test only segments near the ray, and never close an OPEN sector with a proxy cylinder. */
-    internal fun wallBlocks(edge: FrozenEdge,from: Vec3,to: Vec3): Boolean {
-        val ray = AABB(from,to).inflate(1e-5)
-        for (i in 1..edge.frames.lastIndex) {
-            val p = edge.frames[i-1]; val q = edge.frames[i]
-            val wall = ModConfig.wallThickness().toDouble()
-            val r = (max(p.radius,q.radius)+wall)*max(p.maxMultiplier,q.maxMultiplier)
-            if (!AABB(p.center,q.center).inflate(r).intersects(ray)) continue
+        if ((1..edge.frames.lastIndex).none { overlaps(edge.frames[it-1], edge.frames[it]) }) return false
+        val a = BlockPos.of(edge.key.primaryStart)
+        val b = BlockPos.of(edge.key.primaryEnd)
+        val anchor = access.getBlockEntity(a) as? WaterslideAnchorBlockEntity
+        val curve = anchor?.anchorPeerCurvesView?.get(b)
+        val frames = if (curve == null || access is ContraptionSlideSpaceAccess) edge.frames else
+            SupportTube.frames(access.level, if (curve.isPrimary) curve else curve.secondary(),
+                SlideCurveGeometry.radiusAt(access, a), SlideCurveGeometry.radiusAt(access, b),
+                access is SubSlideSpaceAccess, lips = true)
+        for (i in 1..frames.lastIndex) {
+            val p = frames[i-1]; val q = frames[i]
+            if (!overlaps(p, q)) continue
             for (sector in edge.placed) {
                 if (sector.sector.material == SectorMaterial.OPEN) continue
-                val start = Math.toRadians(sector.startAngle.toDouble())
-                val width = Math.toRadians((sector.endAngle-sector.startAngle).toDouble())
-                val count = ceil(width*24/PI).toInt().coerceIn(1,96)
-                for (k in 0 until count) {
-                    val a = start+width*k/count; val b = start+width*(k+1)/count
-                    if (SupportFace(bracket,p.at(a,.0),p.at(b,.0),q.at(b,.0),q.at(a,.0)).hit(from,to) != null) return true
+                TubePolygon.visit(WaterslideSectorLayout.normalize(sector.startAngle),
+                    sector.endAngle - sector.startAngle, sides) { lo, hi, u, v, _, _ ->
+                    val x = Math.toRadians(lo.toDouble())
+                    val y = Math.toRadians(hi.toDouble())
+                    fun hit(a: Vec3, b: Vec3, c: Vec3, d: Vec3) = SupportFace(bracket, a, b, c, d).hit(from, to) != null
+                    val a0 = p.at(x, .0, wall); val a1 = p.at(y, .0, wall)
+                    val b0 = q.at(x, .0, wall); val b1 = q.at(y, .0, wall)
+                    if (hit(a0,a1,b1,b0)) return true
+                    val c0 = p.at(x, .0, .0); val c1 = p.at(y, .0, .0)
+                    val d0 = q.at(x, .0, .0); val d1 = q.at(y, .0, .0)
+                    if (hit(c0,c1,d1,d0)) return true
+                    if (edge.placed.size > 1 && u <= 1e-6f && hit(a0,c0,d0,b0)) return true
+                    if (edge.placed.size > 1 && v >= .999999f && hit(a1,c1,d1,b1)) return true
+                    if (i == 1 && hit(a0,a1,c1,c0)) return true
+                    if (i == frames.lastIndex && hit(b0,b1,d1,d0)) return true
                 }
             }
         }

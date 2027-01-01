@@ -40,15 +40,10 @@ class RollerWorldShaftBlockEntity(type: BlockEntityType<*>, pos: BlockPos, state
         if (world.gameTime == lastDriveGameTime) return
         lastDriveGameTime = world.gameTime
         val id = runId ?: return
-        val sub = SubLevelContainer.getContainer(world)?.getSubLevel(id) as? ServerSubLevel
-        if (sub == null) {
-            // the run is gone from the world, so any bearing we still hold for it is handed back here
-            RollerHingeTilt.forgetRun(id)
-            return
-        }
-        RollerHingeTilt.driveFromShaft(world, sub, getSpeed())
-        val latch = RollerHingeTilt.latchOf(sub)
-        setRunLatch(latch.first, latch.second)
+        // Plot removal already clears the run. A missing plot here can mean that this
+        // shaft was copied into a different dimension from the real driver.
+        val sub = SubLevelContainer.getContainer(world)?.getSubLevel(id) as? ServerSubLevel ?: return
+        RollerHingeTilt.driveFromShaft(world, sub, getSpeed(), this)
     }
 
     // the run's own latch, written by the driver: a real move is the only thing that goes out

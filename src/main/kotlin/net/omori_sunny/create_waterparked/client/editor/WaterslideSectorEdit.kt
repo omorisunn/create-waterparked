@@ -38,10 +38,8 @@ import net.omori_sunny.create_waterparked.network.WaterslideSectorBlockEditPaylo
 import net.omori_sunny.create_waterparked.network.WaterslideSectorEditPayload
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.MultiBufferSource
-import net.minecraft.ChatFormatting
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.util.Mth
 import net.minecraft.world.phys.AABB
@@ -79,11 +77,14 @@ object WaterslideSectorEdit {
 
     private var drag: Drag? = null
     private var pendingBlockAnchor: BlockPos? = null
-    private var lastTargetState = 0
-    private var lastTargetPos: BlockPos? = null
 
-    fun previewConfigFor(a: BlockPos, b: BlockPos): WaterslideSectorConfig? =
-        drag?.takeIf { it.pick.key == curveKey(a, b) }?.preview
+    fun previewConfigFor(a: BlockPos, b: BlockPos): WaterslideSectorConfig? {
+        val current = drag ?: return null
+        val key = current.pick.key
+        val first = a.asLong()
+        val second = b.asLong()
+        return if (key.first == minOf(first, second) && key.second == maxOf(first, second)) current.preview else null
+    }
 
     private var pendingSlot = -1
     private var pendingItem: net.minecraft.world.item.ItemStack? = null
@@ -107,14 +108,13 @@ object WaterslideSectorEdit {
             pendingSlot = player.inventory.selected
             pendingItem = player.mainHandItem.copyWithCount(1)
             showPendingBox(level,pos)
-            player.displayClientMessage(Component.translatable("create_waterparked.sector.select_second").withStyle(ChatFormatting.YELLOW),true)
             return true
         }
         if (pos == pending) { clearPending(level); return true }
         val action = if (blockId == null) SectorEditAction.ADD_OPEN else SectorEditAction.ADD_BLOCK
         val curve = if (pos != null) findCurveByAnchors(level,pending,pos) else wall?.curve
         if (curve == null || pending != curve.bePositions.first && pending != curve.bePositions.second) {
-            player.displayClientMessage(Component.translatable("create_waterparked.track.must_attach_to_slide_anchors").withStyle(ChatFormatting.RED),true)
+            WaterparkedToolArbiter.invalid(mc)
             return true
         }
         sendSector(level,curve,action,if (pos == null) wall?.angle ?: return false else 0f,blockId)
@@ -165,8 +165,6 @@ object WaterslideSectorEdit {
         Outliner.getInstance().remove(KEY_PENDING)
         Outliner.getInstance().remove(KEY_TARGET_OK)
         Outliner.getInstance().remove(KEY_TARGET_BAD)
-        lastTargetState = 0
-        lastTargetPos = null
     }
 
     @JvmStatic
@@ -198,38 +196,16 @@ object WaterslideSectorEdit {
     private fun updateTargetPreview(mc: Minecraft, level: Level, pending: BlockPos) {
         val ray = WaterparkedToolRay.current(mc)
         val target = ray?.block?.blockPos?.takeIf { ray.visible(ray.vanilla ?: ray.length) }
-        val valid = target != null &&
-            target != pending &&
-            level.getBlockState(target).block is WaterslideAnchorBlock &&
-            findCurveByAnchors(level, pending, target) != null &&
-            (configForCurve(level, curveKey(pending, target))?.sectors?.size ?: 0) < ModConfig.maxSectors()
-        val state = when {
-            target == null || target == pending -> 0
-            valid -> 1
-            else -> 2
-        }
         Outliner.getInstance().remove(KEY_TARGET_OK)
         Outliner.getInstance().remove(KEY_TARGET_BAD)
-        if (state == 0) {
-            lastTargetState = 0
-            lastTargetPos = null
-            return
-        }
+        if (target == null || target == pending) return
+        val valid = level.getBlockState(target).block is WaterslideAnchorBlock &&
+            findCurveByAnchors(level, pending, target) != null &&
+            (configForCurve(level, curveKey(pending, target))?.sectors?.size ?: 0) < ModConfig.maxSectors()
         showTargetBox(
-            level, target!!,
-            if (state == 1) KEY_TARGET_OK else KEY_TARGET_BAD,
-            if (state == 1) 0xFFFFFF else 0xFF4444
-        )
-        if (lastTargetState == state && lastTargetPos == target) return
-        lastTargetState = state
-        lastTargetPos = target
-        val player = mc.player ?: return
-        player.displayClientMessage(
-            Component.translatable(
-                if (state == 1) "create_waterparked.sector.add_ok"
-                else "create_waterparked.sector.add_fail"
-            ).withStyle(if (state == 1) ChatFormatting.WHITE else ChatFormatting.RED),
-            true
+            level, target,
+            if (valid) KEY_TARGET_OK else KEY_TARGET_BAD,
+            if (valid) 0xFFFFFF else 0xFF4444
         )
     }
 
@@ -293,7 +269,6 @@ object WaterslideSectorEdit {
                 blockId
             )
         )
-        WaterslideEditSounds.playCommitSuccess()
         return true
     }
 
@@ -339,11 +314,7 @@ object WaterslideSectorEdit {
         val key = curveKey(hit.curve.bePositions.getFirst(), hit.curve.bePositions.getSecond())
         val config = configForCurve(level, key)
         if (config != null && config.sectors.size <= 1) {
-            mc.player?.displayClientMessage(
-                Component.translatable("create_waterparked.sector.delete_last")
-                    .withStyle(ChatFormatting.RED),
-                true
-            )
+            WaterparkedToolArbiter.invalid(mc)
             return true
         }
         sendSector(level, hit.curve, SectorEditAction.DELETE, hit.angleDegrees, null)
@@ -371,7 +342,6 @@ object WaterslideSectorEdit {
                 newBlock
             )
         )
-        WaterslideEditSounds.playCommitSuccess()
         return true
     }
 
@@ -429,15 +399,6 @@ object WaterslideSectorEdit {
             val draggingBoundary = active.pick.boundary
             if (anchorGlobal.asLong() != key.first && anchorGlobal.asLong() != key.second) return clear()
             val curve = findCurve(level, key) ?: return clear()
-            if (draggingBoundary && level.gameTime % 20 == 0L) {
-                player.displayClientMessage(
-                    Component.translatable(
-                        "create_waterparked.track.sector_boundary_snap_hint",
-                        Component.literal("[${AllKeys.ALT_MODIFIER.getBoundKey()}]")
-                    ),
-                    true
-                )
-            }
             val targetAngle = angleFromDrag(level, anchorGlobal, curve, eye, view)
             if (targetAngle == null || !targetAngle.isFinite()) {
                 if (!useDown) {
@@ -472,7 +433,6 @@ object WaterslideSectorEdit {
                 }
                 PacketDistributor.sendToServer(edit)
                 if (!draggingBoundary) animatedAngles[key to active.pick.sectorId] = active.angle
-                WaterslideEditSounds.playCommitSuccess()
             }
         }
     }
@@ -532,9 +492,10 @@ object WaterslideSectorEdit {
         poseStack.pushPose()
 
         val live = anchorOpeningFrame(level, anchorGlobal)
-        val centerPlot = live?.center ?: CoasterAnchorpointBlockEntity.worldCenter(level, anchorGlobal)
+        val centerPlot = WaterslideRadiusEdit.previewCenter(level,anchorGlobal)
+            ?: live?.center ?: CoasterAnchorpointBlockEntity.worldCenter(level, anchorGlobal)
         val framePlot = live?.let { CircleFrame(it.lateral, it.up) } ?: anchorFrame(level, be)
-        val ringRadius = be.radius + CONTROL_RING_OFFSET
+        val ringRadius = WaterslideRadiusEdit.radiusAt(level,anchorGlobal,be.radius) + CONTROL_RING_OFFSET
         val strips = bufferSource.getBuffer(WaterslideEditorRenderTypes.COLORED_QUADS)
         val center = CoasterAnchorClientSpace.toRenderWorld(level, anchorGlobal, centerPlot)
         val frame = CircleFrame(
@@ -598,10 +559,11 @@ object WaterslideSectorEdit {
             val placed = WaterslideSectorLayout.place(config)
             val t = if (primary.bePositions.getFirst() == anchor) 0f else 1f
             val live = anchorOpeningFrame(level, anchor)
-            val center = live?.center ?: CoasterAnchorpointBlockEntity.worldCenter(level, anchor)
+            val center = WaterslideRadiusEdit.previewCenter(level,anchor)
+                ?: live?.center ?: CoasterAnchorpointBlockEntity.worldCenter(level, anchor)
             val lateral = live?.lateral ?: CoasterBezierRailFrames.lateralAt(primary, t, level)
             val up = live?.up ?: CoasterBezierRailFrames.faceUpAt(primary, t, level)
-            val ringRadius = be.radius + CONTROL_RING_OFFSET
+            val ringRadius = WaterslideRadiusEdit.radiusAt(level,anchor,be.radius) + CONTROL_RING_OFFSET
             val key = curveKey(anchor, peer)
             for (p in placed) {
                 val pointKey = key to p.sector.id

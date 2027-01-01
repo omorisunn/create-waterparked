@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    " N ",
+    "SLS",
+    " N "
+  ],
+  "key": {
+    "N": {
+      "item": "create:brass_nugget"
+    },
+    "S": {
+      "item": "create_waterparked:brass_pool_sign"
+    },
+    "L": {
+      "item": "create_waterparked:brass_pool_lamp"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_directory_board",
+    "count": 2
+  }
+}

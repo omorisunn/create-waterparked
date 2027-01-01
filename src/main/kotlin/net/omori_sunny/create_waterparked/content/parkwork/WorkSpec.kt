@@ -3,9 +3,29 @@ package net.omori_sunny.create_waterparked.content.parkwork
 import net.omori_sunny.create_waterparked.content.parkwork.WorkKind.*
 import kotlin.math.*
 
-enum class WorkKind(val baseCapacityMb: Int, val rate: Int) {
+enum class WorkKind(val baseCapacityMb: Int, val rate: Int, val fixture: WaterFixture? = null) {
     TIPPING_BUCKET(2_000,0), SHOWERHEAD(1_000,20), FOUNTAIN_NOZZLE(1_000,25),
-    SPLASH_WHEEL(1_000,50), RETURN_DRAIN(4_000,0), FLUME_SPILLWAY(1_500,40), FLUME(1_000,0)
+    SPLASH_WHEEL(1_000,50), RETURN_DRAIN(4_000,0), FLUME_SPILLWAY(1_500,40), FLUME(1_000,0),
+    BRIDGE_SPOUT(1_000,30,WaterFixture.BRIDGE_SPOUT),
+    SWITCH_SPOUT(1_000,30,WaterFixture.SWITCH_SPOUT),
+    PULSE_GEYSER(1_000,0,WaterFixture.PULSE_GEYSER),
+    INDEX_SPRINKLER(1_000,25,WaterFixture.INDEX_SPRINKLER),
+    RAFT_ARCH(1_000,40,WaterFixture.RAFT_ARCH),
+    DRENCH_TANK(1_000,0,WaterFixture.DRENCH_TANK),
+    ROCKING_TROUGH(500,0,WaterFixture.ROCKING_TROUGH),
+    TIMED_CURTAIN(1_000,0,WaterFixture.TIMED_CURTAIN),
+    SURF_PAD(500,0,WaterFixture.SURF_PAD),
+    SPRAY_RING(1_000,SprayRing.PER_TICK*SprayRing.PORTS,WaterFixture.SPRAY_RING),
+    DIVING_PLATFORM(500,0,WaterFixture.DIVING_PLATFORM),
+    BALL_SPOUT(500,0,WaterFixture.BALL_SPOUT),
+    LIFT_PLATFORM(500,0,WaterFixture.LIFT_PLATFORM),
+    WHIRLPOOL_JET(1_000,5,WaterFixture.WHIRLPOOL_JET),
+    WAVE_MAKER(1_000,0,WaterFixture.WAVE_MAKER),
+    POLO_GOAL(250,0,WaterFixture.POLO_GOAL),
+    SWEEPER_JET(1_000,10,WaterFixture.SWEEPER_JET),
+    WATER_CANNON(250,0,WaterFixture.WATER_CANNON),
+    BUBBLE_LIFT(1_000,8,WaterFixture.BUBBLE_LIFT),
+    MOORING_JET(250,5,WaterFixture.MOORING_JET)
 }
 
 enum class WorkSize(val span: Int) { MEDIUM(1), LARGE(2), JUMBO(3) }
@@ -67,7 +87,13 @@ data class WorkSpec(val kind: WorkKind, val size: WorkSize) {
     fun duration(phase: Phase) = when (phase) {
         Phase.FILL -> 0
         Phase.TIP -> 6+n*2
-        Phase.DUMP -> 10+n*4
+        Phase.DUMP -> when (kind) {
+            LIFT_PLATFORM -> LiftPlatform.TRAVEL
+            PULSE_GEYSER -> 6
+            DRENCH_TANK -> 12
+            ROCKING_TROUGH, TIMED_CURTAIN, SURF_PAD, DIVING_PLATFORM, BALL_SPOUT, POLO_GOAL, WATER_CANNON -> 10
+            else -> 10+n*4
+        }
         Phase.RETURN -> 12+n*3
     }
 
@@ -78,6 +104,10 @@ data class WorkSpec(val kind: WorkKind, val size: WorkSize) {
                 val a = 2*Math.PI*it/count
                 emit(round(radius*cos(a)),round(radius*sin(a)))
             }
+        }
+        if (kind.fixture != null) {
+            addAll(kind.fixture.jets(n))
+            return@buildList
         }
         when (kind) {
             RETURN_DRAIN, FLUME -> Unit
@@ -130,6 +160,9 @@ data class WorkSpec(val kind: WorkKind, val size: WorkSize) {
 fun portion(total: Int, i: Int, count: Int) = total/count + if (i < total%count) 1 else 0
 
 class WorkCycle(val spec: WorkSpec) {
+    internal val sweep = if (spec.kind == SWEEPER_JET) SweepContacts() else null
+    internal val wave = if (spec.kind == WAVE_MAKER) WaveMaker(spec.size.span) else null
+    internal val raftGate = if (spec.kind == RAFT_ARCH) RaftGate() else null
     var layout: SpillwayLayout? = if (spec.expandable) SpillwayLayout(spec.size,kind=spec.kind) else null
         internal set
     val capacity get() = layout?.capacity ?: spec.capacity
@@ -137,12 +170,43 @@ class WorkCycle(val spec: WorkSpec) {
     var water = 0; private set
     var phase = Phase.FILL; private set
     var elapsed = 0; private set
-    var rpm = 0; private set
+    val rpm get() = if (spec.isWheel) driveCode else 0
+    // The fourth saved integer is per-mechanism state. Wheels retain their original RPM.
+    internal var driveCode = 0; private set
+    val tipRight get() = spec.kind == ROCKING_TROUGH && driveCode == 1
+    internal val countdown get() = if (spec.kind == TIMED_CURTAIN) maxOf(0,driveCode-1) else 0
+    internal var dive: DiveAim? = null
+    internal var surfPress: SurfPress? = null
+    internal var flights: ParkworkFlow.Flights? = null
+    private val metered = spec.kind.fixture?.metered == true
     fun restore(volume: Int, stage: Int, time: Int, speed: Int) {
+        raftGate?.reset()
+        wave?.reset()
+        sweep?.reset()
+        dive = null
+        surfPress = null
+        flights = null
         water = volume.coerceIn(0,capacity)
-        phase = if (spec.kind == TIPPING_BUCKET) Phase.entries.getOrNull(stage) ?: Phase.FILL else Phase.FILL
+        phase = when {
+            spec.kind == TIPPING_BUCKET -> Phase.entries.getOrNull(stage) ?: Phase.FILL
+            spec.kind == LIFT_PLATFORM && stage == Phase.DUMP.ordinal &&
+                (time !in 0 until LiftPlatform.TRAVEL ||
+                    water*LiftPlatform.TRAVEL != (LiftPlatform.TRAVEL-time)*capacity) -> Phase.FILL
+            wave != null -> Phase.FILL
+            metered && water > 0 && stage == Phase.DUMP.ordinal -> Phase.DUMP
+            else -> Phase.FILL
+        }
         elapsed = time.coerceIn(0,maxOf(0,spec.duration(phase)-1))
-        rpm = if (spec.isWheel) speed.coerceIn(0,32) else 0
+        driveCode = when (spec.kind) {
+            SPLASH_WHEEL -> speed.coerceIn(0,32)
+            WATER_CANNON -> if (phase == Phase.DUMP && speed == 1) 1 else 0
+            SWEEPER_JET -> if (speed in 0 until SweeperJet.TURN) speed else 0
+            ROCKING_TROUGH -> if (speed == 1) 1 else 0
+            LIFT_PLATFORM -> if (stage == Phase.FILL.ordinal && time == 0 && water == capacity &&
+                speed in 0 until LiftPlatform.RELEASE) speed else 0
+            TIMED_CURTAIN -> if (phase == Phase.FILL && water == capacity && speed in 0..CurtainControl.LIMIT+1) speed else 0
+            else -> 0
+        }
     }
     fun fill(amount: Int, commit: Boolean): Int {
         if (phase != Phase.FILL) return 0
@@ -155,12 +219,91 @@ class WorkCycle(val spec: WorkSpec) {
         if (commit) water -= n
         return n
     }
+    internal val waitingForCharge get() = when {
+        wave != null -> wave.pending == 0
+        sweep != null || spec.kind == WHIRLPOOL_JET || spec.kind == BUBBLE_LIFT || spec.kind == MOORING_JET -> water < spec.rate
+        else -> metered && phase == Phase.FILL &&
+            (water < capacity || spec.kind.fixture?.manualRelease == true || spec.kind == LIFT_PLATFORM)
+    }
+    internal val needsTrigger get() = spec.kind == TIMED_CURTAIN && water == capacity && phase == Phase.FILL
+
+    internal val lift get() = if (phase == Phase.DUMP) LiftPlatform.TRAVEL-elapsed else minOf(LiftPlatform.TRAVEL,driveCode)
+
+    internal inline fun advanceLift(raise: (Int,Int) -> Boolean): Boolean {
+        if (spec.kind != LIFT_PLATFORM || phase != Phase.FILL || water != capacity) return false
+        val next = LiftPlatform.advance(driveCode,1,raise)
+        if (next == driveCode) return false
+        if (next == LiftPlatform.RELEASE) {
+            driveCode = 0
+            return discharge()
+        }
+        driveCode = next
+        return true
+    }
+
+    internal fun advanceCurtain(power: Int): Boolean {
+        if (!needsTrigger) return false
+        val next = CurtainControl.advance(driveCode,power,1)
+        if (next == driveCode) return false
+        if (next == CurtainControl.FIRE) {
+            driveCode = 0
+            phase = Phase.DUMP
+            elapsed = 0
+        } else driveCode = next
+        return true
+    }
+
+    internal fun openHatch() = spec.kind == DRENCH_TANK && discharge()
+    internal fun fireCannon(raised: Boolean): Boolean {
+        if (spec.kind != WATER_CANNON || !discharge()) return false
+        driveCode = if (raised) 1 else 0
+        return true
+    }
+    internal fun scoreGoal() = spec.kind == POLO_GOAL && discharge()
+    internal fun serveBall() = spec.kind == BALL_SPOUT && discharge()
+    internal fun launchDive() = spec.kind == DIVING_PLATFORM && discharge()
+    internal fun stepOnPad() = spec.kind == SURF_PAD && discharge()
+
+    private fun discharge(): Boolean {
+        if (phase != Phase.FILL || water != capacity) return false
+        phase = Phase.DUMP
+        elapsed = 0
+        return true
+    }
+
+    /** The path check and the debit must agree on which outlets can be paid. */
+    internal fun fixtureAmount(): Int {
+        if (waitingForCharge) return 0
+        if (wave != null) return wave.pending
+        if (!metered) return minOf(water,spec.rate)
+        val ticks = spec.duration(Phase.DUMP)-elapsed
+        return (water+ticks-1)/ticks
+    }
+
+    internal fun rotateTo(angle: Int) {
+        if (sweep != null && angle in 0 until SweeperJet.TURN) driveCode = angle
+    }
+
     fun tick(): Int {
+        if (wave != null) return take(wave.debit(water),true)
+        if ((sweep != null || spec.kind == WHIRLPOOL_JET || spec.kind == BUBBLE_LIFT || spec.kind == MOORING_JET) && water < spec.rate) return 0
+        if (metered) {
+            if (waitingForCharge) return 0
+            val out = take(fixtureAmount(),true)
+            phase = Phase.DUMP
+            if (++elapsed >= spec.duration(phase) || water == 0) {
+                if (spec.kind == ROCKING_TROUGH && out > 0) driveCode = 1-driveCode
+                if (spec.kind == WATER_CANNON) driveCode = 0
+                phase = Phase.FILL
+                elapsed = 0
+            }
+            return out
+        }
         if (spec.kind != TIPPING_BUCKET) {
             val out = take(layout?.rate ?: spec.rate,true)
             if (spec.isWheel) {
                 val target = (8+8*spec.size.span)*out/spec.rate
-                rpm += (target-rpm).coerceIn(-1,2)
+                driveCode += (target-rpm).coerceIn(-1,2)
             }
             return out
         }

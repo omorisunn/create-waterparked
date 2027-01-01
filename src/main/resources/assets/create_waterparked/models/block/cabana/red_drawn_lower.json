@@ -1,0 +1,6 @@
+{
+  "parent": "create_waterparked:block/cabana/curtain_drawn_lower",
+  "textures": {
+    "cloth": "create_waterparked:block/pool/cabana/curtain_red"
+  }
+}

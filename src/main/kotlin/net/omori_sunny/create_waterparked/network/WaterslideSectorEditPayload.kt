@@ -26,14 +26,14 @@ internal fun SlideEditStamp.withSectors(config: WaterslideSectorConfig): SlideEd
     var version = revision
     fun mix(value: Int) { version = 1000003L * version + value }
     mix(config.nextId)
-    mix(config.startAngle.toBits())
+    mix(SlideEditStamp.geometryBits(config.startAngle))
     mix(config.sectors.size)
     for (sector in config.sectors) {
         mix(sector.id)
         mix(sector.material.ordinal)
         mix(sector.blockId?.toString()?.hashCode() ?: 0)
         mix(sector.type.ordinal)
-        if (sector.type == SectorType.FIXED) mix(sector.widthDegrees.toBits())
+        if (sector.type == SectorType.FIXED) mix(SlideEditStamp.geometryBits(sector.widthDegrees))
     }
     return copy(revision = version)
 }
@@ -96,10 +96,10 @@ class WaterslideSectorEditPayload internal constructor(
     }
 
     private fun apply(player: ServerPlayer): Boolean {
-        if (!holdsTool(player)) return DENIED.reject(player)
+        if (!holdsTool(player)) return false
         val level = player.serverLevel()
         val curve = WaterslideTrackPlacement.editableCurve(player, curveA, curveB) ?: return false
-        if (curve.bePositions.first != curveA || !isCurrent(level)) return STALE.reject(player)
+        if (curve.bePositions.first != curveA || !isCurrent(level)) return false
         val first = level.getBlockEntity(curveA) as? WaterslideAnchorBlockEntity ?: return MISSING.reject(player)
         val second = level.getBlockEntity(curveB) as? WaterslideAnchorBlockEntity ?: return MISSING.reject(player)
         val source = first.sectorConfigs[curveB] ?: second.sectorConfigs[curveA] ?: WaterslideSectorConfig.defaultConfig()

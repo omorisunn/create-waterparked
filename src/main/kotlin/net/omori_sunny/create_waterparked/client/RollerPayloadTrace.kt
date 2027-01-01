@@ -43,6 +43,7 @@ object RollerPayloadTrace {
         var force = false
         var partial = -1f
         var render = Float.NaN
+        var displaySpan = 0f
         var rmin = Float.NaN
         var rmax = Float.NaN
         var pmin = Float.NaN
@@ -75,7 +76,7 @@ object RollerPayloadTrace {
         for (transported in loads) addRow(deck, transported, tick)
     }
 
-    // the step is done, so to/cur/prev are the very numbers the renderer will read this tick
+    // the step is done, so to/cur/prev are the simulation samples before any render correction
     @JvmStatic
     fun afterAdvance(deck: RollerConveyorBlockEntity) {
         if (!enabled) return
@@ -124,7 +125,9 @@ object RollerPayloadTrace {
 
     // the value the frame really draws this load at, handed over by the renderer's own expression
     @JvmStatic
-    fun sample(deck: RollerConveyorBlockEntity, transported: TransportedItemStack, partialTicks: Float, rendered: Float) {
+    @JvmOverloads
+    fun sample(deck: RollerConveyorBlockEntity, transported: TransportedItemStack, partialTicks: Float, rendered: Float,
+               from: Float = transported.prevBeltPosition, to: Float = transported.beltPosition) {
         if (!enabled) return
         if (!clientDeck(deck)) return
         val tick = deck.level?.gameTime ?: return
@@ -133,6 +136,7 @@ object RollerPayloadTrace {
         row.samples++
         row.partial = partialTicks
         row.render = rendered
+        row.displaySpan = abs(to - from)
         row.rmin = if (first || rendered < row.rmin) rendered else row.rmin
         row.rmax = if (first || rendered > row.rmax) rendered else row.rmax
         row.pmin = if (first || partialTicks < row.pmin) partialTicks else row.pmin
@@ -202,7 +206,7 @@ object RollerPayloadTrace {
         if (row.flag.isNotEmpty()) return row.flag
         if (row.samples > 1) {
             val span = row.rmax - row.rmin
-            val expect = abs(row.cur - row.prev) * (row.pmax - row.pmin)
+            val expect = row.displaySpan * (row.pmax - row.pmin)
             if (span > expect + SPAN_SLACK) return "span"
         }
         return "ok"
@@ -213,7 +217,7 @@ object RollerPayloadTrace {
         val forced = flag != "ok"
         val span = if (row.samples > 1) row.rmax - row.rmin else 0f
         val dpartial = if (row.samples > 1) row.pmax - row.pmin else 0f
-        val expect = abs(row.cur - row.prev) * dpartial
+        val expect = row.displaySpan * dpartial
         // the load id carries the lane, the object, the deck position it sits at (1/100) and the run length
         val load = row.lane.toString() + "|" + row.identity + "|" + (row.cur * 100f).toInt() + "|" + row.len
         val line = "t=" + row.tick +

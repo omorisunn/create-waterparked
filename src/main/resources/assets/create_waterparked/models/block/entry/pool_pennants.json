@@ -1,0 +1,33 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "particle": "#flags",
+    "flags": "create_waterparked:block/pool/entry/pennants",
+    "frame": "create_waterparked:block/pool/entry/turnstile"
+  },
+  "elements": [
+    {
+      "name": "cord",
+      "from": [0,15,7.5],
+      "to": [16,16,8.5],
+      "faces": {
+        "north": {"uv": [8,5,16,5.5], "texture": "#frame"},
+        "east": {"uv": [12,5,12.5,5.5], "texture": "#frame", "cullface": "east"},
+        "south": {"uv": [8,5,16,5.5], "texture": "#frame"},
+        "west": {"uv": [12,5,12.5,5.5], "texture": "#frame", "cullface": "west"},
+        "up": {"uv": [8,11,16,11.5], "texture": "#frame", "cullface": "up"},
+        "down": {"uv": [8,13,16,13.5], "texture": "#frame"}
+      }
+    },
+    {
+      "name": "pennants",
+      "from": [0,5,7.875],
+      "to": [16,15,8.125],
+      "faces": {
+        "north": {"uv": [16,0,0,10], "texture": "#flags"},
+        "south": {"uv": [0,0,16,10], "texture": "#flags"}
+      }
+    }
+  ]
+}

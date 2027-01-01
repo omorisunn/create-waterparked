@@ -1,0 +1,11 @@
+{
+  "variants": {
+    "axis=x": {
+      "model": "create_waterparked:block/entry/pool_pennants"
+    },
+    "axis=z": {
+      "model": "create_waterparked:block/entry/pool_pennants",
+      "y": 90
+    }
+  }
+}

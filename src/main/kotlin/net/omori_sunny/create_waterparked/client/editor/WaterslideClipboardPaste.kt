@@ -7,10 +7,8 @@ import net.createmod.catnip.outliner.Outliner
 import net.omori_sunny.create_waterparked.content.registry.ModDataComponents
 import net.omori_sunny.create_waterparked.network.WaterslideSlidePastePayload
 import net.omori_sunny.create_waterparked.network.WaterslideSlidePasteStatePayload
-import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.core.component.DataComponents
-import net.minecraft.network.chat.Component
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.phys.AABB
 import net.neoforged.api.distmarker.Dist
@@ -26,12 +24,10 @@ object WaterslideClipboardPaste {
     private const val KEY_A = "waterslide_clipboard_a"
     private const val KEY_B = "waterslide_clipboard_b"
     private const val KEY_CURVE = "waterslide_clipboard_curve"
-    private const val HINT_INTERVAL = 20L
 
     private var active = false
     private var line: String? = null
     private var prevSegments = 0
-    private var lastHintTick = -1L
 
     @JvmStatic
     fun isActive(): Boolean = active
@@ -47,34 +43,15 @@ object WaterslideClipboardPaste {
         stack.set(ModDataComponents.SLIDE_PASTE_LINE, newLine)
         stack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true)
         player.setItemInHand(InteractionHand.MAIN_HAND, stack)
-        run {
-            val content = stack.getOrDefault(
-                com.simibubi.create.AllDataComponents.CLIPBOARD_CONTENT,
-                com.simibubi.create.content.equipment.clipboard.ClipboardContent.EMPTY
-            )
-            val lines = com.simibubi.create.content.equipment.clipboard.ClipboardEntry.readAll(content)
-                .flatMap { it.toList() }
-            val first = lines.firstOrNull()?.text?.getString()?.take(48) ?: "<empty>"
-            net.omori_sunny.create_waterparked.CreateWaterparked.LOGGER.debug(
-                "[SlidePaste] enter lines={} first=\"{}\" glint={}",
-                lines.size, first, stack.get(DataComponents.ENCHANTMENT_GLINT_OVERRIDE) != null
-            )
-        }
         PacketDistributor.sendToServer(WaterslideSlidePasteStatePayload(newLine))
         active = true
         line = newLine
         prevSegments = 0
-        lastHintTick = -1L
-        player.displayClientMessage(
-            Component.translatable("create_waterparked.clipboard.paste_enter")
-                .withStyle(ChatFormatting.GREEN),
-            true
-        )
     }
 
     // leave paste mode; the foil and the outline disappear
     @JvmStatic
-    fun exit(silent: Boolean = false) {
+    fun exit() {
         val mc = Minecraft.getInstance()
         val player = mc.player
         if (player != null) {
@@ -87,13 +64,6 @@ object WaterslideClipboardPaste {
         }
         if (mc.connection != null) {
             PacketDistributor.sendToServer(WaterslideSlidePasteStatePayload(null))
-        }
-        if (active && !silent) {
-            player?.displayClientMessage(
-                Component.translatable("create_waterparked.clipboard.paste_exit")
-                    .withStyle(ChatFormatting.YELLOW),
-                true
-            )
         }
         reset()
     }
@@ -122,13 +92,11 @@ object WaterslideClipboardPaste {
             active = true
             line = comp
             prevSegments = 0
-            lastHintTick = -1L
         }
-        val level = mc.level ?: return reset()
+        if (mc.level == null) return reset()
         val hit = WaterslideSectorEdit.pickWallAtCursor(mc)
         if (hit == null) {
             clearOutlines()
-            maybeHint(player, level)
             return
         }
         val raw = hit.curve
@@ -147,18 +115,13 @@ object WaterslideClipboardPaste {
         event.setCanceled(true)
         if (player.isShiftKeyDown) {
             event.setSwingHand(false)
-            exit(silent = false)
+            exit()
             return
         }
         val pasteLine = stack.get(ModDataComponents.SLIDE_PASTE_LINE) ?: return reset()
         val hit = WaterslideSectorEdit.pickWallAtCursor(mc)
         if (hit == null) {
             event.setSwingHand(false)
-            player.displayClientMessage(
-                Component.translatable("create_waterparked.clipboard.paste_hint")
-                    .withStyle(ChatFormatting.YELLOW),
-                true
-            )
             return
         }
         event.setSwingHand(true)
@@ -194,15 +157,5 @@ object WaterslideClipboardPaste {
             CoasterTrackPlacement.clearCoasterCurveOutlinePreview(KEY_CURVE, prevSegments)
             prevSegments = 0
         }
-    }
-
-    private fun maybeHint(player: net.minecraft.world.entity.player.Player, level: net.minecraft.world.level.Level) {
-        if (level.gameTime - lastHintTick < HINT_INTERVAL) return
-        lastHintTick = level.gameTime
-        player.displayClientMessage(
-            Component.translatable("create_waterparked.clipboard.paste_hint")
-                .withStyle(ChatFormatting.YELLOW),
-            true
-        )
     }
 }

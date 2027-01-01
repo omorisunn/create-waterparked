@@ -1,0 +1,77 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "enamel": "create_waterparked:block/pool/ice/enamel",
+    "ice": "create_waterparked:block/pool/ice/ice",
+    "ivory": "create_waterparked:block/pool/ice/ivory",
+    "particle": "#enamel"
+  },
+  "elements": [
+    {
+      "name": "Cup base",
+      "from": [6.875,2.25,2.75],
+      "to": [9.125,3.35,5.0],
+      "faces": {
+        "north": {"uv": [6.875,7.0,9.125,8.1],"texture": "#ivory"},
+        "south": {"uv": [6.875,7.0,9.125,8.1],"texture": "#ivory"},
+        "east": {"uv": [6.875,7.0,9.125,8.1],"texture": "#ivory"},
+        "west": {"uv": [6.875,7.0,9.125,8.1],"texture": "#ivory"},
+        "up": {"uv": [6.875,6.875,9.125,9.125],"texture": "#ivory"},
+        "down": {"uv": [6.875,6.875,9.125,9.125],"texture": "#ivory"}
+      }
+    },
+    {
+      "name": "Paper cone",
+      "from": [6.35,3.35,2.22],
+      "to": [9.65,4.75,5.52],
+      "faces": {
+        "north": {"uv": [6.35,7.0,9.65,8.4],"texture": "#ivory"},
+        "south": {"uv": [6.35,7.0,9.65,8.4],"texture": "#ivory"},
+        "east": {"uv": [6.35,7.0,9.65,8.4],"texture": "#ivory"},
+        "west": {"uv": [6.35,7.0,9.65,8.4],"texture": "#ivory"},
+        "up": {"uv": [6.35,6.35,9.65,9.65],"texture": "#ivory"},
+        "down": {"uv": [6.35,6.35,9.65,9.65],"texture": "#ivory"}
+      }
+    },
+    {
+      "name": "Sleeve",
+      "from": [6.25,3.6,2.12],
+      "to": [9.75,4.25,5.62],
+      "faces": {
+        "north": {"uv": [6.25,8,9.75,8.65],"texture": "#enamel"},
+        "south": {"uv": [6.25,8,9.75,8.65],"texture": "#enamel"},
+        "east": {"uv": [6.25,8,9.75,8.65],"texture": "#enamel"},
+        "west": {"uv": [6.25,8,9.75,8.65],"texture": "#enamel"},
+        "up": {"uv": [6.25,6.25,9.75,9.75],"texture": "#enamel"},
+        "down": {"uv": [6.25,6.25,9.75,9.75],"texture": "#enamel"}
+      }
+    },
+    {
+      "name": "Rim",
+      "from": [6,4.75,1.875],
+      "to": [10,5.15,5.875],
+      "faces": {
+        "north": {"uv": [6.0,8,10.0,8.4],"texture": "#ivory"},
+        "south": {"uv": [6.0,8,10.0,8.4],"texture": "#ivory"},
+        "east": {"uv": [6.0,8,10.0,8.4],"texture": "#ivory"},
+        "west": {"uv": [6.0,8,10.0,8.4],"texture": "#ivory"},
+        "up": {"uv": [6.0,6.0,10.0,10.0],"texture": "#ivory"},
+        "down": {"uv": [6.0,6.0,10.0,10.0],"texture": "#ivory"}
+      }
+    },
+    {
+      "name": "Snow",
+      "from": [3.4,13.25,3.4],
+      "to": [12.6,14.75,12.6],
+      "faces": {
+        "north": {"uv": [3.4,7.0,12.6,8.5],"texture": "#ice"},
+        "south": {"uv": [3.4,7.0,12.6,8.5],"texture": "#ice"},
+        "east": {"uv": [3.4,7.0,12.6,8.5],"texture": "#ice"},
+        "west": {"uv": [3.4,7.0,12.6,8.5],"texture": "#ice"},
+        "up": {"uv": [3,3,12.2,12.2],"texture": "#ice"},
+        "down": {"uv": [3.4,3.4,12.6,12.6],"texture": "#ice"}
+      }
+    }
+  ]
+}

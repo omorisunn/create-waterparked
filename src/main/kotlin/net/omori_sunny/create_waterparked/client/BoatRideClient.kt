@@ -1,6 +1,7 @@
 package net.omori_sunny.create_waterparked.client
 
 import net.minecraft.client.Minecraft
+import net.omori_sunny.create_waterparked.client.portal.PortalActors
 import net.minecraft.util.Mth
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.Vec3
@@ -16,9 +17,11 @@ object BoatRideClient {
     private var prevYaw = 0f
     private var prevPitch = 0f
     private var roll = 0f
+    private var seatDelta = Vec3.ZERO
+    internal fun eye(position: Vec3): Vec3? = if (lastVehicle.get() == null) null else position.add(seatDelta)
     private val previous = WeakHashMap<InflatableBoat1x2Entity, RaftPose>()
 
-    fun basis(boat: InflatableBoat1x2Entity, pt: Float, pose: EntitySlideClientSessions.Pose? = EntitySlideClientSessions.poseFor(boat, pt)): RaftPose {
+    fun basis(boat: InflatableBoat1x2Entity, pt: Float, pose: EntitySlideClientSessions.Pose? = PortalActors.pose(boat, pt)): RaftPose {
         val basis = if (pose != null) RaftPose.from(pose.tangent, pose.up, previous[boat])
             else RaftPose.flat(Mth.rotLerp(pt, boat.yRotO, boat.yRot))
         previous[boat] = basis
@@ -26,17 +29,26 @@ object BoatRideClient {
     }
 
     @JvmStatic
-    fun riderDelta(boat: InflatableBoat1x2Entity, rider: Entity, pt: Float): Vec3 {
-        val pose = EntitySlideClientSessions.poseFor(boat, pt)
+    fun riderDelta(boat: InflatableBoat1x2Entity, rider: Entity, pt: Float): Vec3 =
+        riderDelta(boat,rider,pt,EntitySlideClientSessions.poseFor(boat,pt),rider.getPosition(pt))
+
+    @JvmStatic
+    fun renderDelta(boat: InflatableBoat1x2Entity, rider: Entity, pt: Float): Vec3 =
+        riderDelta(boat,rider,pt,PortalActors.pose(boat,pt),PortalActors.anchor(rider,pt))
+
+    private fun riderDelta(boat: InflatableBoat1x2Entity, rider: Entity, pt: Float,
+                           pose: EntitySlideClientSessions.Pose?, anchor: Vec3): Vec3 {
         val center = pose?.position ?: boat.getPosition(pt).add(0.0, boat.slideCentreOffsetY(), 0.0)
         return boat.seatPosition(rider, center, basis(boat, pt, pose))
-            .subtract(rider.getVehicleAttachmentPoint(boat)).subtract(rider.getPosition(pt))
+            .subtract(rider.getVehicleAttachmentPoint(boat)).subtract(anchor)
     }
 
     fun frame(event: ViewportEvent.ComputeCameraAngles) {
+        if (net.omori_sunny.create_waterparked.client.portal.PortalPerspective.nested() ||
+            event.camera !== Minecraft.getInstance().gameRenderer.mainCamera) return
         val player = Minecraft.getInstance().player
         val vehicle = player?.vehicle as? InflatableBoat1x2Entity
-        if (player == null || vehicle == null || event.camera.entity !== player) {
+        if (player == null || vehicle == null || event.camera.entity !== player || SlideClientSession.isReplayView()) {
             lastVehicle.clear()
             roll = 0f
             return
@@ -61,9 +73,7 @@ object BoatRideClient {
         player.xRotO += dx
         event.yaw += dy
         event.pitch += if (Minecraft.getInstance().options.cameraType.isMirrored) -dx else dx
-        val delta = riderDelta(vehicle, player, pt).toVector3f()
-        val camera = event.camera
-        camera.move(delta.dot(camera.lookVector), delta.dot(camera.upVector), delta.dot(camera.leftVector))
+        seatDelta = riderDelta(vehicle, player, pt, pose, player.getPosition(pt))
     }
 
     @JvmStatic

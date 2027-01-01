@@ -13,6 +13,7 @@ import net.neoforged.neoforge.registries.DeferredBlock
 import net.neoforged.neoforge.registries.DeferredHolder
 import net.neoforged.neoforge.registries.DeferredItem
 import net.omori_sunny.create_waterparked.CreateWaterparked
+import net.omori_sunny.create_waterparked.config.ModConfig
 import net.omori_sunny.create_waterparked.content.registry.ModBlockEntities
 import net.omori_sunny.create_waterparked.content.registry.ModBlocks
 import net.omori_sunny.create_waterparked.content.registry.ModItems
@@ -24,7 +25,7 @@ class SlideAttachmentType(
     val attachmentFactory: (SlideAttachmentType, SlideAttachmentEntry) -> SlideAttachment,
     val providerFactory: () -> SlideAttachmentModelProvider,
     val trigger: SlideAttachmentTriggerSpec,
-    val maxHostDistance: Double,
+    maxHostDistance: Double,
     val stressImpact: Double,
     val stressImpactSupplier: (() -> Double)?,
     val goggleInfo: Boolean,
@@ -33,6 +34,11 @@ class SlideAttachmentType(
     val blockEntityType: DeferredHolder<BlockEntityType<*>, BlockEntityType<SlideAttachmentBlockEntity>>,
     val item: DeferredItem<out SlideAttachmentBlockItem>
 ) {
+    private val defaultHostDistance = maxHostDistance
+    // Registration precedes server config sync. Read the current value when checking the link.
+    val maxHostDistance: Double
+        get() = ModConfig.maxSlideAttachmentDistance().takeIf { it > 0 }?.toDouble() ?: defaultHostDistance
+
     override fun toString(): String = "SlideAttachmentType($id)"
 }
 
@@ -55,6 +61,7 @@ class SlideAttachmentSpec internal constructor(
     private val name: String,
     var site: SlideAttachmentSite
 ) {
+    internal var blockFactory: (Properties, () -> SlideAttachmentType) -> SlideAttachmentBlock = ::SlideAttachmentBlock
     internal var attachmentFactory: ((SlideAttachmentType, SlideAttachmentEntry) -> SlideAttachment)? = null
     internal var providerFactory: (() -> SlideAttachmentModelProvider)? = null
     internal var trigger: SlideAttachmentTriggerSpec = SlideAttachmentTriggerSpec.Custom
@@ -136,7 +143,7 @@ object SlideAttachmentRegistry {
         var resolved: SlideAttachmentType? = null
         val block: DeferredBlock<SlideAttachmentBlock> =
             ModBlocks.REGISTRY.register(blockName) { ->
-                SlideAttachmentBlock(builder.blockProperties()) { resolved!! }
+                builder.blockFactory(builder.blockProperties()) { resolved!! }
             }
         val blockEntityType: DeferredHolder<BlockEntityType<*>, BlockEntityType<SlideAttachmentBlockEntity>> =
             ModBlockEntities.REGISTRY.register(blockName) { ->

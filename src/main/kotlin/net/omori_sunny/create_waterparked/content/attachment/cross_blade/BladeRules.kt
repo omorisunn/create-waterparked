@@ -35,14 +35,24 @@ internal object BladeRules {
     }
 }
 
-internal class BladePhase {
-    private var angle = 0.0
-    private var step = 0.0
-    fun tick(speed: Float) {
-        angle = (angle + step) % 360.0
-        step = BladeRules.rpm(speed) * .3
+/** A constant-speed interval. Clients and physics evaluate the same clock without a per-tick packet. */
+internal class BladePhase(val start: Long, degrees: Double, speed: Float) {
+    val angle = if (degrees.isFinite()) degrees % 360.0 else 0.0
+    val rpm = BladeRules.rpm(speed)
+    val step = rpm * .3
+
+    fun at(tick: Long, partial: Double = 0.0): Double {
+        if (start == DETACHED || step == 0.0) return angle
+        return (angle + ((tick - start) * step) % 360.0 + partial.coerceIn(0.0, 1.0) * step) % 360.0
     }
-    fun at(partial: Float) = (angle + partial.coerceIn(0f, 1f) * step) % 360.0
+
+    fun align(tick: Long, speed: Float): BladePhase =
+        if (start != DETACHED && rpm == BladeRules.rpm(speed)) this else BladePhase(tick, at(tick), speed)
+
+    companion object {
+        // A disk load resumes from the saved orientation when the chunk first acquires a clock.
+        const val DETACHED = Long.MIN_VALUE
+    }
 }
 
 /** Per level. No entity references survive a cut, even when hurt() removes the rider. */

@@ -1,5 +1,6 @@
 package net.omori_sunny.create_waterparked.content.waterslide
 
+import net.omori_sunny.create_waterparked.game.SlideEditFailure
 import com.simibubi.create.AllItems
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
@@ -19,6 +20,7 @@ import net.minecraft.world.phys.HitResult
 import net.neoforged.neoforge.event.entity.player.PlayerEvent
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent
 import net.omori_sunny.create_waterparked.game.SlideAnchorIndex
+import net.omori_sunny.create_waterparked.game.TubePolygon
 import net.omori_sunny.create_waterparked.game.flow.solver.SupportGeometry
 import net.omori_sunny.create_waterparked.game.physics.*
 import net.omori_sunny.create_waterparked.game.water.ServerWaterSimulation as Water
@@ -33,7 +35,8 @@ object WaterslideSupportInteraction {
     @JvmStatic fun onRightClickItem(event: PlayerInteractEvent.RightClickItem) = Unit
 
     @JvmStatic @JvmOverloads fun applyFromPayload(player: ServerPlayer,anchor: BlockPos,part: WaterslideSupportPart,
-        hand: InteractionHand,face: Direction,expectedRevision: Long? = null): Boolean {
+        hand: InteractionHand,face: Direction,expectedRevision: Long? = null, sides: Int = TubePolygon.DEFAULT_SIDES): Boolean {
+        if (sides !in TubePolygon.allowedSides) return false
         val level = player.serverLevel()
         if (!player.isAlive || player.isSpectator || !player.mayBuild() || !level.hasChunkAt(anchor)) return false
         val stack = player.getItemInHand(hand)
@@ -51,21 +54,22 @@ object WaterslideSupportInteraction {
         val owner = spaces.firstOrNull { it.space == space } ?: return false
         val from = owner.worldToLocal(eye); val to = owner.worldToLocal(end)
         val hidden = !be.isSupportVisible(part)
-        val hit = if (hidden) null else SupportGeometry.pick(SupportGeometry.build(level,be),from,to) ?: return false
+        val hit = if (hidden) null else SupportGeometry.pick(SupportGeometry.build(level,be,sides),from,to) ?: return false
         if (hit != null && hit.face.part != part) return false
         if (hidden && (!wrench || part != WaterslideSupportPart.BEAM)) return false
         val target = hit?.point ?: AABB(anchor).clip(from,to).orElse(null) ?: return false
         val realFace = hit?.normal?.let { Direction.getNearest(it.x,it.y,it.z) } ?: be.mountingFace
-        if (!level.mayInteract(player,anchor) || !player.mayUseItemAt(anchor,realFace,stack)) return false
+        if (!level.mayInteract(player,anchor) || !player.mayUseItemAt(anchor,realFace,stack))
+            return SlideEditFailure.DENIED.reject(player)
         val world = owner.toWorld(target)
-        if (world.distanceToSqr(eye) > reach*reach+1e-6) return false
+        if (world.distanceToSqr(eye) > reach*reach+1e-6) return SlideEditFailure.REACH.reject(player)
         val before = eye.lerp(world,.99999)
         if (level.getEntities(player,AABB(eye,before).inflate(.1)) {
                 it.isPickable && !it.isSpectator && it.boundingBox.inflate(it.pickRadius.toDouble()).clip(eye,before).isPresent
             }.isNotEmpty()) return false
         for (access in spaces) {
             val a = access.worldToLocal(eye); val b = access.worldToLocal(before)
-            if (Water.wallBlocks(access,a,b)) return false
+            if (Water.wallBlocks(access,a,b,sides)) return false
             if (access is ContraptionSlideSpaceAccess) continue
             if (access is MainSlideSpaceAccess || access === owner) {
                 val minPos = BlockPos.containing(minOf(a.x,b.x),minOf(a.y,b.y),minOf(a.z,b.z))
@@ -78,7 +82,7 @@ object WaterslideSupportInteraction {
                 if (pos == anchor || !level.hasChunkAt(pos)) continue
                 val other = level.getBlockEntity(pos) as? WaterslideAnchorBlockEntity ?: continue
                 if (!other.getRenderBoundingBox().intersects(AABB(a,b).inflate(.01))) continue
-                if (SupportGeometry.pick(SupportGeometry.build(level,other),a,b) != null) return false
+                if (SupportGeometry.pick(SupportGeometry.build(level,other,sides),a,b) != null) return false
             }
         }
         if (hidden) { be.setSupportVisible(part,true); return true }

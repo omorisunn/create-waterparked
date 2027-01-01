@@ -36,13 +36,10 @@ class WaterslideRadiusEditPayload private constructor(
 
     private fun apply(player: ServerPlayer) {
         val stack = player.mainHandItem
-        if (!AllItems.WRENCH.isIn(stack) && stack.item !== ModItems.BRASS_PLIER) {
-            DENIED.reject(player)
-            return
-        }
+        if (!AllItems.WRENCH.isIn(stack) && stack.item !== ModItems.BRASS_PLIER) return
         val be = Placement.editableNeighborhood(player, anchorPos) ?: return
+        if (!SlideEditStamp.matches(expected, SlideEditStamp.capture(player.serverLevel(), anchorPos))) return
         if (be.anchorPeerCurvesView.isEmpty()) MISSING.reject(player)
-        else if (!SlideEditStamp.matches(expected, SlideEditStamp.capture(player.serverLevel(), anchorPos))) STALE.reject(player)
         else be.editRadius(radius)?.reject(player)
     }
 
@@ -68,6 +65,11 @@ class WaterslideRadiusEditPayload private constructor(
 /** The BE has no synchronized geometry counter. Compare a stable version of its editable state instead. */
 internal data class SlideEditStamp(val space: String, val revision: Long) {
     companion object {
+        // Reversing an axis on the server produces -0.0. NBT's zero
+        // singleton can read it back as +0.0 on the other side. Preserve
+        // every nonzero bit, including the smallest real handle change.
+        internal fun geometryBits(value: Float) = if (value == 0f) 0 else value.toBits()
+
         fun matches(expected: SlideEditStamp?, current: SlideEditStamp?): Boolean = expected != null && expected == current
 
         fun capture(level: Level, vararg positions: BlockPos) = capture(level, positions, null)
@@ -87,10 +89,10 @@ internal data class SlideEditStamp(val space: String, val revision: Long) {
                 mix(be.blockPos.asLong())
                 mix(if (be.legacySlideGeometry) 0L else 1L)
                 mix(be.mountingFace.ordinal.toLong())
-                mix(be.radius.toBits().toLong())
-                mix(be.rawSlideLift().toBits().toLong())
-                mix(be.openEndExtensionBlocks.toBits().toLong())
-                mix(be.jointBankRadians.toBits().toLong())
+                mix(geometryBits(be.radius).toLong())
+                mix(geometryBits(be.rawSlideLift()).toLong())
+                mix(geometryBits(be.openEndExtensionBlocks).toLong())
+                mix(geometryBits(be.jointBankRadians).toLong())
             }
             for (pos in positions) {
                 val be = anchor(pos) ?: return null
@@ -106,16 +108,16 @@ internal data class SlideEditStamp(val space: String, val revision: Long) {
                     mix(curve.smoothing?.first?.toLong() ?: -1L)
                     mix(curve.smoothing?.second?.toLong() ?: -1L)
                     CoasterPeerCurveHandleLengths.getCanonicalLengths(curve)?.let { lengths ->
-                        mix(lengths.first.toFloat().toBits().toLong())
-                        mix(lengths.second.toFloat().toBits().toLong())
+                        mix(geometryBits(lengths.first.toFloat()).toLong())
+                        mix(geometryBits(lengths.second.toFloat()).toLong())
                     }
                     val origin = net.minecraft.world.phys.Vec3.atLowerCornerOf(pos)
                     for (v in listOf(curve.starts.first.subtract(origin), curve.starts.second.subtract(origin),
                             curve.axes.first, curve.axes.second, curve.normals.first, curve.normals.second)) {
                         // Create synchronizes relative starts. Keep precision at distant plot coordinates.
-                        mix(v.x.toFloat().toBits().toLong())
-                        mix(v.y.toFloat().toBits().toLong())
-                        mix(v.z.toFloat().toBits().toLong())
+                        mix(geometryBits(v.x.toFloat()).toLong())
+                        mix(geometryBits(v.y.toFloat()).toLong())
+                        mix(geometryBits(v.z.toFloat()).toLong())
                     }
                 }
             }

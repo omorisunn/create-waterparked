@@ -1,0 +1,26 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "DND",
+    "WCW"
+  ],
+  "key": {
+    "D": {
+      "item": "minecraft:dirt"
+    },
+    "N": {
+      "item": "create:brass_nugget"
+    },
+    "W": {
+      "item": "create_waterparked:white_pool_tiles"
+    },
+    "C": {
+      "item": "create_waterparked:cyan_pool_tiles"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:glazed_pool_planter",
+    "count": 2
+  }
+}

@@ -9,6 +9,7 @@ import net.omori_sunny.create_waterparked.content.raft.RaftPose
 import net.omori_sunny.create_waterparked.content.waterslide.SectorMaterial
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSector
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorConfig
+import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorLayout
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry.Frame
 import net.omori_sunny.create_waterparked.game.SlideProfile
 import net.omori_sunny.create_waterparked.game.flow.api.FlowSpaceKey
@@ -21,10 +22,15 @@ import kotlin.math.hypot
 /** Exercises the server's mouth test without a world or an entity registry. */
 object RaftSlideEntryTest {
     @JvmStatic fun main(args: Array<String>) {
+        RaftPoseTest.run()
+        if ("--pose-benchmark" in args) RaftPoseTest.benchmark()
         rollerSweep()
         firstScan()
         flightSweep()
         worldObstacles()
+        downhillClearance()
+        RaftClearanceIndexTest.run()
+        if ("--clearance-benchmark" in args) RaftClearanceIndexTest.benchmark()
         topEntry()
         handoff()
         val x = Vec3(1.0, .0, .0)
@@ -228,6 +234,31 @@ object RaftSlideEntryTest {
         }
     }
 
+    private fun downhillClearance() {
+        val up = Vec3(.0, 1.0, .0)
+        for (direction in Direction.Plane.HORIZONTAL) for (width in listOf(.5, 1.0)) {
+            val last = BlockPos(8754274, -12, -6248713)
+            val run = RaftLaunch(SlideSpace.Main, last, direction, 3)
+            val plate = AABB(.0, .0, .0, 1.0, 3.0 / 16, 1.0).move(last)
+            val hull = RaftClearance(width, emptyList())
+            val down = RaftPose.from(run.axis.add(.0, -.25, .0), up)
+            val center = run.exit.add(run.axis.scale(.65))
+            fun blocked(at: Vec3, pose: RaftPose) = hull.Sweep { _, box, normal ->
+                check(normal != null)
+                if (at === center) {
+                    check(plate.intersects(box)) { "The pitched bow lowers the AABB below the plate" }
+                    check(!run.abovePlate(plate, box, null)) { "Passenger boxes must retain full clearance" }
+                }
+                !run.abovePlate(plate, box, normal)
+            }.blocked(at, pose)
+
+            check(!blocked(center, down)) { "The stern is above the roller on a downhill launch" }
+            check(blocked(run.exit.subtract(run.axis.scale(.4)), down)) { "The bow still cuts into the roller" }
+            check(blocked(center, RaftPose.from(run.axis.add(.0, .25, .0), up))) { "The stern cuts into the roller" }
+            check(blocked(run.exit.subtract(up.scale(.001)), RaftPose.flat(direction.toYRot())))
+        }
+    }
+
     private fun worldObstacles() {
         val step = (7 + 32.0 / 24) / 20
         val p = Vec3(.0, 3.28125, .0)
@@ -239,15 +270,15 @@ object RaftSlideEntryTest {
         for (width in listOf(.5, 1.0)) {
             val empty = RaftClearance(width, emptyList())
             val full = RaftClearance(width, listOf(head))
-            val front = empty.Sweep { sweep, _ -> sweep.intersects(wall) }
+            val front = empty.Sweep { sweep, _, _ -> sweep.intersects(wall) }
             check(!front.blocked(p, pose) && front.blocked(p.add(.0, .0, step), pose))
-            check(!empty.Sweep { box, _ -> box.intersects(beam) }.blocked(p, pose))
-            check(full.Sweep { box, _ -> box.intersects(beam) }.blocked(p, pose))
+            check(!empty.Sweep { box, _, _ -> box.intersects(beam) }.blocked(p, pose))
+            check(full.Sweep { box, _, _ -> box.intersects(beam) }.blocked(p, pose))
             val diving = RaftPose.from(Vec3(.0, -1.0, .0), pose.forward)
             val overhead = AABB(-.25, p.y + .78, .20, .25, p.y + .83, .25)
-            fun collides(body: RaftClearance) = body.Sweep { box, _ -> box.intersects(overhead) }.blocked(p, diving)
+            fun collides(body: RaftClearance) = body.Sweep { box, _, _ -> box.intersects(overhead) }.blocked(p, diving)
             check(!collides(empty) && collides(full)) { "The seat tilts, but the rider stays upright under the beam" }
-            val across = empty.Sweep { box, _ -> box.intersects(wall) }
+            val across = empty.Sweep { box, _, _ -> box.intersects(wall) }
             check(!across.blocked(p.add(.0, .0, -2.0), pose) && across.blocked(p.add(.0, .0, 4.0), pose))
             val samples = (0..1).map { SlideSample(.05 * it, p.add(.0, .0, step * it), p, pose.forward, pose.up, 2f, 8.0) }
             check(RaftClearance.stopped(samples.take(1)) == null)
@@ -326,11 +357,15 @@ object RaftSlideEntryTest {
         val empty = RaftClearance(halfWidth, emptyList()).apply { add(listOf(frame), closed) }
         val loaded = RaftClearance(halfWidth, heads).apply { add(listOf(frame), closed) }
         check(empty.fits(sample(afloat)) && loaded.fits(sample(afloat)))
-        check(empty.solverRadius(frame, afloat, frame.tangent) == disk)
+        val roof = WaterslideSectorLayout.place(closed)
+        check(empty.solverRadius(frame, afloat, frame.tangent, roof) == disk)
         // PhysicsSlideTrajectory limits the centre's distance to innerWall - poseRad.
         fun resting(radius: Double) = sample(frame.up.scale(radius - inner))
         check(!loaded.fits(resting(disk))) { "Old disk lifts seated heads through the roof" }
-        val support = loaded.solverRadius(frame, afloat, frame.tangent)
+        // Choose the radius before a trajectory and its nearby wall grid exist.
+        val entering = RaftClearance(halfWidth, heads)
+        val support = entering.solverRadius(frame, afloat, frame.tangent, roof)
+        check(entering.solverRadius(frame, afloat, frame.tangent, WaterslideSectorLayout.place(openTop)) == disk)
         check(support > 0 && support < disk && loaded.fits(resting(support))) { "Room for hull and heads" }
         check(!loaded.fits(sample(Vec3.ZERO))) { "Riders still hit a closed roof" }
         check(RaftClearance(halfWidth, heads).apply { add(listOf(frame), openTop) }.fits(sample(Vec3.ZERO)))

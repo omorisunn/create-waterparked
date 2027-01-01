@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    " B ",
+    "NTN",
+    " S "
+  ],
+  "key": {
+    "B": {
+      "item": "create:brass_sheet"
+    },
+    "N": {
+      "item": "create:brass_nugget"
+    },
+    "T": {
+      "tag": "create_waterparked:pool_tiles"
+    },
+    "S": {
+      "item": "minecraft:stick"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_pool_sign",
+    "count": 2
+  }
+}

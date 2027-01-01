@@ -1,0 +1,4 @@
+{
+  "parent": "create_waterparked:item/gauge/base",
+  "textures": {"needle": "create_waterparked:item/gauge/2"}
+}

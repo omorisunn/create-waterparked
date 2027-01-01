@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    "create_waterparked:red_pool_awning",
+    "create_waterparked:cyan_pool_awning",
+    "create_waterparked:yellow_pool_awning"
+  ]
+}

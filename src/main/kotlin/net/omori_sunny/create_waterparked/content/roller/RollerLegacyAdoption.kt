@@ -9,48 +9,81 @@ import dev.ryanhcode.sable.sublevel.SubLevel
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import java.util.UUID
+import java.util.WeakHashMap
 
-// gives runs saved before the world shaft existed their drive back, once their sub-level is loaded
-object RollerLegacyAdoption : SubLevelObserver {
+// Each dimension ticks and removes only its own sub-levels.
+object RollerLegacyAdoption {
+    // Queues contain only IDs and deadlines, never a reference back to their container.
+    private val queues = WeakHashMap<ServerSubLevelContainer, RollerAdoptionQueue>()
 
-    private val pending = HashMap<UUID, Int>()
+    internal fun retry(container: ServerSubLevelContainer, id: UUID) {
+        queues[container]?.add(id)
+    }
 
-    // registered from the mod entrypoint, one observer per ready plot grid
     @JvmStatic
     fun register() {
         SableEventPlatform.INSTANCE.onSubLevelContainerReady { _, container ->
-            if (container is ServerSubLevelContainer) container.addObserver(this)
-        }
-    }
-
-    // a loaded sub-level carries its tag only after it was added, so the look is delayed a moment
-    override fun onSubLevelAdded(subLevel: SubLevel) {
-        val sub = subLevel as? ServerSubLevel ?: return
-        if (pending.size >= MAX_PENDING) return
-        pending.putIfAbsent(sub.uniqueId, ADOPT_DELAY_TICKS)
-    }
-
-    override fun onSubLevelRemoved(subLevel: SubLevel, reason: SubLevelRemovalReason) {
-        pending.remove(subLevel.uniqueId)
-    }
-
-    override fun tick(subLevels: SubLevelContainer) {
-        if (pending.isEmpty()) return
-        val container = subLevels as? ServerSubLevelContainer ?: return
-        val iterator = pending.entries.iterator()
-        while (iterator.hasNext()) {
-            val entry = iterator.next()
-            if (entry.value > 0) {
-                entry.setValue(entry.value - 1)
-                continue
+            if (container is ServerSubLevelContainer) {
+                val queue = RollerAdoptionQueue()
+                queues[container] = queue
+                container.addObserver(Observer(queue))
             }
-            iterator.remove()
-            val sub = container.getSubLevel(entry.key) as? ServerSubLevel ?: continue
-            runCatching { RollerHingeTilt.adoptLegacyRun(container.level, sub) }
-                .onFailure { CreateWaterparked.LOGGER.warn("[roller hinge] could not adopt the run {}", entry.key, it) }
         }
     }
 
-    private const val ADOPT_DELAY_TICKS = 20
-    private const val MAX_PENDING = 64
+    private class Observer(private val pending: RollerAdoptionQueue) : SubLevelObserver {
+        override fun onSubLevelAdded(subLevel: SubLevel) {
+            if (subLevel is ServerSubLevel) pending.add(subLevel.uniqueId)
+        }
+
+        override fun onSubLevelRemoved(subLevel: SubLevel, reason: SubLevelRemovalReason) {
+            pending.cancel(subLevel.uniqueId)
+            // The shaft can unload with its run. Release its bearing before Sable disposes the scene.
+            RollerHingeTilt.forgetRun(subLevel.uniqueId)
+        }
+
+        override fun tick(subLevels: SubLevelContainer) {
+            if (subLevels !is ServerSubLevelContainer || pending.isEmpty) return
+            pending.tick inspect@{ id ->
+                val sub = subLevels.getSubLevel(id) as? ServerSubLevel ?: return@inspect Adoption.SKIP
+                runCatching { RollerHingeTilt.checkLegacyRun(subLevels.level, sub) }
+                    .onFailure { CreateWaterparked.LOGGER.warn("[roller hinge] could not adopt the run {}", id, it) }
+                    .getOrDefault(Adoption.SKIP)
+            }
+        }
+    }
+}
+
+internal enum class Adoption { SKIP, RETRY, ADOPTED }
+
+// Tags arrive after the add event. Queue only IDs, and bound work per tick instead of dropping arrivals.
+internal class RollerAdoptionQueue {
+    private val pending = LinkedHashMap<UUID, Long>()
+    private var tick = 0L
+    val isEmpty: Boolean get() = pending.isEmpty()
+
+    fun add(id: UUID) {
+        if (!RollerSubLevelScope.active()) pending.putIfAbsent(id, tick + DELAY)
+    }
+
+    fun cancel(id: UUID) {
+        pending.remove(id)
+    }
+
+    fun tick(check: (UUID) -> Adoption) {
+        if (isEmpty || RollerSubLevelScope.active()) return
+        val now = tick++
+        repeat(CHECKS_PER_TICK) {
+            val (id, due) = pending.entries.firstOrNull() ?: return
+            if (due > now) return // Every new deadline is appended in order.
+            val retry = check(id) == Adoption.RETRY
+            // A callback can remove or even reload this ID. Only reschedule the original entry.
+            if (pending.remove(id, due) && retry) add(id)
+        }
+    }
+
+    private companion object {
+        const val DELAY = 20L
+        const val CHECKS_PER_TICK = 64
+    }
 }

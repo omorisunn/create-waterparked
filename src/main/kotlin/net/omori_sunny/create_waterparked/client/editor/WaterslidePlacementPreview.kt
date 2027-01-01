@@ -13,10 +13,8 @@ import net.omori_sunny.create_waterparked.game.WaterslideConnectionRules
 import net.omori_sunny.create_waterparked.game.WaterslideNeighborSmoothing
 import net.omori_sunny.create_waterparked.game.WaterslideTrackPlacement
 import net.omori_sunny.create_waterparked.network.WaterslideAnchorClearPayload
-import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
-import net.minecraft.network.chat.Component
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.BlockHitResult
@@ -60,13 +58,7 @@ object WaterslidePlacementPreview {
         val hit = mc.hitResult
         val hovered = (hit as? BlockHitResult)?.takeIf { it.type == HitResult.Type.BLOCK }?.blockPos
         if (hovered != null && hovered != first && WaterslideConnectionRules.acrossSubLevels(level, first, hovered)) {
-            clearAll()
-            player.displayClientMessage(
-                Component.translatable("create_waterparked.connect.cross_sublevel")
-                    .withStyle(ChatFormatting.RED),
-                true
-            )
-            return
+            return clearAll()
         }
 
         // also skip the far anchor when the player left its space
@@ -111,11 +103,6 @@ object WaterslidePlacementPreview {
                 if (WaterslideConnectionRules.shouldSkipPreview(level, first, virtualSecond)) {
                     clearCurve()
                     clearNeighborPreviews()
-                    player.displayClientMessage(
-                        Component.translatable("create_waterparked.connect.cross_sublevel")
-                            .withStyle(ChatFormatting.RED),
-                        true
-                    )
                 } else {
                     val placement = CoasterAnchorBezierOptimizer.buildAnchorToVirtualPeerPlacement(
                         level, first, virtualSecond, WaterslideTrackMaterials.WATERSLIDE, false
@@ -125,11 +112,6 @@ object WaterslidePlacementPreview {
                             placement.primary(), KEY_CURVE, COLOR_BAD, previewLift, prevSegmentCount
                         )
                     }
-                    player.displayClientMessage(
-                        Component.translatable("create_waterparked.track.must_attach_to_slide_anchors")
-                            .withStyle(ChatFormatting.RED),
-                        true
-                    )
                 }
             }
             return
@@ -161,19 +143,6 @@ object WaterslidePlacementPreview {
                 clearCurve()
                 clearNeighborPreviews()
             }
-        }
-
-        if (result.valid) {
-            player.displayClientMessage(
-                Component.translatable("create.track.valid_connection").withStyle(ChatFormatting.WHITE),
-                true
-            )
-        } else {
-            player.displayClientMessage(
-                Component.translatable(result.messageKey ?: "create.track.too_sharp")
-                    .withStyle(ChatFormatting.RED),
-                true
-            )
         }
     }
 

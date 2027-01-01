@@ -1,0 +1,10 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "create_waterparked:block/pool/dock/tandem",
+    "canvas": "create_waterparked:block/pool/dock/tandem"
+  },
+  "elements": [
+    {"from": [3, 14, 7], "to": [13, 16, 13], "faces": {"north": {"texture": "#canvas", "uv": [0, 8, 10, 10]}, "east": {"texture": "#canvas", "uv": [0, 10, 6, 12]}, "south": {"texture": "#canvas", "uv": [0, 6, 10, 8]}, "west": {"texture": "#canvas", "uv": [0, 10, 6, 12]}, "up": {"texture": "#canvas", "uv": [0, 0, 10, 6], "cullface": "up"}}}
+  ]
+}

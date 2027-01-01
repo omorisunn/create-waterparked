@@ -1,0 +1,13 @@
+{
+  "parent": "create_waterparked:block/queue/stanchion_item",
+  "textures": {
+    "fabric": "create_waterparked:block/pool/queue/red"
+  },
+  "display": {
+    "gui": {
+      "rotation": [21,211,0],
+      "translation": [0,0,0],
+      "scale": [0.86,0.86,0.86]
+    }
+  }
+}

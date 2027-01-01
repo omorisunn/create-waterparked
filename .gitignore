@@ -24,6 +24,7 @@ out/
 local.properties
 
 # Crash logs
+/logs/
 hs_err_pid*
 *.log
 

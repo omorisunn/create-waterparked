@@ -1,0 +1,10 @@
+{
+  "parent": "create_waterparked:block/queue/gate_closed",
+  "display": {
+    "gui": {
+      "rotation": [17,197,0],
+      "translation": [0,0,0],
+      "scale": [0.89,0.89,0.89]
+    }
+  }
+}

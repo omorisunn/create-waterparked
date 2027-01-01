@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "redstone",
+  "ingredients": [
+    {
+      "item": "create_waterparked:waterslide_track"
+    },
+    {
+      "item": "create:speedometer"
+    },
+    {
+      "item": "create:electron_tube"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:slide_speedometer_attachment",
+    "count": 1
+  }
+}

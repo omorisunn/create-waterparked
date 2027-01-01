@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "create_waterparked:micro_fountain_nozzle"
+    },
+    {
+      "item": "create:iron_sheet"
+    },
+    {
+      "item": "minecraft:lead"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:micro_mooring_jet",
+    "count": 1
+  }
+}

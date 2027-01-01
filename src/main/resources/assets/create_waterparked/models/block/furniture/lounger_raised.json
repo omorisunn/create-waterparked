@@ -1,0 +1,166 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "hardware": "create_waterparked:block/pool/terrace/hardware",
+    "timber": "create_waterparked:block/pool/furniture/slats",
+    "particle": "#canvas",
+    "headrest": "create_waterparked:block/pool/furniture/headrest"
+  },
+  "elements": [
+    {
+      "name": "leg",
+      "from": [0.25,0,1.5],
+      "to": [1.75,5,3.5],
+      "faces": {
+        "north": {"uv": [1.5,6.5,2.25,9], "texture": "#hardware"},
+        "east": {"uv": [1.5,6.5,2.5,9], "texture": "#hardware"},
+        "south": {"uv": [1.5,6.5,2.25,9], "texture": "#hardware"},
+        "west": {"uv": [1.5,6.5,2.5,9], "texture": "#hardware"},
+        "down": {"uv": [12.5,1.5,13.25,2.5], "texture": "#hardware", "cullface": "down"}
+      }
+    },
+    {
+      "name": "leg",
+      "from": [0.25,0,12.5],
+      "to": [1.75,5,14.5],
+      "faces": {
+        "north": {"uv": [1.5,6.5,2.25,9], "texture": "#hardware"},
+        "east": {"uv": [1.5,6.5,2.5,9], "texture": "#hardware"},
+        "south": {"uv": [1.5,6.5,2.25,9], "texture": "#hardware"},
+        "west": {"uv": [1.5,6.5,2.5,9], "texture": "#hardware"},
+        "down": {"uv": [12.5,1.5,13.25,2.5], "texture": "#hardware", "cullface": "down"}
+      }
+    },
+    {
+      "name": "side rail",
+      "from": [0,5,0],
+      "to": [2,6,16],
+      "faces": {
+        "north": {"uv": [7.5,14,8.5,14.5], "texture": "#timber", "cullface": "north"},
+        "east": {"uv": [4,14,12,14.5], "texture": "#timber"},
+        "south": {"uv": [7.5,14,8.5,14.5], "texture": "#timber", "cullface": "south"},
+        "west": {"uv": [4,14,12,14.5], "texture": "#timber"},
+        "up": {"uv": [4,5.5,12,6.5], "texture": "#timber", "rotation": 90},
+        "down": {"uv": [4,13.5,12,14.5], "texture": "#timber", "rotation": 90}
+      }
+    },
+    {
+      "name": "welting",
+      "from": [0,6,0],
+      "to": [1,8,16],
+      "faces": {
+        "north": {"uv": [8,5.5,8.5,6.5], "texture": "#timber", "cullface": "north"},
+        "south": {"uv": [8,5.5,8.5,6.5], "texture": "#timber", "cullface": "south"},
+        "west": {"uv": [4,5.5,12,6.5], "texture": "#timber"},
+        "up": {"uv": [4,10,12,10.5], "texture": "#timber", "rotation": 90}
+      }
+    },
+    {
+      "name": "leg",
+      "from": [14.25,0,1.5],
+      "to": [15.75,5,3.5],
+      "faces": {
+        "north": {"uv": [1.5,6.5,2.25,9], "texture": "#hardware"},
+        "east": {"uv": [1.5,6.5,2.5,9], "texture": "#hardware"},
+        "south": {"uv": [1.5,6.5,2.25,9], "texture": "#hardware"},
+        "west": {"uv": [1.5,6.5,2.5,9], "texture": "#hardware"},
+        "down": {"uv": [12.5,1.5,13.25,2.5], "texture": "#hardware", "cullface": "down"}
+      }
+    },
+    {
+      "name": "leg",
+      "from": [14.25,0,12.5],
+      "to": [15.75,5,14.5],
+      "faces": {
+        "north": {"uv": [1.5,6.5,2.25,9], "texture": "#hardware"},
+        "east": {"uv": [1.5,6.5,2.5,9], "texture": "#hardware"},
+        "south": {"uv": [1.5,6.5,2.25,9], "texture": "#hardware"},
+        "west": {"uv": [1.5,6.5,2.5,9], "texture": "#hardware"},
+        "down": {"uv": [12.5,1.5,13.25,2.5], "texture": "#hardware", "cullface": "down"}
+      }
+    },
+    {
+      "name": "side rail",
+      "from": [14,5,0],
+      "to": [16,6,16],
+      "faces": {
+        "north": {"uv": [7.5,14,8.5,14.5], "texture": "#timber", "cullface": "north"},
+        "east": {"uv": [4,14,12,14.5], "texture": "#timber"},
+        "south": {"uv": [7.5,14,8.5,14.5], "texture": "#timber", "cullface": "south"},
+        "west": {"uv": [4,14,12,14.5], "texture": "#timber"},
+        "up": {"uv": [4,5.5,12,6.5], "texture": "#timber", "rotation": 90},
+        "down": {"uv": [4,13.5,12,14.5], "texture": "#timber", "rotation": 90}
+      }
+    },
+    {
+      "name": "welting",
+      "from": [15,6,0],
+      "to": [16,8,16],
+      "faces": {
+        "north": {"uv": [8,5.5,8.5,6.5], "texture": "#timber", "cullface": "north"},
+        "east": {"uv": [4,5.5,12,6.5], "texture": "#timber"},
+        "south": {"uv": [8,5.5,8.5,6.5], "texture": "#timber", "cullface": "south"},
+        "up": {"uv": [4,10,12,10.5], "texture": "#timber", "rotation": 90}
+      }
+    },
+    {
+      "name": "canvas",
+      "from": [1,6,0],
+      "to": [15,8,16],
+      "faces": {
+        "north": {"uv": [4.5,1.5,11.5,2.5], "texture": "#canvas", "cullface": "north"},
+        "south": {"uv": [4.5,1.5,11.5,2.5], "texture": "#canvas", "cullface": "south"},
+        "up": {"uv": [4.5,4,11.5,12], "texture": "#canvas"},
+        "down": {"uv": [4.5,4,11.5,12], "texture": "#canvas"}
+      }
+    },
+    {
+      "name": "backrest",
+      "from": [1,8,14],
+      "to": [15,20,15],
+      "faces": {
+        "north": {"uv": [4.5,3,11.5,9], "texture": "#canvas"},
+        "east": {"uv": [5,2,11,2.5], "texture": "#canvas", "rotation": 90},
+        "south": {"uv": [4.5,3,11.5,9], "texture": "#canvas"},
+        "west": {"uv": [5,2,11,2.5], "texture": "#canvas", "rotation": 90},
+        "up": {"uv": [4.5,2,11.5,2.5], "texture": "#canvas"}
+      }
+    },
+    {
+      "name": "rolled pillow",
+      "from": [3,15.5,13],
+      "to": [13,19,14],
+      "faces": {
+        "north": {"uv": [3,2,13,5.5], "texture": "#headrest"},
+        "east": {"uv": [8,10,9,13.5], "texture": "#headrest"},
+        "west": {"uv": [8,10,9,13.5], "texture": "#headrest"},
+        "up": {"uv": [3,12,13,13], "texture": "#headrest"},
+        "down": {"uv": [3,12,13,13], "texture": "#headrest"}
+      }
+    },
+    {
+      "name": "bracket",
+      "from": [0.75,8,15],
+      "to": [2.25,20,16],
+      "faces": {
+        "north": {"uv": [1.5,5,2.25,11], "texture": "#hardware"},
+        "east": {"uv": [2,5,2.5,11], "texture": "#hardware"},
+        "south": {"uv": [1.5,5,2.25,11], "texture": "#hardware"},
+        "west": {"uv": [2,5,2.5,11], "texture": "#hardware"},
+        "up": {"uv": [12.5,2,13.25,2.5], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "bracket",
+      "from": [13.75,8,15],
+      "to": [15.25,20,16],
+      "faces": {
+        "north": {"uv": [1.5,5,2.25,11], "texture": "#hardware"},
+        "east": {"uv": [2,5,2.5,11], "texture": "#hardware"},
+        "south": {"uv": [1.5,5,2.25,11], "texture": "#hardware"},
+        "west": {"uv": [2,5,2.5,11], "texture": "#hardware"},
+        "up": {"uv": [12.5,2,13.25,2.5], "texture": "#hardware"}
+      }
+    }
+  ]
+}

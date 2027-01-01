@@ -1,0 +1,52 @@
+{
+  "variants": {
+    "backrest=raised,facing=north": {
+      "model": "create_waterparked:block/furniture/yellow_sun_lounger_raised",
+      "y": 0
+    },
+    "backrest=raised,facing=east": {
+      "model": "create_waterparked:block/furniture/yellow_sun_lounger_raised",
+      "y": 90
+    },
+    "backrest=raised,facing=south": {
+      "model": "create_waterparked:block/furniture/yellow_sun_lounger_raised",
+      "y": 180
+    },
+    "backrest=raised,facing=west": {
+      "model": "create_waterparked:block/furniture/yellow_sun_lounger_raised",
+      "y": 270
+    },
+    "backrest=reclined,facing=north": {
+      "model": "create_waterparked:block/furniture/yellow_sun_lounger_reclined",
+      "y": 0
+    },
+    "backrest=reclined,facing=east": {
+      "model": "create_waterparked:block/furniture/yellow_sun_lounger_reclined",
+      "y": 90
+    },
+    "backrest=reclined,facing=south": {
+      "model": "create_waterparked:block/furniture/yellow_sun_lounger_reclined",
+      "y": 180
+    },
+    "backrest=reclined,facing=west": {
+      "model": "create_waterparked:block/furniture/yellow_sun_lounger_reclined",
+      "y": 270
+    },
+    "backrest=flat,facing=north": {
+      "model": "create_waterparked:block/furniture/yellow_sun_lounger_flat",
+      "y": 0
+    },
+    "backrest=flat,facing=east": {
+      "model": "create_waterparked:block/furniture/yellow_sun_lounger_flat",
+      "y": 90
+    },
+    "backrest=flat,facing=south": {
+      "model": "create_waterparked:block/furniture/yellow_sun_lounger_flat",
+      "y": 180
+    },
+    "backrest=flat,facing=west": {
+      "model": "create_waterparked:block/furniture/yellow_sun_lounger_flat",
+      "y": 270
+    }
+  }
+}

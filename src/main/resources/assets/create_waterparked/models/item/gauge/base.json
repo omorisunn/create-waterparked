@@ -1,0 +1,31 @@
+{
+  "credit": "Create: Waterparked",
+  "texture_size": [32, 32],
+  "textures": {"0":"create_waterparked:block/brass_depth_gauge","particle":"create_waterparked:block/brass_depth_gauge","needle":"create_waterparked:item/gauge/idle"},
+  "display": {
+    "gui": {"rotation":[11,-17,-9],"translation":[0,0,0],"scale":[0.92,0.92,0.92]},
+    "firstperson_righthand": {"rotation":[0,-12,3],"translation":[0.5,1,1],"scale":[0.67,0.67,0.67]},
+    "firstperson_lefthand": {"rotation":[0,-12,3],"translation":[0.5,1,1],"scale":[0.67,0.67,0.67]},
+    "thirdperson_righthand": {"rotation":[4,-12,-10],"translation":[0,2,1],"scale":[0.68,0.68,0.68]},
+    "thirdperson_lefthand": {"rotation":[4,-12,-10],"translation":[0,2,1],"scale":[0.68,0.68,0.68]},
+    "ground": {"rotation":[0,0,0],"translation":[0,2,0],"scale":[0.47,0.47,0.47]},
+    "fixed": {"rotation":[0,0,0],"translation":[0,0,0],"scale":[0.95,0.95,0.95]}
+  },
+  "elements": [
+    {"name":"brass dial","from":[6,3,6.5],"to":[10,4,9.5],"faces":{"up":{"texture":"#0","uv":[0.5,12,7.5,16]},"down":{"texture":"#0","uv":[0.5,12,7.5,16]},"north":{"texture":"#0","uv":[13.3333,3.6667,14.6667,4]},"south":{"texture":"#0","uv":[4,11,8,12]},"west":{"texture":"#0","uv":[12,5,16,11]},"east":{"texture":"#0","uv":[12,5,16,11]}}},
+    {"name":"brass dial","from":[4,4,6.5],"to":[12,5,9.5],"faces":{"down":{"texture":"#0","uv":[0.5,12,7.5,16]},"north":{"texture":"#0","uv":[12.6667,3.3333,15.3333,3.6667]},"south":{"texture":"#0","uv":[2,10,10,11]},"west":{"texture":"#0","uv":[12,5,16,11]},"east":{"texture":"#0","uv":[12,5,16,11]}}},
+    {"name":"brass dial","from":[3,5,6.5],"to":[13,6,9.5],"faces":{"down":{"texture":"#0","uv":[0.5,12,7.5,16]},"north":{"texture":"#0","uv":[12.3333,3,15.6667,3.3333]},"south":{"texture":"#0","uv":[1,9,11,10]},"west":{"texture":"#0","uv":[12,5,16,11]},"east":{"texture":"#0","uv":[12,5,16,11]}}},
+    {"name":"brass dial","from":[2,6,6.5],"to":[14,12,9.5],"faces":{"up":{"texture":"#0","uv":[0.5,12,7.5,16]},"down":{"texture":"#0","uv":[0.5,12,7.5,16]},"north":{"texture":"#0","uv":[12,1,16,3]},"south":{"texture":"#0","uv":[0,3,12,9]},"west":{"texture":"#0","uv":[12,5,16,11]},"east":{"texture":"#0","uv":[12,5,16,11]}}},
+    {"name":"brass dial","from":[3,12,6.5],"to":[13,13,9.5],"faces":{"up":{"texture":"#0","uv":[0.5,12,7.5,16]},"north":{"texture":"#0","uv":[12.3333,0.6667,15.6667,1]},"south":{"texture":"#0","uv":[1,2,11,3]},"west":{"texture":"#0","uv":[12,5,16,11]},"east":{"texture":"#0","uv":[12,5,16,11]}}},
+    {"name":"brass dial","from":[4,13,6.5],"to":[12,14,9.5],"faces":{"up":{"texture":"#0","uv":[0.5,12,7.5,16]},"north":{"texture":"#0","uv":[12.6667,0.3333,15.3333,0.6667]},"south":{"texture":"#0","uv":[2,1,10,2]},"west":{"texture":"#0","uv":[12,5,16,11]},"east":{"texture":"#0","uv":[12,5,16,11]}}},
+    {"name":"brass dial","from":[6,14,6.5],"to":[10,15,9.5],"faces":{"up":{"texture":"#0","uv":[0.5,12,7.5,16]},"down":{"texture":"#0","uv":[0.5,12,7.5,16]},"north":{"texture":"#0","uv":[13.3333,0,14.6667,0.3333]},"south":{"texture":"#0","uv":[4,0,8,1]},"west":{"texture":"#0","uv":[12,5,16,11]},"east":{"texture":"#0","uv":[12,5,16,11]}}},
+    {"name":"enamel pointer","from":[4,5,9.6],"to":[12,13,9.66],"faces":{"south":{"texture":"#needle","uv":[0,0,16,16]}}},
+    {"name":"pivot","from":[7.18,8.18,9.5],"to":[8.82,9.82,9.87],"faces":{"up":{"texture":"#0","uv":[12,5,16,8.5]},"down":{"texture":"#0","uv":[12,5,16,8.5]},"north":{"texture":"#0","uv":[12,5,16,8.5]},"south":{"texture":"#0","uv":[8,12,11.5,15.5]},"west":{"texture":"#0","uv":[12,5,16,8.5]},"east":{"texture":"#0","uv":[12,5,16,8.5]}}},
+    {"name":"pivot screw","from":[7.53,8.53,9.87],"to":[8.47,9.47,10.08],"faces":{"up":{"texture":"#0","uv":[14,12,16,16]},"down":{"texture":"#0","uv":[14,12,16,16]},"north":{"texture":"#0","uv":[14,12,16,16]},"south":{"texture":"#0","uv":[14,12,16,16]},"west":{"texture":"#0","uv":[14,12,16,16]},"east":{"texture":"#0","uv":[14,12,16,16]}}},
+    {"name":"flange","from":[6.5,2.35,6.75],"to":[9.5,3,9.25],"faces":{"up":{"texture":"#0","uv":[0,12,7.5,16]},"down":{"texture":"#0","uv":[0,12,7.5,16]},"north":{"texture":"#0","uv":[0,12,7.5,16]},"south":{"texture":"#0","uv":[0,12,7.5,16]},"west":{"texture":"#0","uv":[0,12,7.5,16]},"east":{"texture":"#0","uv":[0,12,7.5,16]}}},
+    {"name":"lanyard","from":[7.12,0.32,7.15],"to":[8.88,2.35,8.85],"faces":{"up":{"texture":"#0","uv":[8,12,12,16]},"down":{"texture":"#0","uv":[8,12,12,16]},"north":{"texture":"#0","uv":[8,12,12,16]},"south":{"texture":"#0","uv":[8,12,12,16]},"west":{"texture":"#0","uv":[8,12,12,16]},"east":{"texture":"#0","uv":[8,12,12,16]}}},
+    {"name":"line weight","from":[6.9,-0.2,6.95],"to":[9.1,0.4,9.05],"faces":{"up":{"texture":"#0","uv":[12,5,16,8]},"down":{"texture":"#0","uv":[12,5,16,8]},"north":{"texture":"#0","uv":[12,5,16,8]},"south":{"texture":"#0","uv":[12,5,16,8]},"west":{"texture":"#0","uv":[12,5,16,8]},"east":{"texture":"#0","uv":[12,5,16,8]}}},
+    {"name":"winding stem","from":[14,8.3,7.3],"to":[14.5,9.7,8.7],"faces":{"up":{"texture":"#0","uv":[8,12,12,16]},"down":{"texture":"#0","uv":[8,12,12,16]},"north":{"texture":"#0","uv":[8,12,12,16]},"south":{"texture":"#0","uv":[8,12,12,16]},"west":{"texture":"#0","uv":[8,12,12,16]},"east":{"texture":"#0","uv":[8,12,12,16]}}},
+    {"name":"knurled crown","from":[14.48,7.9,6.9],"to":[15.32,10.1,9.1],"faces":{"up":{"texture":"#0","uv":[14,12,16,16]},"down":{"texture":"#0","uv":[14,12,16,16]},"north":{"texture":"#0","uv":[14,12,16,16]},"south":{"texture":"#0","uv":[14,12,16,16]},"west":{"texture":"#0","uv":[14,12,16,16]},"east":{"texture":"#0","uv":[12,5,16,10.5]}}}
+  ]
+}

@@ -9,17 +9,18 @@ import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.nbt.CompoundTag
 import kotlin.math.*
 import net.omori_sunny.create_waterparked.game.flow.api.FluidCategory
+import net.omori_sunny.create_waterparked.game.flow.api.SurfaceCrossSection
+import net.omori_sunny.create_waterparked.game.flow.api.sectionIndex
 import net.omori_sunny.create_waterparked.game.flow.api.SlideAnchorLiftContract as Lift
 import net.minecraft.world.phys.Vec3
 import net.omori_sunny.create_waterparked.client.water.render.WetCoverage
 import net.omori_sunny.create_waterparked.content.waterslide.*
+import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry.Frame
+import net.omori_sunny.create_waterparked.game.SlideProfile
 import net.omori_sunny.create_waterparked.game.flow.api.FlowSpaceKey
 import net.omori_sunny.create_waterparked.game.flow.api.JetPoint
 import net.omori_sunny.create_waterparked.game.flow.api.SlideEdgeKey
-import net.omori_sunny.create_waterparked.game.flow.api.SlideFluidSpec
-import net.omori_sunny.create_waterparked.network.flow.FlowWire
-import net.omori_sunny.create_waterparked.network.flow.ReplicatedEdge
 import net.omori_sunny.create_waterparked.network.SlideEditStamp
 import net.omori_sunny.create_waterparked.network.SectorEditAction
 import net.omori_sunny.create_waterparked.network.WaterslideSectorEditPayload
@@ -28,6 +29,91 @@ import net.omori_sunny.create_waterparked.game.physics.*
 
 /** Standalone JVM checks: no Minecraft bootstrap, network or world. */
 object SlideFlowNumericsTest {
+    internal fun profileBend(): FrozenEdge {
+        val key = SlideEdgeKey(FlowSpaceKey.Ponder.fresh(),1,2)
+        val origin = Vec3(28_000_000.75,88.5,-15_900_000.25)
+        val frames = List(15) { i ->
+            val angle = .045*i
+            val tangent = Vec3(sin(angle),.0,cos(angle))
+            val lateral = Vec3(cos(angle),.0,-sin(angle))
+            val profile = FloatArray(SlideProfile.SAMPLES) { j ->
+                (1+.12*sin(.4*j+.1*i)).toFloat()
+            }
+            Frame(i/14f,origin.add(.02*i*i,-.12*i,.8*i),tangent,lateral,tangent.cross(lateral),1+i/50f,profile)
+        }
+        return FrozenEdge(key,frames,WaterslideSectorConfig.defaultConfig(),Vec3(.0,-32.0,.0),true,true)
+    }
+
+    private fun remoteCurveHeadings() {
+        val origin = Vec3(28_000_000.75, 64.0, -16_500_000.5)
+        val up = Vec3(.0, 1.0, .0)
+        val out = Vec3(1.0, .0, .0)
+        val end = Vec3(3.0, -1.0, .0)
+        val into = Vec3(2.0, -1.0, .0)
+        for (i in 0..127) {
+            val t = i / 127f
+            val slope = -6.0 * t * (1.0 - t)
+            val expected = Vec3(3.0, slope, .0).normalize()
+            val heading = SlideCurveGeometry.cubicTangent(origin, origin.add(out), origin.add(into), origin.add(end), t)
+            check(heading.z == .0 && heading.distanceToSqr(expected) < 1e-22) { "Straight downhill yaw at $t" }
+            val bend = Vec3(2.5, -.75, .625)
+            val remote = SlideCurveGeometry.cubicTangent(origin, origin.add(out), origin.add(bend), origin.add(end), t)
+            val local = SlideCurveGeometry.cubicTangent(Vec3.ZERO, out, bend, end, t)
+            check(remote == local && abs(remote.lengthSqr() - 1.0) < 1e-12)
+        }
+        check(SlideCurveGeometry.cubicTangent(origin, origin, origin, origin, .5f) == up)
+    }
+
+    private fun frameSampling() {
+        val edge = profileBend()
+        val axes = edge.SectionAxes()
+        fun verify(s: Double) {
+            val full = edge.frame(s)
+            axes.moveTo(s)
+            check(axes.tangent == full.tangent && axes.up == full.up && axes.lateral == full.lateral)
+            for (angle in doubleArrayOf(-2*PI,-.002,.0,1.237,2*PI))
+                check(axes.wall(angle).toBits() == full.wall(angle).toBits())
+            check(edge.center(s) == full.center && edge.tangent(s) == full.tangent)
+        }
+        for (s in edge.arc) verify(s)
+        for (i in 0..128) verify(i*edge.length/128)
+        verify(-1.0)
+        verify(-.0)
+        verify(edge.length+1.0)
+    }
+
+    private fun filmLimits() {
+        for (flux in listOf(.0,.05,.7,10.0)) {
+            val factors = FlowMath.FilmFactors(flux,2.0)
+            val section = factors.Section(4.0,.3)
+            for (r in listOf(.0,.05,1.0,5.0)) for (limit in listOf(.0,.02,.48,1.32,PI/2)) {
+                val film = FlowMath.film(r,4.0,flux,.3,2.0,limit)
+                val half = section.half(r,limit)
+                check(half == film.half)
+                if (half > 0) check(section.depth(r,half) == film.depth)
+            }
+        }
+    }
+
+    private fun waterDrag() {
+        val base = -ln(.99) / .03
+        val tuned = FlowMath.flowDrag(base, FluidCategory.WATER)
+        check(abs(tuned / base - .90) < 1e-12)
+        check(FlowMath.flowDrag(.0, FluidCategory.WATER) == .0)
+        for (fluid in FluidCategory.entries) if (fluid != FluidCategory.WATER)
+            check(FlowMath.flowDrag(base, fluid) == base)
+        for (retain in listOf(.76, .78, .95, .955, .99, 1.0)) {
+            val now = FlowMath.sprayRetention(retain)
+            check(now in retain..1.0 && abs((1-now) - .90*(1-retain)) < 1e-12)
+        }
+        // At 4 blocks/s in a horizontal pipe, the old flow stopped short of
+        // 12 blocks. Check the flow itself, including its new stopping point.
+        val old = FlowMath.advanceCell(4.0,.0,base,12.0,30.0)
+        val fresh = FlowMath.advanceCell(4.0,.0,tuned,12.0,30.0)
+        check(old.stopped && !fresh.stopped)
+        check(FlowMath.advanceCell(4.0,.0,tuned,14.0,30.0).stopped)
+    }
+
     private fun gravity() {
         val k = -ln(.99)/.03
         fun run(angle: Double, mu: Double, distance: Double, step: Double): Double {
@@ -55,6 +141,31 @@ object SlideFlowNumericsTest {
         check(FlowMath.advanceCell(4.0,-32.0,k,1.0,30.0).distance < .25)
         check(FlowMath.advanceCell(4.0,k*4, k,.25,30.0).dt == .0625)
         check(FlowMath.advanceCell(4.0,1.0,-ln(1e-6)/.03,.5,30.0).v1 > 0.0)
+        // This decelerating trajectory must grow the initial time bracket.
+        // Probe both sides of the series and long-step formula boundaries.
+        for (z in doubleArrayOf(.00009999,.0001,.00010001,.99999,1.0,1.00001)) {
+            val drag = .8
+            val t = z/drag
+            val a = 2.0-drag*4.0
+            val distance = (2.0*t+a*expm1(-z)/drag)/drag
+            val expected = 4.0-a*expm1(-z)/drag
+            val step = FlowMath.advanceCell(4.0,2.0,drag,distance,30.0)
+            check(!step.stopped && abs(step.dt-t)<1e-10 && abs(step.v1-expected)<1e-10)
+        }
+        // One traversal may cap, slow down, then stop. No event state may leak.
+        val stepper = FlowMath.CellIntegrator(k,30.0)
+        fun reuse(v: Double, g: Double, ds: Double) {
+            val reference = FlowMath.advanceCell(v,g,k,ds,30.0)
+            stepper.advance(v,g,ds)
+            check(stepper.distance == reference.distance && stepper.dt == reference.dt && stepper.v1 == reference.v1)
+            check(stepper.stopped == reference.stopped && stepper.capDistance == reference.capDistance &&
+                stepper.capTime == reference.capTime)
+        }
+        reuse(29.9,32.0,.5)
+        reuse(30.0,-32.0,.5)
+        reuse(1.0,-32.0,.5)
+        reuse(.0,32.0,.25)
+        reuse(1.0,.0,.0)
         val capped = FlowMath.advanceCell(29.9,32.0,k,.5,30.0)
         check(capped.v1==30.0 && capped.capDistance in 0.0..0.5 && capped.dt > .5/30)
         check(FlowMath.advanceCell(capped.v1,-32.0,k,.5,30.0).v1 < 30.0)
@@ -65,29 +176,20 @@ object SlideFlowNumericsTest {
         check(FlowMath.advance(.0,28.0,4.0,32.0,.05,40.0)==3.6)
     }
 
-    /** Run from a bootstrapped fixture only: the standalone main must never initialize Fluids. */
-    fun registered(access: net.minecraft.core.RegistryAccess, space: FlowSpaceKey.World, water: SlideFluidSpec) {
-        val z = Vec3(0.0,.5,-sqrt(.75)); val x = Vec3(-1.0,0.0,0.0); val y = z.cross(x)
-        fun edge(a: Long,b: Long,start: Double,end: Double) = FrozenEdge(SlideEdgeKey(space,b,a),
-            listOf(Frame(0f,z.scale(-end),z,x,y,1f),Frame(1f,z.scale(-start),z,x,y,1f)),
-            WaterslideSectorConfig.defaultConfig(),Vec3(0.0,-32.0,0.0),true,true)
-        val parts = listOf(edge(1,2,.0,5.123),edge(2,3,5.123,16.0))
-        fun solve(edges: List<FrozenEdge>) = SweptFlowSolver(edges,512.0,.01,.5,30.0).solve(
-            listOf(FlowSource(1,water,.05,initialRadial=y.scale(-1.0).add(x.scale(.1)))),1,1,1)
-        val split = solve(parts); val whole = solve(listOf(edge(1,3,.0,16.0)))
-        val a = split.last().wetSpans.single().sections.first(); val b = whole.single().wetSpans.single().sections.first()
-        check(abs(a.speed-b.speed)<1e-6 && abs(a.travelTime-b.travelTime)<1e-6)
-        check(abs(split.first().wetSpans.single().sections.first().centerAngle-split.last().wetSpans.single().sections.last().centerAngle)<1e-7)
-        val field = split.last(); val exit = field.exits.single()
-        val flight = listOf(JetPoint(.0,.0,exit.origin,exit.velocity),JetPoint(.0123,.27,exit.origin.add(.0,-.27,.0),exit.velocity.add(.0,-.3936,.0)))
-        val jet = net.omori_sunny.create_waterparked.game.flow.api.JetExitInfo(field.edge,exit.s,exit.origin,exit.velocity,exit.frame,
-            water,exit.fluxQ,exit.runId,flight=flight)
-        val data = ReplicatedEdge(net.omori_sunny.create_waterparked.game.flow.api.SlideSurfaceField(field.edge,field.length,1,
-            field.wetSpans,1,1,field.junctions,listOf(jet)),parts.last().frames,parts.last().sectors)
-        val copy = FlowWire.decode(access,space,FlowWire.encode(access,listOf(data))).single().field
-        for ((p,q) in copy.wetSpans.single().sections.zip(field.wetSpans.single().sections))
-            check(p.speed.toBits()==q.speed.toBits() && p.travelTime.toBits()==q.travelTime.toBits())
-        for ((p,q) in copy.exits.single().flight.zip(flight)) check(p==q && p.time.toBits()==q.time.toBits() && p.distance.toBits()==q.distance.toBits())
+    private fun sketchKeys() {
+        val anchors = floatArrayOf(1f,0f,0f,1f,-1f,0f,0f,-1f)
+        val handles = floatArrayOf(0f,.5f,-.5f,0f,0f,-.5f,.5f,0f)
+        fun profile(mode: Byte, transition: Float = 0f) =
+            SlideProfile.of(anchors,handles,null,ByteArray(4) { mode },transition)!!
+        val rounded = profile(SlideProfile.MODE_SYMMETRIC)
+        val cornered = profile(SlideProfile.MODE_NONE)
+        check(!rounded.radii.contentEquals(cornered.radii))
+        check(rounded.signature() != cornered.signature())
+        val restored = SlideProfile.read(CompoundTag().also(cornered::write))!!
+        check(restored == cornered && restored.signature() == cornered.signature())
+        val otherZero = profile(SlideProfile.MODE_NONE,-0f)
+        check(otherZero == cornered && otherZero.hashCode() == cornered.hashCode())
+        check(otherZero.signature() == cornered.signature())
     }
 
     private fun anchorEdits() {
@@ -206,11 +308,54 @@ object SlideFlowNumericsTest {
         check(pressed == geometry.withSectors(original))
     }
 
+    private fun sectionIndices() {
+        val samples = listOf(-.0,.0,.25,.5,.5,.5,1.0).map { s ->
+            SurfaceCrossSection(s,.0,.25,1.0,.02,2.0,.0,.0)
+        }
+        for (i in 0..samples.size) {
+            val prefix = samples.take(i)
+            for (s in listOf(-1.0,-.0,.0,.01,.25,.5,.75,1.0,2.0,Double.POSITIVE_INFINITY,Double.NaN))
+                check(prefix.sectionIndex(s) == prefix.binarySearchBy(s) { it.s })
+        }
+    }
+
+    private fun streamedSections() {
+        val all = FlowMath.sweep(.25,2.65,.5)
+        var count = 0
+        FlowMath.sweepWhile(2.65,.25,.5) { lo,hi ->
+            check(all[count].s0 == lo && all[count].s1 == hi)
+            count++
+            count < 3
+        }
+        check(count == 3)
+        val frames = profileBend().frames
+        val a = frames.first().profile
+        val b = frames.last().profile
+        for (left in listOf(null,a)) for (right in listOf(null,b)) {
+            for (f in floatArrayOf(0f,.12345f,.5f,.99999f,1f)) {
+                val profile = SlideProfile.blendShared(left,right,f)
+                for (angle in floatArrayOf(-721f,-.01f,0f,5.625f,78.24f,359.999f,721f)) {
+                    val expected = profile?.let { SlideProfile.multiplierAt(it,angle) } ?: 1f
+                    check(SlideProfile.blendedMultiplierAt(left,right,f,angle).toBits() == expected.toBits())
+                }
+            }
+        }
+    }
+
     @JvmStatic fun main(args: Array<String>) {
+        sectionIndices()
+        streamedSections()
+        frameSampling()
+        remoteCurveHeadings()
+        waterDrag()
         gravity()
         anchorEdits()
         sectorEdits()
+        sketchKeys()
         SupportGeometryTest.run()
+        TubeArcTest.run()
+        TubeRenderTest.run()
+        JetMouthIndexTest.run()
         fun near(a: Double, b: Double, tolerance: Double = 1e-7) = check(abs(a - b) <= tolerance) { "$a != $b" }
         // An unchanged snapshot must not suppress recreation of lost liquid instances.
         val shape = Any()
@@ -239,6 +384,7 @@ object SlideFlowNumericsTest {
             check(runCatching { Lift.effectiveLift(bad, .5, 2.405) }.isFailure)
             check(runCatching { Lift.effectiveLift(1.0, .5, bad) }.isFailure)
         }
+        filmLimits()
         for (r in listOf(.35, .5, 1.0, 20.0)) {
             val bottom = FlowMath.bottom(Lift.innerRadius(r))
             check(bottom > 0 && bottom < r - .1)

@@ -31,5 +31,8 @@ class FountainBlock(spec: WorkSpec, properties: Properties) : ParkworkBlock(spec
     }
 }
 
-internal fun WorkSpec.jetsFor(state: BlockState) =
-    if (kind == WorkKind.FOUNTAIN_NOZZLE && state.getValue(FountainBlock.VERTICAL)) verticalJets else jets
+internal fun WorkSpec.jetsFor(state: BlockState, bearing: Int = 0) = when {
+    kind == WorkKind.SWEEPER_JET -> SweeperJet.jets(size.span,bearing)
+    kind == WorkKind.FOUNTAIN_NOZZLE && state.getValue(FountainBlock.VERTICAL) -> verticalJets
+    else -> jets
+}

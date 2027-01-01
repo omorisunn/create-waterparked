@@ -126,8 +126,9 @@ internal class SpillwayMesh<T>(private val s: SpillwayShell,private val pieces: 
                     }
                 }
                 for (row in vs) scan(row)
-                // Floor and stepped walls repeat every 8 pixels. Ribs use their actual, unclipped Z span.
-                val period=if (tiled) 8 else 0
+                // Sample the opposite edge of each uninterrupted floor or wall.
+                // Skids retain their actual Z span even when they cross a seam.
+                val period=if (tiled) s.z1-s.z0 else 0
                 if (!s.front && s.z0-1+period in f.c until f.d) scan(16)
                 if (!s.back && s.z1-period in f.c until f.d) scan(17)
             }
@@ -141,17 +142,18 @@ internal class SpillwayMesh<T>(private val s: SpillwayShell,private val pieces: 
     }
 
     fun build(emit: (Direction,IntArray,T)->Unit) {
-        val ribs=when (s.n) { 2 -> listOf(8,24); 3 -> listOf(6,18,30,42); else -> emptyList() }
-        for (x in s.x0 until s.x1 step 8) {
-            for (z in s.z0 until s.z1 step 8) part("floor",x,z,tiled=true)
-            if (s.front) part("lip",x,s.z0)
-            if (s.back) part("back",x,s.z1-16)
-            for (t in ribs) if (t-s.depth in s.z0-2..s.z1+2) part("rib",x,t-s.depth-8)
-        }
-        for (z in s.z0 until s.z1 step 8) {
-            if (s.left) part("wall_left",s.x0,z,tiled=true)
-            if (s.right) part("wall_right",s.x1-16,z,tiled=true)
-        }
+        val ribs=when (s.n) { 2 -> listOf(8,24); 3 -> listOf(6,18,30,42); else -> listOf(8) }
+        // Translate a full panel outwards for an eight-pixel half cell.
+        // The clipper cuts both geometry and UVs at the cell boundary.
+        fun offset(first: Int, last: Int) = if (first > 0) first else last - 16
+        val x = offset(s.x0, s.x1)
+        val z = offset(s.z0, s.z1)
+        part("floor", x, z, tiled=true)
+        if (s.front) part("lip", x, s.z0)
+        if (s.back) part("back", x, s.z1-16)
+        for (t in ribs) if (t-s.depth in s.z0-2..s.z1+2) part("rib", x, t-s.depth-8)
+        if (s.left) part("wall_left", s.x0, z, tiled=true)
+        if (s.right) part("wall_right", s.x1-16, z, tiled=true)
         val structure=if (s.pipes==0) solid else solid.clone() as BitSet
         for (world in Direction.entries) if (s.connected(world)) {
             var d=world

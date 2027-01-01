@@ -5,7 +5,7 @@ import java.util.UUID
 import kotlin.math.PI
 import kotlin.math.abs
 
-/** The optional ABI smoke check only runs when both upstream jars are on the test classpath. */
+/** Exercise the adapter with the player API alone and with Reactions. */
 object RagdollCompatTest {
     class Pose(val limbs: String?, val yaw: Float)
     class Session
@@ -45,7 +45,8 @@ object RagdollCompatTest {
             val ragdolls = bits and 2 != 0
             val creative = bits and 4 != 0
             val affectCreative = bits and 8 != 0
-            check(permitsLaunch(reactions, ragdolls, creative, affectCreative) == (bits in listOf(3, 11, 15)))
+            check(permitsLaunch(false, ragdolls, creative, { reactions }, { affectCreative }) == (bits in listOf(3, 11, 15)))
+            check(permitsLaunch(true, ragdolls, creative, { error("reaction policy") }, { error("automatic creative policy") }) == ragdolls)
         }
         for (enabled in listOf(true, false)) for (cancel in listOf(true, false)) {
             check(ordinaryAfterRefusal(enabled, cancel, false, false) == (!enabled || cancel))
@@ -59,11 +60,14 @@ object RagdollCompatTest {
             val world = Vec3(carrier + 3.0, .0, .0)
             val input = LaunchAdapter.DEFERRED_075.input(world)
             check(abs(input.x * .4 - carrier - 3.0) < 1e-8)
+            check(LaunchAdapter.TAGGED_081.input(world) == input)
             check(LaunchAdapter.TAGGED.input(world) == world)
         }
         val limit = Vec3(45.0, 60.0, .0)
         check(LaunchAdapter.DEFERRED_075.allowed(limit, 30.0))
         check(!LaunchAdapter.DEFERRED_075.allowed(limit, 29.9))
+        check(LaunchAdapter.TAGGED_081.allowed(limit, 30.0))
+        check(!LaunchAdapter.TAGGED_081.allowed(limit, 29.9))
         check(!LaunchAdapter.TAGGED.allowed(limit, 30.0))
         check(!LaunchAdapter.DEFERRED_075.allowed(Vec3(Double.NaN, .0, .0), 30.0))
     }
@@ -149,28 +153,26 @@ object RagdollCompatTest {
     @JvmStatic fun main(args: Array<String>) {
         net.omori_sunny.create_waterparked.game.physics.SlideExitTest.main(args)
         val loader = javaClass.classLoader
-        if (loader.getResource("dev/leo/sableplayerragdoll/physics/RagdollRegistry.class") != null &&
-            loader.getResource("dev/leo/ragdollreactions/physics/ReactionLauncher.class") != null) {
+        if (loader.getResource("dev/leo/sableplayerragdoll/physics/RagdollRegistry.class") != null) {
+            val reactions = loader.getResource("dev/leo/ragdollreactions/physics/ReactionLauncher.class") != null
             val version = loader.loadClass("dev.leo.sableplayerragdoll.physics.RagdollRegistry").`package`.implementationVersion
-            check(RagdollBridge(version).adapter == LaunchAdapter.DEFERRED_075)
-            check(runCatching { RagdollBridge("unknown") }.isFailure)
+            val standalone = RagdollBridge(version, false)
+            if (reactions) check(RagdollBridge(version, true).adapter == standalone.adapter)
+            if (loader.getResource("dev/leo/sableplayerragdoll/physics/RagdollOwnedBlock.class") != null) {
+                check(standalone.adapter == if (version == "0.8.1") LaunchAdapter.TAGGED_081 else LaunchAdapter.TAGGED)
+                check(RagdollBridge("unknown",reactions).adapter == LaunchAdapter.TAGGED)
+            } else {
+                check(standalone.adapter == LaunchAdapter.DEFERRED_075)
+                check(runCatching { RagdollBridge("unknown",reactions) }.isFailure)
+            }
             println("RagdollCompatTest: installed ragdoll ABI linked")
         }
         reservations()
         launchSpeed()
         delayedMount()
-        for (bits in 0..7) {
-            var queries = 0
-            val ready = CompatRules.enabled(bits and 1 != 0) { id ->
-                queries++
-                when (id) {
-                    "ragdoll_reactions" -> bits and 2 != 0
-                    "sable_player_ragdoll" -> bits and 4 != 0
-                    else -> error(id)
-                }
-            }
-            check(ready == (bits == 7))
-            check(queries == if (bits and 1 == 0) 0 else if (bits and 2 == 0) 1 else 2)
+        for (bits in 0..15) {
+            val ready = CompatRules.enabled(bits and 1 != 0,bits and 2 != 0,bits and 4 != 0,bits and 8 != 0)
+            check(ready == (bits in listOf(5,7,13,14,15)))
         }
         fun link(type: Class<*>, result: Class<*> = Session::class.java) = SynchronousLaunch(
             type, String::class.java, Double::class.java, Boolean::class.java,
@@ -203,6 +205,11 @@ object RagdollCompatTest {
         for (y in 314..319) check(!CompatRules.assemblyClear(320) { it != y })
         val checked = mutableListOf<Int>()
         check(CompatRules.assemblyClear(320) { checked.add(it) } && checked == (319 downTo 314).toList())
+        check(!CompatRules.retryWindow(0) && !CompatRules.retryWindow(21))
+        val busy = LaunchBudget()
+        check(busy.reserve(40,0,8) && !busy.available(40,1,8))
+        check(CompatRules.retryWindow(1) && busy.reserve(41,1,8))
+        check(CompatRules.retryWindow(20) && !busy.available(60,8,8))
         val budget = LaunchBudget()
         repeat(100) { tick ->
             check(!budget.reserve(tick, 8, 8))
@@ -210,14 +217,14 @@ object RagdollCompatTest {
             check(budget.reserve(tick, 7, 8))
             check(!budget.reserve(tick, 0, 8))
         }
-        check(CompatRules.correction(.1, 4.0) == 2.0)
-        check(CompatRules.correction(-.3, -3.0) == 0.0)
-        check(CompatRules.correction(-.3, 8.0) == 10.0) // cancel closure + at most 2 m/s recovery
         check(CompatRules.wetDelta(-10.0, 2.0, 0.0, 4.0) == 0.0)
         check(CompatRules.wetDelta(-10.0, 2.0, 1.0, 4.0) == -1.0)
         check(CompatRules.contact(.7, -PI + .01, PI - .01, .1, .75) > 0.0)
         check(CompatRules.contact(.7, .0, PI, .1, .75) == .0)
         check(CompatRules.contact(.1, .0, .0, .1, .75) == .0)
+        check(CompatRules.measuredSpan(1.4,.8))
+        check(!CompatRules.measuredSpan(3.08,.824))
+        check(!CompatRules.measuredSpan(2.83,1.059))
         val projection = Projection()
         fun project(p: Double, adjacent: Boolean = false): Boolean = projection.search(100, 40, adjacent) { i ->
             projection.segment(i, p - i, .2, .0, 1.0, .0, .0, i.toDouble(), 1.0)

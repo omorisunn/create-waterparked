@@ -18,13 +18,17 @@ import net.minecraft.world.level.gameevent.GameEvent
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
+import net.minecraft.world.phys.shapes.ArrayVoxelShape
+import net.minecraft.world.phys.shapes.BitSetDiscreteVoxelShape
 import net.minecraft.world.phys.shapes.Shapes
+import net.minecraft.world.phys.shapes.VoxelShape
 import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.common.util.BlockSnapshot
 import net.neoforged.neoforge.event.EventHooks
 import net.neoforged.neoforge.event.level.BlockEvent
 import net.omori_sunny.create_waterparked.content.micro.MicroPartDef.*
 import net.omori_sunny.create_waterparked.content.pump.CreativePumpOrientation
+import net.omori_sunny.create_waterparked.feedback.ParkFeedback
 import net.omori_sunny.create_waterparked.game.water.micro.MicroWaterWorld
 import kotlin.math.floor
 import kotlin.math.abs
@@ -39,8 +43,24 @@ object MicroVoxelShapes {
         val x = i%3; val y = i/9; val z = i/3%3
         Shapes.box(x/3.0,y/3.0,z/3.0,(x+1)/3.0,(y+1)/3.0,(z+1)/3.0)
     }
-    fun union(mask: Int) = boxes.indices.fold(Shapes.empty()) { s,i ->
-        if (mask and (1 shl i) == 0) s else Shapes.or(s,boxes[i])
+
+    private val thirds = DoubleArray(4) { it / 3.0 }
+    private class OccupiedCells(grid: BitSetDiscreteVoxelShape) :
+        ArrayVoxelShape(grid,thirds,thirds,thirds)
+
+    // Use one native voxel grid to preserve holes and disconnected cells.
+    // A single vanilla optimize pass emits the same ordered collision boxes.
+    fun union(mask: Int): VoxelShape {
+        var bits = mask and ((1 shl boxes.size)-1)
+        if (bits == 0) return Shapes.empty()
+        if (bits.countOneBits() == 1) return boxes[bits.countTrailingZeroBits()]
+        val grid = BitSetDiscreteVoxelShape(3,3,3)
+        while (bits != 0) {
+            val i = bits.countTrailingZeroBits()
+            grid.fill(i%3,i/9,i/3%3)
+            bits = bits and (bits-1)
+        }
+        return OccupiedCells(grid).optimize()
     }
 }
 
@@ -226,6 +246,14 @@ object MicroEdit {
         }
         if (!remove && word == c.word && (wrench || c.manual >= 200)) return InteractionResult.PASS
         val world = player.level() as? ServerLevel ?: return InteractionResult.sidedSuccess(true)
+        val fixture = c.part.fixture
+        if (!remove && fixture != null && word != c.word) {
+            val added = MicroFixtureCollision.added(index,fixture,c.face.ordinal,(word ushr 8) and 3)
+            if (!added.isEmpty && !world.isUnobstructed(null,added.move(pos.x.toDouble(),pos.y.toDouble(),pos.z.toDouble()))) {
+                ParkFeedback.error(player)
+                return InteractionResult.FAIL
+            }
+        }
         val revision = be.revision
         if (remove) {
             if (NeoForge.EVENT_BUS.post(BlockEvent.BreakEvent(world,pos,be.blockState,player)).isCanceled) return InteractionResult.FAIL
@@ -238,7 +266,7 @@ object MicroEdit {
                 remove -> removeOne(world,be,player,index,true)
                 word != c.word -> {
                     c.word = word
-                    if (c.part == FOUNTAIN_NOZZLE) {
+                    if (c.part == FOUNTAIN_NOZZLE || c.part.fixture != null) {
                         // A structural update can be sent before the next hydraulic step.
                         c.path = emptyList(); c.pathFluid = null; c.flow = 0
                     }

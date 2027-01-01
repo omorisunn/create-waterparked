@@ -1,0 +1,14 @@
+{
+  "variants": {
+    "axis=y": {
+      "model": "create_waterparked:block/terrace/post"
+    },
+    "axis=x": {
+      "model": "create_waterparked:block/terrace/ridge"
+    },
+    "axis=z": {
+      "model": "create_waterparked:block/terrace/ridge",
+      "y": 90
+    }
+  }
+}

@@ -54,6 +54,7 @@ internal inline fun MicroPartDef.forEachShell(face: MicroFace, links: Int, draw:
         } else draw("nozzle", face)
         SPLASH_WHEEL -> draw("wheel_frame", face)
         RETURN_DRAIN -> draw("drain", face)
+        BRIDGE_SPOUT, SWITCH_SPOUT, PULSE_GEYSER, INDEX_SPRINKLER, RAFT_ARCH, DRENCH_TANK, ROCKING_TROUGH, TIMED_CURTAIN, SURF_PAD, SPRAY_RING, DIVING_PLATFORM, BALL_SPOUT, LIFT_PLATFORM, WHIRLPOOL_JET, WAVE_MAKER, POLO_GOAL, SWEEPER_JET, WATER_CANNON, BUBBLE_LIFT, MOORING_JET -> draw(requireNotNull(fixture).model,face)
     }
 }
 

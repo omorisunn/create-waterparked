@@ -20,6 +20,11 @@ object GrabBarTrajectoryBuilder {
     private val trajectoryRunning = ConcurrentHashMap<String, Long>()
     fun clear() = trajectoryRunning.clear()
 
+    internal fun unload(level: ServerLevel) {
+        val prefix = level.dimension().location().toString() + "|"
+        trajectoryRunning.keys.removeIf { it.startsWith(prefix) }
+    }
+
     private fun keyOf(level: ServerLevel, sabPos: BlockPos): String =
         level.dimension().location().toString() + "|" + sabPos.asLong()
 
@@ -36,7 +41,8 @@ object GrabBarTrajectoryBuilder {
         val started = System.nanoTime()
         if (!acquire(key, started)) return false
         fun finish(result: SlideTrajectory?) {
-            if (trajectoryRunning[key] != started || !level.isLoaded(sabPos) || host.isRemoved ||
+            if (trajectoryRunning[key] != started || level.server.getLevel(level.dimension()) !== level ||
+                !level.isLoaded(sabPos) || host.isRemoved ||
                 level.getBlockEntity(sabPos) !== host || host.bindingRev != rev) return
             val bar = host.attachment() as? GrabBarAttachment ?: return
             bar.workerFinished(level, host, signature, result?.takeIf { System.nanoTime() - started < RUNNING_TIMEOUT_NANOS })

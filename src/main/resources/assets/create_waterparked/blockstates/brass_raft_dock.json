@@ -1,0 +1,164 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "facing": "north",
+        "powered": "false"
+      },
+      "apply": {
+        "model": "create_waterparked:block/dock/brass_raft_dock",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "powered": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/dock/brass_raft_dock_powered",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "stock": "tandem"
+      },
+      "apply": {
+        "model": "create_waterparked:block/dock/tandem",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "stock": "crew"
+      },
+      "apply": {
+        "model": "create_waterparked:block/dock/crew",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "powered": "false"
+      },
+      "apply": {
+        "model": "create_waterparked:block/dock/brass_raft_dock",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "powered": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/dock/brass_raft_dock_powered",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "stock": "tandem"
+      },
+      "apply": {
+        "model": "create_waterparked:block/dock/tandem",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "stock": "crew"
+      },
+      "apply": {
+        "model": "create_waterparked:block/dock/crew",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "powered": "false"
+      },
+      "apply": {
+        "model": "create_waterparked:block/dock/brass_raft_dock",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "powered": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/dock/brass_raft_dock_powered",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "stock": "tandem"
+      },
+      "apply": {
+        "model": "create_waterparked:block/dock/tandem",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "stock": "crew"
+      },
+      "apply": {
+        "model": "create_waterparked:block/dock/crew",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "powered": "false"
+      },
+      "apply": {
+        "model": "create_waterparked:block/dock/brass_raft_dock",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "powered": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/dock/brass_raft_dock_powered",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "stock": "tandem"
+      },
+      "apply": {
+        "model": "create_waterparked:block/dock/tandem",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "stock": "crew"
+      },
+      "apply": {
+        "model": "create_waterparked:block/dock/crew",
+        "y": 270
+      }
+    }
+  ]
+}

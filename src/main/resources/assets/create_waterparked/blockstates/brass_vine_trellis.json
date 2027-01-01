@@ -1,0 +1,10 @@
+{
+  "multipart": [
+    {"when":{"axis":"x"},"apply":{"model":"create_waterparked:block/garden/trellis"}},
+    {"when":{"axis":"z"},"apply":{"model":"create_waterparked:block/garden/trellis","y":90}},
+    {"when":{"axis":"x","down":"false"},"apply":{"model":"create_waterparked:block/garden/trellis_foot"}},
+    {"when":{"axis":"z","down":"false"},"apply":{"model":"create_waterparked:block/garden/trellis_foot","y":90}},
+    {"when":{"axis":"x","up":"false"},"apply":{"model":"create_waterparked:block/garden/trellis_cap"}},
+    {"when":{"axis":"z","up":"false"},"apply":{"model":"create_waterparked:block/garden/trellis_cap","y":90}}
+  ]
+}

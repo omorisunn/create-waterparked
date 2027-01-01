@@ -40,9 +40,8 @@ internal class WaterslideHandleEditPayload(
         ctx.enqueueWork {
             val player = ctx.player() as? ServerPlayer ?: return@enqueueWork
             val level = player.serverLevel()
-            if (!level.hasChunkAt(host) || level.getBlockEntity(host) !is WaterslideAnchorBlockEntity) {
-                MISSING.reject(player)
-            } else if (!validTarget()) {
+            if (!level.hasChunkAt(host) || level.getBlockEntity(host) !is WaterslideAnchorBlockEntity) return@enqueueWork
+            if (!validTarget()) {
                 INVALID.reject(player)
             } else when (kind) {
                 Kind.LIFT -> Edit.commitLift(player, host, target)
@@ -102,7 +101,7 @@ internal class WaterslideHandleEditPayload(
         }
 
         @JvmStatic fun canEdit(player: ServerPlayer, be: WaterslideAnchorBlockEntity, target: Vec3, tangent: Boolean): Boolean {
-            if (target !is StampedTarget || target.stamp == null) return STALE.reject(player)
+            if (target !is StampedTarget || target.stamp == null) return false
             if (!WaterslideTrackPlacement.canEditHandle(player, be, target)) return false
             val current = capture(player.serverLevel(), be.blockPos, tangent)
             return problem(target, current)?.reject(player) ?: true

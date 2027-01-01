@@ -1,0 +1,40 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "create_waterparked:yellow_queue_post",
+          "functions": [
+            {
+              "function": "minecraft:copy_state",
+              "block": "create_waterparked:yellow_queue_post",
+              "properties": [
+                "alignment"
+              ],
+              "conditions": [
+                {
+                  "condition": "minecraft:inverted",
+                  "term": {
+                    "condition": "minecraft:block_state_property",
+                    "block": "create_waterparked:yellow_queue_post",
+                    "properties": {
+                      "alignment": "auto"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "minecraft:survives_explosion"
+        }
+      ]
+    }
+  ]
+}

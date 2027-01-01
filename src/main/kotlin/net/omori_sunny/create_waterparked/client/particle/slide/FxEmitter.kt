@@ -21,6 +21,7 @@ import net.omori_sunny.create_waterparked.client.particle.slide.SlideFxPool.Comp
 import net.omori_sunny.create_waterparked.client.particle.slide.SlideFxPool.Companion.THREAD
 import net.omori_sunny.create_waterparked.client.particle.slide.SlideFxPool.Companion.WAKE
 import net.omori_sunny.create_waterparked.game.flow.api.*
+import net.omori_sunny.create_waterparked.game.flow.solver.FlowMath
 import kotlin.math.*
 
 /** Request buffer and live pool have separate lifetimes. No particle or RNG object per request. */
@@ -333,7 +334,8 @@ internal class FxEmitter : SlideFxPool.Constraint {
                 heavy -> .039
                 else -> .025
             }
-            drag[i] = when { mist -> .76; heavy -> .87; sheet -> .99; bubble && kind != ARC -> .83; else -> .955 }
+            val retention = when { mist -> .76; heavy -> .87; sheet -> .99; bubble && kind != ARC -> .83; else -> .955 }
+            drag[i] = if (cat == FluidCategory.WATER) FlowMath.sprayRetention(retention) else retention
         }
     }
 

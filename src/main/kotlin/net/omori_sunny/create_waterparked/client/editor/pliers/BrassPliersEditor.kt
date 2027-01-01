@@ -16,6 +16,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.Vec3
 import net.neoforged.neoforge.client.event.InputEvent
 import net.neoforged.neoforge.network.PacketDistributor
+import net.omori_sunny.create_waterparked.client.editor.SlideRadiusDrag
 import net.omori_sunny.create_waterparked.client.editor.WaterslideEditSounds
 import net.omori_sunny.create_waterparked.client.editor.WaterslideRadiusEdit
 import net.omori_sunny.create_waterparked.content.registry.ModItems
@@ -58,6 +59,7 @@ object BrassPliersEditor {
         var sink: PreviewSink? = null
         fun publish() { sink?.show(kind, endpointPos, edge, previewResult) }
         var radiusRequest: WaterslideRadiusEditPayload? = null
+        var radiusGrip: SlideRadiusDrag? = null
         var radiusPreview = Float.NaN
     }
 
@@ -224,7 +226,10 @@ object BrassPliersEditor {
                     Kind.RADIUS, anchor,
                     depth = (handle.tip.subtract(eye(mc))).dot(look(mc)).coerceIn(0.3, 24.0),
                     grab = toLocal(level, anchor, handle.tip), center = WaterslideRadiusEdit.pliersAnchorCenter(level, anchor)
-                ).also { it.radiusRequest = WaterslideRadiusEditPayload.forEdit(level, anchor, be.radius) }
+                ).also {
+                    it.radiusGrip = WaterslideRadiusEdit.beginGrip(mc, anchor, be.radius)
+                    it.radiusRequest = WaterslideRadiusEditPayload.forEdit(level, anchor, be.radius)
+                }
             }
             else -> return
         }
@@ -289,7 +294,18 @@ object BrassPliersEditor {
             val frame = trackFrameFor(mc, d)
             val axis = dragAxisOf(mc, d, frame)
 
-            run {
+            if (d.kind == Kind.RADIUS) {
+                val grip = checkNotNull(d.radiusGrip)
+                val radius = WaterslideRadiusEdit.measure(mc,d.anchor,grip,quantize = false)
+                if (!radius.isFinite()) {
+                    d.radiusPreview = Float.NaN
+                    return
+                }
+                // Move along the selected radius before applying the existing
+                // absolute/relative plier snapping. Crossing the centre clamps.
+                val lateral = WaterslideRadiusEdit.pliersHandleLateral(mc.level!!, d.anchor)
+                raw = d.grab.add(lateral.scale((radius.coerceAtLeast(0f) - grip.start).toDouble()))
+            } else {
                 val axisR = CoasterAnchorClientSpace.toRenderDirection(mc.level!!, d.spaceAnchor(), axis)
                 val lookV = look(mc)
                 val denom = lookV.dot(axisR)
@@ -335,7 +351,7 @@ object BrassPliersEditor {
             var v = raw.subtract(d.grab)
             v = v.subtract(axis.scale(v.dot(axis)))
             var p = p0.add(v)
-            if (snapEnabled) {
+            if (snapEnabled && (d.kind != Kind.RADIUS || v.lengthSqr() > 1e-10)) {
                 val e1 = planeBasis1(axis)
                 val e2 = axis.cross(e1).normalize()
                 if (BrassPliersModes.align == PlierAlign.CARTESIAN) {
@@ -371,7 +387,8 @@ object BrassPliersEditor {
             }
             var c = origin.add(p)
             if (d.kind == Kind.RADIUS) {
-                val distance = c.subtract(centerNow).length().toFloat()
+                val distance = if (v.lengthSqr() <= 1e-10) checkNotNull(d.radiusGrip).start
+                    else c.subtract(centerNow).length().toFloat()
                 if (!distance.isFinite()) {
                     d.radiusPreview = Float.NaN
                     WaterslideRadiusEdit.pliersPreviewRadius(d.anchor, null)
@@ -380,10 +397,9 @@ object BrassPliersEditor {
                 val clamped = net.omori_sunny.create_waterparked.config.ModConfig.clampSlideRadius(distance)
                 d.radiusPreview = clamped
                 WaterslideRadiusEdit.pliersPreviewRadius(d.anchor, clamped)
-                c = centerNow.add(
-                    WaterslideRadiusEdit.pliersHandleLateral(mc.level!!, d.anchor)
-                        .scale(clamped.toDouble())
-                )
+                // Keep the input plane fixed. Only the visible grip follows the
+                // changing support height, so it cannot feed back into snapping.
+                c = WaterslideRadiusEdit.pliersHandleTip(mc.level!!,d.anchor)
             }
             constrained = c
         } else {
@@ -529,7 +545,6 @@ object BrassPliersEditor {
         val request = if (d.kind == Kind.RADIUS) packet else WaterparkedToolArbiter.releasePacket(mc, packet, library = false)
             ?: return WaterparkedToolArbiter.invalid(mc, SlideEditFailure.STALE)
         PacketDistributor.sendToServer(request)
-        WaterslideEditSounds.playCommitSuccess()
     }
 
     private fun snapTick(d: Drag) {

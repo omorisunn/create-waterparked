@@ -11,10 +11,34 @@ import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlo
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorConfig
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
 import net.omori_sunny.create_waterparked.game.SlideProfile
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
 object SlideAttachmentGeometry {
+
+    /** Retain only the primary tube's lateral samples. Holding a curve or a
+     * level here would keep the weak arc-table key alive after an edit. */
+    internal class BandSides(frames: List<SlideCurveGeometry.Frame>) {
+        private val parameters = FloatArray(frames.size) { frames[it].t }
+        private val sides = Array(frames.size) { frames[it].lateral }
+
+        fun flipped(t: Float, lateral: Vec3, transform: SlideAttachmentRenderTransform?): Boolean {
+            if (sides.isEmpty()) return false
+            val i = parameters.binarySearch(t)
+            val side = when {
+                i >= 0 -> sides[i]
+                i == -1 -> sides.first()
+                -i > sides.size -> sides.last()
+                else -> {
+                    val k = -i - 1
+                    val f = (t - parameters[k - 1]) / (parameters[k] - parameters[k - 1])
+                    sides[k - 1].lerp(sides[k], f.toDouble())
+                }
+            }
+            return lateral.dot(transform?.direction?.invoke(side) ?: side) < 0.0
+        }
+    }
 
     private val tables = java.util.WeakHashMap<BezierConnection, ArcTable>()
     fun arcTable(curve: BezierConnection) = synchronized(tables) { tables.getOrPut(curve) { ArcTable(curve) } }
@@ -22,7 +46,29 @@ object SlideAttachmentGeometry {
         private val n = (curve.length * 8).toInt().coerceIn(64, 4096)
         private val points = Array(n + 1) { curve.getPosition(it.toDouble() / n) }
         private val arc = DoubleArray(n + 1)
-        init { for (i in 1..n) arc[i] = arc[i - 1] + points[i].distanceTo(points[i - 1]) }
+        private var steep = false
+        private var sides: BandSides? = null
+        init {
+            for (i in 1..n) {
+                val ds = points[i].distanceTo(points[i - 1])
+                arc[i] = arc[i - 1] + ds
+                // Allow a margin around stableFrame's vertical-axis change.
+                if (abs(points[i].y - points[i - 1].y) > .98 * ds) steep = true
+            }
+        }
+
+        internal fun bandBasis(ctx: SlideAttachmentModelContext): Triple<Vec3, Vec3, Vec3> {
+            val axes = basis(ctx)
+            if (!steep) return axes
+            // Pointwise stableFrame can change sign at a vertical tangent.
+            // Match the solver's continuous axes without rotating a normal
+            // section or moving the attachment origin.
+            val reference = sides ?: BandSides(SlideCurveGeometry.sampleFrames(
+                ctx.level, ctx.curve, 1f, 1f, includeExtensions = false
+            )).also { sides = it }
+            if (!reference.flipped(ctx.t, axes.first, ctx.renderTransform)) return axes
+            return Triple(axes.first.reverse(), axes.second.reverse(), axes.third)
+        }
         fun distance(t: Double): Double {
             val x = t.coerceIn(0.0, 1.0) * n; val i = x.toInt().coerceAtMost(n - 1)
             return arc[i] + (x - i) * (arc[i + 1] - arc[i])
@@ -45,11 +91,14 @@ object SlideAttachmentGeometry {
         }
     }
 
-    class Resolved(
+    class Resolved @JvmOverloads constructor(
         val anchor: WaterslideAnchorBlockEntity,
         val curve: BezierConnection,
-        val context: SlideAttachmentModelContext
-    )
+        val context: SlideAttachmentModelContext,
+        private val sampledCenter: Vec3? = null
+    ) {
+        val center get() = sampledCenter ?: curve.getPosition(context.t.toDouble())
+    }
 
     fun resolve(
         level: Level,
@@ -82,9 +131,8 @@ object SlideAttachmentGeometry {
         sectorConfig: WaterslideSectorConfig? = null
     ): SlideAttachmentModelContext {
         var center = curve.getPosition(t.toDouble())
-        var tangent = dev.silvergold.simulatedcoasters.track.CoasterBezierRailFrames
-            .unitTangentAt(curve, t)
-        var (lateral, up) = SlideCurveGeometry.stableFrame(tangent.normalize())
+        var tangent = SlideCurveGeometry.unitTangentAt(curve, t)
+        var (lateral, up) = SlideCurveGeometry.stableFrame(tangent)
         if (t == 0f || t == 1f) {
             val frames = SlideCurveGeometry.sampleFrames(level, curve, SlideCurveGeometry.radiusAt(level, curve.bePositions.getFirst()),
                 SlideCurveGeometry.radiusAt(level, curve.bePositions.getSecond()), spacing = 2.0)

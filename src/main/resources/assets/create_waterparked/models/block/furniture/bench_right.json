@@ -1,0 +1,38 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "hardware": "create_waterparked:block/pool/terrace/hardware",
+    "timber": "create_waterparked:block/pool/furniture/slats",
+    "particle": "#timber"
+  },
+  "elements": [
+    {
+      "name": "support",
+      "from": [14.25,8,3],
+      "to": [16.0,10,4.5],
+      "faces": {
+        "north": {"uv": [12.5,1.5,13.375,2.5], "texture": "#hardware"},
+        "east": {"uv": [12.5,1.5,13.25,2.5], "texture": "#hardware"},
+        "south": {"uv": [12.5,1.5,13.375,2.5], "texture": "#hardware"},
+        "west": {"uv": [12.5,1.5,13.25,2.5], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "armrest",
+      "from": [14.25,10,2],
+      "to": [16.0,11.5,13],
+      "faces": {
+        "north": {"uv": [9.5,7.5,10.375,8.25], "texture": "#hardware"},
+        "east": {"uv": [7.5,7.5,13,8.25], "texture": "#hardware"},
+        "south": {"uv": [9.5,7.5,10.375,8.25], "texture": "#hardware"},
+        "west": {"uv": [7.5,7.5,13,8.25], "texture": "#hardware"},
+        "up": {
+          "uv": [5.5,9.5,11,10.375],
+          "texture": "#timber",
+          "rotation": 90
+        },
+        "down": {"uv": [10.5,1.5,16,2.375], "texture": "#hardware", "rotation": 90}
+      }
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "hardware": "create_waterparked:block/pool/terrace/hardware",
+    "particle": "#towel",
+    "towel": "create_waterparked:block/pool/cabana/towel"
+  },
+  "elements": [
+    {
+      "name": "central wall fixing",
+      "from": [6,10,14.5],
+      "to": [10,14,16],
+      "faces": {
+        "north": {"uv": [6,2,8,4], "texture": "#hardware"},
+        "east": {"uv": [6.5,2,7.25,4], "texture": "#hardware"},
+        "south": {"uv": [6,2,8,4], "texture": "#hardware", "cullface": "south"},
+        "west": {"uv": [6.5,2,7.25,4], "texture": "#hardware"},
+        "up": {"uv": [12,1.5,14,2.25], "texture": "#hardware"},
+        "down": {"uv": [12,1.5,14,2.25], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "bracket",
+      "from": [7,11,13.75],
+      "to": [9,13,14.5],
+      "faces": {
+        "east": {"uv": [10,7.5,10.375,8.5], "texture": "#hardware"},
+        "west": {"uv": [10,7.5,10.375,8.5], "texture": "#hardware"},
+        "up": {"uv": [12.5,2,13.5,2.375], "texture": "#hardware"},
+        "down": {"uv": [12.5,2,13.5,2.375], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "rail",
+      "from": [2,11,11.75],
+      "to": [14,13,13.75],
+      "faces": {
+        "north": {"uv": [7,7.5,13,8.5], "texture": "#hardware"},
+        "south": {"uv": [7,7.5,13,8.5], "texture": "#hardware"},
+        "up": {"uv": [10,1.5,16,2.5], "texture": "#hardware"},
+        "down": {"uv": [7,7.5,13,8.5], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "left finial",
+      "from": [1,10.5,11.25],
+      "to": [3,13.5,14.25],
+      "faces": {
+        "north": {"uv": [6.5,2.5,7.5,4], "texture": "#hardware"},
+        "east": {"uv": [6.5,2.5,8,4], "texture": "#hardware"},
+        "south": {"uv": [6.5,2.5,7.5,4], "texture": "#hardware"},
+        "west": {"uv": [6.5,2.5,8,4], "texture": "#hardware"},
+        "up": {"uv": [12.5,1.5,13.5,3], "texture": "#hardware"},
+        "down": {"uv": [9.5,7.5,10.5,9], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "right finial",
+      "from": [13,10.5,11.25],
+      "to": [15,13.5,14.25],
+      "faces": {
+        "north": {"uv": [6.5,2.5,7.5,4], "texture": "#hardware"},
+        "east": {"uv": [6.5,2.5,8,4], "texture": "#hardware"},
+        "south": {"uv": [6.5,2.5,7.5,4], "texture": "#hardware"},
+        "west": {"uv": [6.5,2.5,8,4], "texture": "#hardware"},
+        "up": {"uv": [12.5,1.5,13.5,3], "texture": "#hardware"},
+        "down": {"uv": [9.5,7.5,10.5,9], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "draped cotton",
+      "from": [3,10.75,10.75],
+      "to": [13,13.65,14.4],
+      "faces": {
+        "north": {"uv": [5.5,1,10.5,2.45], "texture": "#towel"},
+        "south": {"uv": [5.5,2,10.5,3.45], "texture": "#towel"},
+        "up": {"uv": [5.5,13,10.5,14.825], "texture": "#towel"},
+        "down": {"uv": [0,5.5,1.825,10.5], "texture": "#towel", "rotation": 90}
+      }
+    },
+    {
+      "name": "linen towel",
+      "from": [3,1,11],
+      "to": [13,10.75,12.5],
+      "faces": {
+        "north": {"uv": [5.5,7,10.5,11.875], "texture": "#towel"},
+        "east": {"uv": [0.5,5.5,1.25,10.375], "texture": "#towel"},
+        "south": {"uv": [5.5,5.5,10.5,10.375], "texture": "#towel"},
+        "west": {"uv": [0.5,5.5,1.25,10.375], "texture": "#towel"},
+        "down": {"uv": [5.5,13.5,10.5,14.25], "texture": "#towel"}
+      }
+    },
+    {
+      "name": "return fold",
+      "from": [3,6,13.75],
+      "to": [13,10.75,14.4],
+      "faces": {
+        "north": {"uv": [5.5,11,10.5,13.375], "texture": "#towel"},
+        "east": {"uv": [1,7,1.325,9.375], "texture": "#towel"},
+        "south": {"uv": [5.5,9,10.5,11.375], "texture": "#towel"},
+        "west": {"uv": [1,7,1.325,9.375], "texture": "#towel"},
+        "down": {"uv": [5.5,14,10.5,14.325], "texture": "#towel"}
+      }
+    }
+  ]
+}

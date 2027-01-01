@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "B B",
+    "BIB",
+    "B B"
+  ],
+  "key": {
+    "B": {
+      "item": "create:brass_nugget"
+    },
+    "I": {
+      "item": "minecraft:iron_bars"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_pool_ladder",
+    "count": 3
+  }
+}

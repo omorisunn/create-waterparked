@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "P",
+    "L",
+    "P"
+  ],
+  "key": {
+    "P": {
+      "item": "create_waterparked:brass_awning_post"
+    },
+    "L": {
+      "item": "create_waterparked:brass_pool_lamp"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_directory_post",
+    "count": 2
+  }
+}

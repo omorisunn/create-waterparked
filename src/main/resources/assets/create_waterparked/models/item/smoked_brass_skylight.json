@@ -1,0 +1,5 @@
+{
+  "parent": "create_waterparked:block/glasshouse/item",
+  "render_type": "minecraft:translucent",
+  "textures": {"pane":"create_waterparked:block/pool/glasshouse/smoked"}
+}

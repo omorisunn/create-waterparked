@@ -1,7 +1,9 @@
 package net.omori_sunny.create_waterparked.client.render
 // CSG primitives: prism solids, convex difference and the regenerated cut face.
 
+import net.minecraft.util.Mth
 import net.minecraft.world.phys.Vec3
+import net.omori_sunny.create_waterparked.client.flywheel.TubeLighting
 
 object WaterslideGhostCsg {
 
@@ -10,22 +12,26 @@ object WaterslideGhostCsg {
     private const val SIMPLIFY_TOL = 2.0E-3
     private const val CUT_FACE_OUTSET = 0.005f
 
-    class Vertex(
+    class Vertex @JvmOverloads constructor(
         var x: Float, var y: Float, var z: Float,
         var nx: Float, var ny: Float, var nz: Float,
         var u: Float, var v: Float,
         var color: Int,
         var light: Int,
-        var overlay: Int
+        var overlay: Int,
+        internal var sourceFace: Int = -1,
+        internal var s: Float = 0f, internal var t: Float = 0f
     ) {
         fun interpolate(o: Vertex, t: Float): Vertex = Vertex(
             x + (o.x - x) * t, y + (o.y - y) * t, z + (o.z - z) * t,
             nx + (o.nx - nx) * t, ny + (o.ny - ny) * t, nz + (o.nz - nz) * t,
             u + (o.u - u) * t, v + (o.v - v) * t,
-            color, light, overlay
+            GhostLighting.mixColor(color, o.color, t), TubeLighting.mix(light, o.light, t), overlay,
+            if (sourceFace == o.sourceFace) sourceFace else -1,
+            s + (o.s - s) * t, this.t + (o.t - this.t) * t
         )
 
-        fun copy(): Vertex = Vertex(x, y, z, nx, ny, nz, u, v, color, light, overlay)
+        fun copy(): Vertex = Vertex(x, y, z, nx, ny, nz, u, v, color, light, overlay, sourceFace, s, t)
     }
 
     class Polygon(
@@ -67,6 +73,19 @@ object WaterslideGhostCsg {
         fun copy(): Plane = Plane(nx, ny, nz, w)
 
         fun distance(v: Vertex): Double = (nx * v.x + ny * v.y + nz * v.z - w).toDouble()
+
+        /** Entirely inside (-1), entirely outside (+1), or split by this plane.
+         * Resolve coplanar pieces once, including shared caps between prisms. */
+        fun side(polygon: Polygon): Int {
+            var inside = false
+            var outside = false
+            for (v in polygon.vertices) {
+                val d = distance(v)
+                if (d > CLIP_EPS) outside = true else if (d < -CLIP_EPS) inside = true
+                if (inside && outside) return 0
+            }
+            return if (outside) 1 else -1
+        }
 
         fun keepOutside(polygon: Polygon, out: MutableList<Polygon>) =
             clipPlane(polygon, keepInside = false, out)
@@ -114,58 +133,45 @@ object WaterslideGhostCsg {
         }
 
         fun intersectionOf(piece: Polygon): List<Polygon> {
-            // defensive copy + difference()-style finalize hardening, so
-            // callers get the same robustness guarantees as the ghost path
-            val base = Polygon(piece.vertices.map { it.copy() }.toMutableList(), piece.fromSolid)
-            var cur: List<Polygon> = listOf(base)
+            var remainder = copyPolygon(piece)
             for (plane in planes) {
-                if (cur.isEmpty()) break
-                val next = ArrayList<Polygon>()
-                for (p in cur) plane.keepInside(p, next)
-                cur = next
+                when (plane.side(remainder)) {
+                    1 -> return emptyList()
+                    0 -> {
+                        val clipped = ArrayList<Polygon>(1)
+                        plane.keepInside(remainder, clipped)
+                        remainder = clipped.firstOrNull() ?: return emptyList()
+                    }
+                }
             }
-            return cur.mapNotNull { finalize(it) }
+            return listOfNotNull(finalize(remainder))
         }
 
+        /** Remove one convex prism. Each outside fragment leaves the clipping
+         * pipeline immediately. Clipping the original face against every edge
+         * independently duplicated its corners, then multiplied that overdraw
+         * on the next prism. */
         fun subtractFrom(input: List<Polygon>): List<Polygon> {
-            val out = ArrayList<Polygon>()
+            if (input.isEmpty() || planes.isEmpty()) return input
+            val out = ArrayList<Polygon>(input.size)
+            val clipped = ArrayList<Polygon>(1)
             for (piece in input) {
-                var insidePieces = listOf(piece)
+                val start = out.size
+                var remainder = piece
                 for (plane in planes) {
-                    if (insidePieces.isEmpty()) break
-                    val next = ArrayList<Polygon>()
-                    for (p in insidePieces) plane.keepInside(p, next)
-                    insidePieces = next
-                }
-                if (insidePieces.isEmpty()) {
-                    out += piece
-                    continue
-                }
-                for (inner in insidePieces) {
-                    if (inner.vertices.size < 3) continue
-                    val pn = inner.plane
-                    val cx = inner.vertices.fold(0.0) { acc, v -> acc + v.x } / inner.vertices.size
-                    val cy = inner.vertices.fold(0.0) { acc, v -> acc + v.y } / inner.vertices.size
-                    val cz = inner.vertices.fold(0.0) { acc, v -> acc + v.z } / inner.vertices.size
-                    for (i in inner.vertices.indices) {
-                        val a = inner.vertices[i]
-                        val b = inner.vertices[(i + 1) % inner.vertices.size]
-                        val ex = b.x - a.x
-                        val ey = b.y - a.y
-                        val ez = b.z - a.z
-                        var nX = pn.ny * ez - pn.nz * ey
-                        var nY = pn.nz * ex - pn.nx * ez
-                        var nZ = pn.nx * ey - pn.ny * ex
-                        val len = kotlin.math.sqrt(nX * nX + nY * nY + nZ * nZ)
-                        if (len < 1.0E-9) continue
-                        nX /= len; nY /= len; nZ /= len
-                        val dot = nX * (cx - a.x) + nY * (cy - a.y) + nZ * (cz - a.z)
-                        if (dot > 0.0) {
-                            nX = -nX; nY = -nY; nZ = -nZ
+                    when (plane.side(remainder)) {
+                        1 -> {
+                            // The whole face misses the solid. Undo any splits.
+                            while (out.size > start) out.removeAt(out.lastIndex)
+                            out += piece
+                            break
                         }
-                        val edgePlane = Plane(nX.toFloat(), nY.toFloat(), nZ.toFloat(),
-                            (nX * a.x + nY * a.y + nZ * a.z).toFloat())
-                        edgePlane.keepOutside(piece, out)
+                        0 -> {
+                            plane.keepOutside(remainder, out)
+                            clipped.clear()
+                            plane.keepInside(remainder, clipped)
+                            remainder = clipped.firstOrNull() ?: break
+                        }
                     }
                 }
             }
@@ -213,19 +219,28 @@ object WaterslideGhostCsg {
     }
 
     fun cutFace(blockPolys: List<Polygon>, solids: List<Solid>): List<Polygon> {
-        if (blockPolys.isEmpty()) return emptyList()
+        // A model can put a decal or an inset window on its own draw layer.
+        // A sheet clips like every other face, but is not a volume. Treating
+        // its one-sided plane as a solid would texture the rest of the tube.
+        if (blockPolys.size < 4) return emptyList()
         val oriented = blockPolys.map { copyPolygon(it) }
         val centroid = blockCentroid(oriented)
         for (p in oriented) if (planePointsInward(p, centroid)) p.flip()
         val blockSolid = Solid(oriented)
+        val bounds = blockSolid.aabb()
+        if ((0..2).any { bounds[it + 3] - bounds[it] <= CLIP_EPS }) return emptyList()
         val out = ArrayList<Polygon>()
         for (s in solids) {
+            if (!aabbIntersects(bounds, s.aabb())) continue
             for (p in s.facets) {
-                for (piece in blockSolid.intersectionOf(p)) {
-                    val fin = finalize(piece) ?: continue
+                if (blockSolid.planes.any { it.side(p) > 0 }) continue
+                for (fin in blockSolid.intersectionOf(p)) {
                     fin.flip()
                     val n = fin.plane
                     for (v in fin.vertices) {
+                        v.nx = n.nx
+                        v.ny = n.ny
+                        v.nz = n.nz
                         v.x += n.nx * CUT_FACE_OUTSET
                         v.y += n.ny * CUT_FACE_OUTSET
                         v.z += n.nz * CUT_FACE_OUTSET
@@ -430,8 +445,9 @@ object WaterslideGhostCsg {
             polys += poly
             facets += poly
         }
-        polys += ringCap(ring0, dir.scale(-1.0))
-        polys += ringCap(ring1, dir)
+        // The longitudinal caps reject most cells before touching the ring.
+        polys.add(0, ringCap(ring1, dir))
+        polys.add(0, ringCap(ring0, dir.scale(-1.0)))
         return Solid(polys, facets)
     }
 
@@ -456,10 +472,10 @@ object WaterslideGhostCsg {
             if (polygon.fromSolid) continue
             val pn = Vec3(polygon.plane.nx.toDouble(), polygon.plane.ny.toDouble(), polygon.plane.nz.toDouble())
             var best: Polygon? = null
-            var bestDot = 2.0
+            var bestDot = -2.0
             for (f in blockFaces) {
                 val d = pn.dot(Vec3(f.plane.nx.toDouble(), f.plane.ny.toDouble(), f.plane.nz.toDouble()))
-                if (d < bestDot) {
+                if (d > bestDot) {
                     bestDot = d
                     best = f
                 }
@@ -468,33 +484,37 @@ object WaterslideGhostCsg {
             if (face.vertices.size < 4) continue
             val q0 = face.vertices[0]
             val q1 = face.vertices[1]
+            val q2 = face.vertices[2]
             val q3 = face.vertices[3]
+            // Some baked triangles repeat their first point as corner four.
+            // Still bind every cut to the model's material and light, even
+            // if the model has a zero-length edge.
+            val triangle = distSq(q3, q0) < 1.0E-12
+            val second = if (triangle) q2 else q3
             val e1x = (q1.x - q0.x).toDouble(); val e1y = (q1.y - q0.y).toDouble(); val e1z = (q1.z - q0.z).toDouble()
-            val e2x = (q3.x - q0.x).toDouble(); val e2y = (q3.y - q0.y).toDouble(); val e2z = (q3.z - q0.z).toDouble()
+            val e2x = (second.x - q0.x).toDouble(); val e2y = (second.y - q0.y).toDouble(); val e2z = (second.z - q0.z).toDouble()
             val e1l = e1x * e1x + e1y * e1y + e1z * e1z
             val e2l = e2x * e2x + e2y * e2y + e2z * e2z
-            if (e1l < 1.0E-12 || e2l < 1.0E-12) continue
+            val dot = e1x * e2x + e1y * e2y + e1z * e2z
+            val det = e1l * e2l - dot * dot
+            val inv = if (det > 1.0E-18) 1.0 / det else 0.0
             for (v in polygon.vertices) {
                 val dx = (v.x - q0.x).toDouble(); val dy = (v.y - q0.y).toDouble(); val dz = (v.z - q0.z).toDouble()
-                val a = ((dx * e1x + dy * e1y + dz * e1z) / e1l).coerceIn(0.0, 1.0)
-                val b = ((dx * e2x + dy * e2y + dz * e2z) / e2l).coerceIn(0.0, 1.0)
-                val af = a.toFloat(); val bf = b.toFloat()
-                v.u = q0.u + (q1.u - q0.u) * af + (q3.u - q0.u) * bf
-                v.v = q0.v + (q1.v - q0.v) * af + (q3.v - q0.v) * bf
-                v.color = q0.color
-                var nearest: Vertex = face.vertices[0]
-                var nd = Double.MAX_VALUE
-                for (fv in face.vertices) {
-                    val d2 = (v.x - fv.x).toDouble() * (v.x - fv.x) +
-                        (v.y - fv.y).toDouble() * (v.y - fv.y) +
-                        (v.z - fv.z).toDouble() * (v.z - fv.z)
-                    if (d2 < nd) {
-                        nd = d2
-                        nearest = fv
-                    }
-                }
-                v.light = nearest.light
-                v.overlay = nearest.overlay
+                val x = dx * e1x + dy * e1y + dz * e1z
+                val y = dx * e2x + dy * e2y + dz * e2z
+                val a = ((x * e2l - y * dot) * inv).coerceIn(0.0, 1.0)
+                val b = ((y * e1l - x * dot) * inv).coerceIn(0.0, 1.0)
+                val af = (if (triangle) minOf(1.0, a + b) else a).toFloat()
+                val bf = (if (triangle && a + b > 0) b / (a + b) else b).toFloat()
+                // Use the same four bounded weights for the atlas and for AO.
+                // Extrapolating a fourth UV can sample a neighbouring sprite.
+                v.u = Mth.lerp(bf, Mth.lerp(af, q0.u, q1.u), Mth.lerp(af, q3.u, q2.u))
+                v.v = Mth.lerp(bf, Mth.lerp(af, q0.v, q1.v), Mth.lerp(af, q3.v, q2.v))
+                v.sourceFace = q0.sourceFace
+                v.s = af
+                v.t = bf
+                GhostLighting.shade(v, face.vertices)
+                v.overlay = q0.overlay
             }
         }
         return polygons

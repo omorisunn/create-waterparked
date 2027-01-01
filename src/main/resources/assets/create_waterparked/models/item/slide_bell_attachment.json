@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:composite",
+  "textures": {
+    "particle": "create:block/industrial_iron_block"
+  },
+  "children": {
+    "housing": {
+      "parent": "create_waterparked:block/instrument/slide_bell"
+    },
+    "axle": {
+      "parent": "create_waterparked:block/instrument/axle"
+    },
+    "bell": {
+      "parent": "create_waterparked:block/instrument/slide_bell_bell"
+    }
+  },
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "scale": [
+        0.65,
+        0.65,
+        0.65
+      ]
+    }
+  }
+}

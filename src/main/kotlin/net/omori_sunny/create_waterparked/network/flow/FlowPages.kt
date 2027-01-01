@@ -11,19 +11,50 @@ object FlowPages {
             data.copyOfRange(i * MAX_BYTES, minOf(data.size, (i + 1) * MAX_BYTES))
         }
     }
+    /** Append complete pages while encoding. Only the final call may leave a short page. */
+    internal inline fun read(
+        size: Int,
+        pages: MutableList<ByteArray> = ArrayList(),
+        fill: (ByteArray) -> Unit
+    ): List<ByteArray> {
+        require(pages.size < MAX_PAGES && (pages.isEmpty() || pages.last().size == MAX_BYTES))
+        require(size in 1..(MAX_TOTAL - pages.size * MAX_BYTES))
+        repeat((size - 1) / MAX_BYTES + 1) { i ->
+            pages.add(ByteArray(minOf(MAX_BYTES, size - i * MAX_BYTES)).also(fill))
+        }
+        return pages
+    }
+
     class Assembly(val count: Int) {
         init { require(count in 1..MAX_PAGES) }
         private val parts = arrayOfNulls<ByteArray>(count)
         private var received = 0
         var bytes = 0
             private set
-        fun accept(index: Int, data: ByteArray): ByteArray? {
+        val complete: Boolean get() = received == count
+
+        /** Take ownership of a page and charge only new bytes to the receiver's buffer budget. */
+        internal fun offer(index: Int, data: ByteArray, remaining: Int = MAX_TOTAL): Boolean {
             require(index in parts.indices && data.size in 1..MAX_BYTES && (index == parts.lastIndex || data.size == MAX_BYTES))
             val previous = parts[index]
-            if (previous != null) { require(previous.contentEquals(data)); return null }
+            if (previous != null) {
+                require(previous.contentEquals(data))
+                return false
+            }
+            require(data.size <= remaining)
             parts[index] = data
             bytes += data.size
-            if (++received < count) return null
+            received++
+            return complete
+        }
+
+        internal fun pages(): Array<ByteArray> {
+            check(complete)
+            return Array(count) { parts[it]!! }
+        }
+
+        fun accept(index: Int, data: ByteArray): ByteArray? {
+            if (!offer(index, data)) return null
             return ByteArray(bytes).also { result -> parts.forEachIndexed { i, part -> part!!.copyInto(result, i * MAX_BYTES) } }
         }
     }

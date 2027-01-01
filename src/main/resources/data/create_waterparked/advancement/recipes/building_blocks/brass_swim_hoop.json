@@ -1,0 +1,25 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_brass_sheet": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "create:brass_sheet"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_brass_sheet"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "create_waterparked:brass_swim_hoop"
+    ]
+  }
+}

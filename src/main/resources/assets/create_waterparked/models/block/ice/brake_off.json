@@ -1,0 +1,24 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "enamel": "create_waterparked:block/pool/ice/enamel",
+    "ice": "create_waterparked:block/pool/ice/ice",
+    "particle": "#enamel"
+  },
+  "elements": [
+    {
+      "name": "Brake lamp",
+      "from": [11.7,10.4,0.38],
+      "to": [13.3,11.6,0.63],
+      "faces": {
+        "north": {"uv": [7.0,7.0,8.6,8.2],"texture": "#ice"},
+        "south": {"uv": [7.0,7.0,8.6,8.2],"texture": "#ice"},
+        "east": {"uv": [8,7.0,8.25,8.2],"texture": "#ice"},
+        "west": {"uv": [8,7.0,8.25,8.2],"texture": "#ice"},
+        "up": {"uv": [7.0,8,8.6,8.25],"texture": "#ice"},
+        "down": {"uv": [7.0,8,8.6,8.25],"texture": "#ice"}
+      }
+    }
+  ]
+}

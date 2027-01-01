@@ -1,0 +1,15 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_clock": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {"items": [{"items": "minecraft:clock"}]}
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": {"recipe": "create_waterparked:brass_stopwatch"}
+    }
+  },
+  "requirements": [["has_clock", "has_the_recipe"]],
+  "rewards": {"recipes": ["create_waterparked:brass_stopwatch"]}
+}

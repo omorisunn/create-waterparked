@@ -1,50 +1,18 @@
 {
+  "parent": "minecraft:block/block",
   "textures": {
-    "copper": "create_waterparked:block/micro/copper",
-    "flume": "create_waterparked:block/micro/flume",
-    "particle": "create_waterparked:block/micro/flume"
+    "particle": "create:block/copper_underside",
+    "cast": "create_waterparked:block/micro/flume"
   },
   "elements": [
     {
-      "name": "open sill",
-      "from": [
-        2,
-        0,
-        0
-      ],
-      "to": [
-        14,
-        2,
-        2
-      ],
+      "name": "Connection",
+      "from": [2,0,0],
+      "to": [14,2,2],
       "faces": {
-        "north": {
-          "texture": "#flume",
-          "uv": [
-            0.0,
-            8.0,
-            6.0,
-            9.0
-          ]
-        },
-        "up": {
-          "texture": "#flume",
-          "uv": [
-            1.0,
-            0.0,
-            7.0,
-            1.0
-          ]
-        },
-        "down": {
-          "texture": "#copper",
-          "uv": [
-            8.0,
-            0.0,
-            14.0,
-            1.0
-          ]
-        }
+        "north": {"uv": [13.75, 4.25, 15.75, 4.583333333], "texture": "#cast"},
+        "up": {"uv": [0.25, 4.75, 2.25, 5.083333333], "texture": "#cast"},
+        "down": {"uv": [11.25, 4.25, 13.25, 4.583333333], "texture": "#cast"}
       }
     }
   ]

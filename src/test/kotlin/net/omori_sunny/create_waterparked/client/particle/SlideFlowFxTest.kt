@@ -104,6 +104,23 @@ internal object SlideFlowFxTest {
             check(phases.emit(1,clock.tick,1.0,1.0,40.0)==1 && phases.first==(i==0L))
         }
         check(clock.discontinuity(1300) && clock.discontinuity(1400))
+        // Packets and the post-tick callback all observe the same correction.
+        // Only the first callback should drain old requests. The new impact
+        // must survive until that tick and the existing batch must stay live.
+        var serverTime = clock.tick
+        for (jump in longArrayOf(9, 20, -4, 80, -240, 1000)) {
+            val before = clock.tick
+            val now = serverTime + jump
+            check(clock.resync(now))
+            lane.clear()
+            check(!lane.offer(1, before, now, 1))
+            check(!clock.resync(now) && !clock.resync(now+1))
+            check(lane.lanes.single { it.sample != null }.stamp == now)
+            check(clock.advance(now) && clock.tick == before+1)
+            check(!clock.advance(now))
+            check(!clock.resync(now-3) && !clock.resync(now+8))
+            serverTime = now
+        }
         clock.clear(); check(!clock.discontinuity(4) && clock.advance(4) && clock.tick==4L)
         println("Clock: 3 rewinds and recoveries, duplicate calls, discontinuities and clear OK")
     }
@@ -373,5 +390,17 @@ internal object SlideFlowFxTest {
         check(impact.vy == .0 && impact.vx > .0 && impact.vx < 6.0)
         impact.sheet(6.0,3.0,-4.0, 6.0,-16.0,3.0, -1.0,.0,.0)
         impact.deflect(6.0); check(impact.vx == .0)
+        // A sideways brush on an inclined wall takes precedence over the
+        // longitudinal water direction. The velocity into the film is gone.
+        impact.sheet(1.0,2.0,3.0, 3.0,-10.4,-7.2, .0,.6,.8)
+        impact.tx = .0; impact.ty = .8; impact.tz = -.6
+        impact.skim(12.0)
+        check(abs(impact.tx-.6) < 1e-9 && abs(impact.ty+.64) < 1e-9 && abs(impact.tz-.48) < 1e-9)
+        check(abs(impact.vy*impact.ny + impact.vz*impact.nz) < 1e-9)
+        check(impact.x == 1.0 && impact.y == 2.0 && impact.z == 3.0)
+        impact.sheet(.0,.0,.0, .0,4.0,.0, .0,1.0,.0)
+        val fallback = impact.tz
+        impact.skim(-4.0)
+        check(abs(impact.tz) == 1.0 && impact.tz == fallback && impact.vy == .0)
     }
 }

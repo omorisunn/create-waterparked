@@ -1,0 +1,25 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "group": "create_waterparked:sun_loungers",
+  "pattern": [
+    "A  ",
+    "AA ",
+    "SNS"
+  ],
+  "key": {
+    "A": {
+      "item": "create_waterparked:yellow_pool_awning"
+    },
+    "S": {
+      "item": "minecraft:spruce_slab"
+    },
+    "N": {
+      "item": "create:brass_nugget"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:yellow_sun_lounger",
+    "count": 2
+  }
+}

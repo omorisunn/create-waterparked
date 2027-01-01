@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "create_waterparked:micro_flume"
+    },
+    {
+      "item": "create:shaft"
+    },
+    {
+      "item": "create:copper_sheet"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:micro_rocking_trough",
+    "count": 1
+  }
+}

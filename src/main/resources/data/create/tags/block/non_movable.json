@@ -1,6 +1,19 @@
 {
   "replace": false,
   "values": [
-    "create_waterparked:micro_waterpark"
+    "create_waterparked:micro_waterpark",
+    "create_waterparked:slatted_pool_bench",
+    "#create_waterparked:sun_loungers",
+    "create_waterparked:brass_lifeguard_chair",
+    "create_waterparked:brass_rescue_reel",
+    "create_waterparked:brass_rinse_shower",
+    "create_waterparked:brass_springboard",
+    "create_waterparked:brass_parasol_stand",
+    "create_waterparked:parasol_part",
+    "create_waterparked:brass_ice_shaver",
+    "create_waterparked:brass_swim_hoop",
+    "create_waterparked:brass_current_jet",
+    "create_waterparked:brass_river_sprint_target",
+    "create_waterparked:brass_raft_dock"
   ]
 }

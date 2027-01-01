@@ -1,0 +1,36 @@
+{
+  "variants": {
+    "facing=north,triggered=false": {
+      "model": "create_waterparked:block/brass_finish_pad",
+      "y": 0
+    },
+    "facing=north,triggered=true": {
+      "model": "create_waterparked:block/brass_finish_pad_active",
+      "y": 0
+    },
+    "facing=east,triggered=false": {
+      "model": "create_waterparked:block/brass_finish_pad",
+      "y": 90
+    },
+    "facing=east,triggered=true": {
+      "model": "create_waterparked:block/brass_finish_pad_active",
+      "y": 90
+    },
+    "facing=south,triggered=false": {
+      "model": "create_waterparked:block/brass_finish_pad",
+      "y": 180
+    },
+    "facing=south,triggered=true": {
+      "model": "create_waterparked:block/brass_finish_pad_active",
+      "y": 180
+    },
+    "facing=west,triggered=false": {
+      "model": "create_waterparked:block/brass_finish_pad",
+      "y": 270
+    },
+    "facing=west,triggered=true": {
+      "model": "create_waterparked:block/brass_finish_pad_active",
+      "y": 270
+    }
+  }
+}

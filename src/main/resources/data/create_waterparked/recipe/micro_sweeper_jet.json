@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "create_waterparked:micro_copper_pipe"
+    },
+    {
+      "item": "create:mechanical_bearing"
+    },
+    {
+      "item": "create:fluid_valve"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:micro_sweeper_jet",
+    "count": 1
+  }
+}

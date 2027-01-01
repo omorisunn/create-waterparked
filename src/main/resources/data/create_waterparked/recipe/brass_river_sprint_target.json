@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    " L ",
+    "SRT",
+    " B "
+  ],
+  "key": {
+    "L": {
+      "item": "create_waterparked:rescue_ring"
+    },
+    "S": {
+      "item": "create:brass_sheet"
+    },
+    "R": {
+      "item": "create_waterparked:brass_splash_target"
+    },
+    "T": {
+      "item": "minecraft:clock"
+    },
+    "B": {
+      "item": "create:andesite_casing"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_river_sprint_target",
+    "count": 1
+  }
+}

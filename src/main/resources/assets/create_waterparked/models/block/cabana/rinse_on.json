@@ -1,0 +1,10 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#gauge",
+    "gauge": "create_waterparked:block/pool/cabana/rinse_gauge"
+  },
+  "elements": [
+    {"from": [6, 6, 1.875], "to": [10, 8, 2], "faces": {"north": {"texture": "#gauge", "uv": [8, 13, 12, 15]}}, "shade": false}
+  ]
+}

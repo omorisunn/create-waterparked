@@ -1,11 +1,11 @@
 package net.omori_sunny.create_waterparked.attachment
 
+import net.omori_sunny.create_waterparked.content.attachment.SlideSweep
 import net.omori_sunny.create_waterparked.content.attachment.cross_blade.*
 import net.minecraft.world.phys.Vec3
 import net.omori_sunny.create_waterparked.game.flow.api.FlowSpaceKey
 import net.omori_sunny.create_waterparked.game.flow.api.SlideEdgeKey
 import net.omori_sunny.create_waterparked.game.physics.*
-import net.omori_sunny.create_waterparked.client.attachment.CrossBladeMesh
 import net.omori_sunny.create_waterparked.config.ModClientConfig
 import net.omori_sunny.create_waterparked.config.ModConfig
 import net.omori_sunny.create_waterparked.content.registry.CreativeCatalog
@@ -19,6 +19,28 @@ import kotlin.math.sqrt
 
 /** Deliberately runnable without a game bootstrap or mod loader. */
 object CrossBladeTest {
+    private fun phase() {
+        fun near(a: Double, b: Double) = check(abs(Math.IEEEremainder(a - b, 360.0)) < 1e-6) { "angles $a, $b" }
+        val moving = BladePhase(1, 0.0, 64f)
+        near(moving.at(1, .5), 9.6)
+        check(moving.align(512, 64f) === moving)
+        val brake = moving.align(2, 0f)
+        near(brake.at(100, 1.0), 19.2)
+        val reverse = brake.align(100, -64f)
+        near(reverse.at(100), brake.at(100))
+        near(reverse.at(100, 1.0), 0.0)
+        val joinTick = 6_432_109L
+        val late = BladePhase(joinTick, reverse.at(joinTick), reverse.rpm)
+        for (dt in -3L..20L) for (part in listOf(0.0, .125, .5, .75, 1.0)) {
+            near(late.at(joinTick + dt, part), reverse.at(joinTick + dt, part))
+        }
+        val saved = BladePhase(BladePhase.DETACHED, late.at(joinTick + 3), reverse.rpm)
+        val resumed = saved.align(100_000_000L, reverse.rpm)
+        near(resumed.at(100_000_000L), late.at(joinTick + 3))
+        near(resumed.at(100_000_000L, .5), late.at(joinTick + 3, .5))
+        near(BladePhase(0, Double.NaN, Float.NEGATIVE_INFINITY).at(1), 0.0)
+    }
+
     @JvmStatic fun main(args: Array<String>) {
         val april = LocalDate.of(2030, 4, 1)
         for (offset in -1L..1L) for (setting in listOf(false, true)) {
@@ -29,10 +51,7 @@ object CrossBladeTest {
             check(BladeRules.damage(sign * 64) == 18f)
             check(BladeRules.damage(sign * 128) == 22f && BladeRules.damage(sign * 512) == 22f)
         }
-        val phase = BladePhase()
-        phase.tick(64f); check(abs(phase.at(.5f) - 9.6) < 1e-6)
-        phase.tick(0f); check(abs(phase.at(1f) - 19.2) < 1e-6)
-        phase.tick(-64f); check(abs(phase.at(1f)) < 1e-6)
+        phase()
         val blades = listOf(2.5, 3.0, 3.0, 3.5)
         fun hit(a: Double, b: Double): List<Int> = buildList {
             BladeRules.visit(blades, a, b, { it }) { add(it); false }
@@ -60,7 +79,7 @@ object CrossBladeTest {
         trajectory()
         mesh()
         configLayout()
-        println("CrossBladeTest: visibility, catalog (45/46 + 14), damage, phase, directional cuts, budgets, multi-edge sweep and UV OK")
+        println("CrossBladeTest: visibility, creative sections, damage, phase, directional cuts, budgets, multi-edge sweep and UV OK")
     }
 
     private fun configLayout() {
@@ -75,7 +94,8 @@ object CrossBladeTest {
         val gear = List(5+9) { "gear$it" }
         val ordinary = CreativeCatalog(building,gear)
         val full = CreativeCatalog(building+BladeRules.PATH,gear)
-        check(ordinary.ordered.size == 59 && full.ordered.size == 60)
+        check(ordinary.ordered.toList() == building + gear)
+        check(full.ordered.toList() == building + BladeRules.PATH + gear)
         check(BladeRules.PATH !in ordinary.ordered && full.building.last() == BladeRules.PATH)
         for (nativeSize in 0..18) {
             val native = List(nativeSize) { "coaster$it" }
@@ -84,6 +104,7 @@ object CrossBladeTest {
                 val sorted = catalog.arrange(stacks,"",BladeRules.PATH) { it.substringBefore(':') }
                 check(sorted.take(nativeSize) == native)
                 check((BladeRules.PATH in sorted) == (catalog === full))
+                check(sorted.drop(nativeSize).filter { it.isNotEmpty() && ':' !in it } == catalog.ordered.toList())
                 for (item in listOf("base0","gear0")) {
                     val first = sorted.indexOf(item)
                     check(first >= 9 && first % 9 == 0 && sorted.subList(first-9,first).all { it.isEmpty() })
@@ -102,10 +123,10 @@ object CrossBladeTest {
         val path = SlideTrajectory(listOf(point(.0,a,.2), point(.01,b,.8), point(.02,b,.2), point(.03,c,.8),
             point(.04,c,.3), point(.05,null,.0), point(.06,a,.9)), SlideEndReason.STOPPED, false)
         fun crossings(start: Double, end: Double) = buildList {
-            BladeSweep.walk(path,start,end) { p,q ->
+            SlideSweep.walk(path,start,end) { p,q ->
                 val x = p.flowEdge ?: return@walk false
                 val y = q.flowEdge ?: return@walk false
-                BladeSweep.spans(x,p.arc,1.0,y,q.arc,1.0) { edge, u,v ->
+                SlideSweep.spans(x,p.arc,1.0,y,q.arc,1.0) { edge, u,v ->
                     BladeRules.visit(listOf(.5),u,v,{ it }) { add(edge); false }
                 }
             }
@@ -117,7 +138,7 @@ object CrossBladeTest {
         check(crossings(.04,.06).isEmpty())
         check(crossings(.01,.015) + crossings(.015,.02) == listOf(b))
         for (bad in listOf(key(2,1),c,SlideEdgeKey(FlowSpaceKey.Ponder.fresh(),2,3),SlideEdgeKey(space,1,2,1))) {
-            check(!BladeSweep.spans(a,.1,1.0,bad,.9,1.0) { _,_,_ -> error("stale/disconnected edge") })
+            check(!SlideSweep.spans(a,.1,1.0,bad,.9,1.0) { _,_,_ -> error("stale/disconnected edge") })
         }
     }
 

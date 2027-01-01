@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {"particle":"#brass","brass":"create_waterparked:block/pool/directory/brass","symbols":"create_waterparked:block/pool/directory/symbols"},
+  "render_type": "minecraft:cutout",
+  "elements": [
+    {"from":[0.5,4.5,6.5],"to":[7.5,11.5,6.625],"faces":{"north":{"uv":[4.25,8.25,7.75,11.75],"texture":"#symbols","tintindex":1,"neoforge_data":{"block_light":14,"sky_light":14,"ambient_occlusion":false}}},"shade":false},
+    {"from":[8.5,4.5,9.375],"to":[15.5,11.5,9.5],"faces":{"south":{"uv":[12.25,8.25,15.75,11.75],"texture":"#symbols","tintindex":1,"neoforge_data":{"block_light":14,"sky_light":14,"ambient_occlusion":false}}},"shade":false}
+  ]
+}

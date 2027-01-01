@@ -1,9 +1,11 @@
 package net.omori_sunny.create_waterparked.content.roller
 
+import com.simibubi.create.AllBlocks
 import com.simibubi.create.AllItems
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity
 import com.simibubi.create.content.kinetics.simpleRelays.ShaftBlock
 import net.minecraft.core.BlockPos
+import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.ItemInteractionResult
 import net.minecraft.world.entity.player.Player
@@ -16,6 +18,8 @@ import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockBehaviour
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.material.MapColor
+import net.minecraft.world.level.storage.loot.LootParams
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.shapes.CollisionContext
 import net.minecraft.world.phys.shapes.Shapes
@@ -61,10 +65,28 @@ class RollerWorldShaftBlock(properties: BlockBehaviour.Properties) : ShaftBlock(
         !player.isShiftKeyDown && hand == InteractionHand.MAIN_HAND && player.mayBuild() &&
             AllItems.WRENCH.isIn(stack)
 
+    // Create queries drops after its break event, before the shaft is replaced by a roller.
+    // Let its wrench deliver the refund and handle full inventories in the usual way.
+    override fun getDrops(state: BlockState, params: LootParams.Builder): List<ItemStack> {
+        val drops = super.getDrops(state, params)
+        if (drops.isNotEmpty()) return drops
+        val tool = params.getOptionalParameter(LootContextParams.TOOL) ?: return drops
+        if (!AllItems.WRENCH.isIn(tool)) return drops
+        val player = params.getOptionalParameter(LootContextParams.THIS_ENTITY) as? Player ?: return drops
+        if (!player.isShiftKeyDown || player.isCreative || !player.mayBuild()) return drops
+        val shaft = params.getOptionalParameter(LootContextParams.BLOCK_ENTITY) as? RollerWorldShaftBlockEntity ?: return drops
+        val origin = params.getOptionalParameter(LootContextParams.ORIGIN) ?: return drops
+        if (BlockPos.containing(origin) != shaft.blockPos || shaft.blockState != state ||
+            !RollerHingeTilt.hasPaidShaft(params.level, shaft)) return drops
+        return listOf(ItemStack(AllBlocks.SHAFT.get().asItem()))
+    }
+
     // a shaft that is broken or pushed away takes its run with it, never leaving a deck behind
     override fun onRemove(state: BlockState, level: Level, pos: BlockPos, newState: BlockState, isMoving: Boolean) {
-        if (!level.isClientSide && state.block != newState.block) RollerHingeTilt.dismantleRun(level, pos)
+        // Create removes the block entity at pos. Do that before placing any restored controller there.
+        val id = if (level is ServerLevel && state.block != newState.block) RollerHingeTilt.runOfShaft(level, pos) else null
         super.onRemove(state, level, pos, newState, isMoving)
+        if (level is ServerLevel && id != null) RollerHingeTilt.dismantleRun(level, pos, id)
     }
 
     companion object {

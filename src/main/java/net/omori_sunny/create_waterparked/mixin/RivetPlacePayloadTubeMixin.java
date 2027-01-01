@@ -10,7 +10,6 @@ import dev.silvergold.simulatedcoasters.rivet.RivetBlock;
 import dev.silvergold.simulatedcoasters.rivet.RivetHostKey;
 import dev.silvergold.simulatedcoasters.rivet.RivetPlacePayload;
 import dev.silvergold.simulatedcoasters.rivet.RivetPlacement;
-import dev.silvergold.simulatedcoasters.track.CoasterBezierRailFrames;
 import kotlin.Pair;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -86,26 +85,18 @@ public abstract class RivetPlacePayloadTubeMixin {
             var config = anchor.sectorConfigFor(peer);
             var placed = net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorLayout.INSTANCE
                 .place(config);
-            double anglePre = Math.toDegrees(Math.atan2(
-                payload.hitLocation().subtract(best.getPosition(bestT)).dot(
-                    SlideCurveGeometry.INSTANCE.stableFrame(
-                        CoasterBezierRailFrames.unitTangentAt(best, bestT).normalize()).getSecond()),
-                payload.hitLocation().subtract(best.getPosition(bestT)).dot(
-                    SlideCurveGeometry.INSTANCE.stableFrame(
-                        CoasterBezierRailFrames.unitTangentAt(best, bestT).normalize()).getFirst())));
-            float anglePreN = (float) (((anglePre % 360d) + 360d) % 360d);
-            var sectorAt = net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorLayout.INSTANCE
-                .sectorAt(placed, anglePreN);
-            if (sectorAt == null || sectorAt.getSector().getMaterial() ==
-                net.omori_sunny.create_waterparked.content.waterslide.SectorMaterial.OPEN) {
-                return;
-            }
-
-            Vec3 tangent = CoasterBezierRailFrames.unitTangentAt(best, bestT).normalize();
+            Vec3 tangent = SlideCurveGeometry.unitTangentAt(best, bestT);
             Pair<Vec3, Vec3> frame = SlideCurveGeometry.INSTANCE.stableFrame(tangent);
             Vec3 rel = payload.hitLocation().subtract(best.getPosition(bestT));
             double angle = Math.toDegrees(Math.atan2(rel.dot(frame.getSecond()), rel.dot(frame.getFirst())));
             float angleNorm = (float) (((angle % 360d) + 360d) % 360d);
+
+            var sectorAt = net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorLayout.INSTANCE
+                .sectorAt(placed, angleNorm);
+            if (sectorAt == null || sectorAt.getSector().getMaterial() ==
+                net.omori_sunny.create_waterparked.content.waterslide.SectorMaterial.OPEN) {
+                return;
+            }
 
             // duplicate cell: a rivet already occupies this wall spot
             if (net.omori_sunny.create_waterparked.content.waterslide.WaterslideRivetSpawner

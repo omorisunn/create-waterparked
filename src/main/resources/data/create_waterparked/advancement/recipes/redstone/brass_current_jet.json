@@ -1,0 +1,25 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_pump": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "create:mechanical_pump"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_pump"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "create_waterparked:brass_current_jet"
+    ]
+  }
+}

@@ -61,10 +61,7 @@ class SlideSketchApplyPayload private constructor(
 
         private fun handle(payload: SlideSketchApplyPayload, player: ServerPlayer) {
             val stack = player.mainHandItem
-            if (stack.item !== ModItems.SLIDE_SKETCH) {
-                DENIED.reject(player)
-                return
-            }
+            if (stack.item !== ModItems.SLIDE_SKETCH) return
             val level = player.serverLevel()
             val a = payload.first
             val b = payload.second
@@ -74,10 +71,7 @@ class SlideSketchApplyPayload private constructor(
                 MISSING.reject(player)
                 return
             }
-            if (!SlideEditStamp.matches(payload.expected, SlideEditStamp.capture(level, a, b))) {
-                STALE.reject(player)
-                return
-            }
+            if (!SlideEditStamp.matches(payload.expected, SlideEditStamp.capture(level, a, b))) return
             val profile = if (payload.clear) null else {
                 SlideSketchData.of(stack)?.profile?.let { data ->
                     SlideProfile.of(data.anchors, data.handles, data.inHandles, data.modes, data.transition)

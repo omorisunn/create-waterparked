@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {"particle":"#brass","brass":"create_waterparked:block/pool/directory/brass","symbols":"create_waterparked:block/pool/directory/symbols"},
+  "render_type": "minecraft:cutout",
+  "elements": [
+    {"from":[5,15.2,6],"to":[11,16,10],"faces":{"north":{"uv":[9.25,6,10.75,6.2],"texture":"#brass"},"east":{"uv":[9.5,6,10.5,6.2],"texture":"#brass"},"south":{"uv":[9.25,6,10.75,6.2],"texture":"#brass"},"west":{"uv":[9.5,6,10.5,6.2],"texture":"#brass"},"up":{"uv":[13.25,9.5,14.75,10.5],"texture":"#brass"},"down":{"uv":[5.25,13.5,6.75,14.5],"texture":"#brass"}}},
+    {"from":[6.4,14,6.8],"to":[9.6,15.2,9.2],"faces":{"north":{"uv":[5.5,5.75,6.3,6.05],"texture":"#brass"},"east":{"uv":[5.75,5.75,6.35,6.05],"texture":"#brass"},"south":{"uv":[5.5,5.75,6.3,6.05],"texture":"#brass"},"west":{"uv":[5.75,5.75,6.35,6.05],"texture":"#brass"}}}
+  ]
+}

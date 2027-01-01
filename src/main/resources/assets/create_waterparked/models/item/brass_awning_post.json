@@ -1,0 +1,10 @@
+{
+  "parent": "create_waterparked:block/terrace/post",
+  "display": {
+    "gui": {
+      "rotation": [24,220,0],
+      "translation": [0,0,0],
+      "scale": [0.94,0.94,0.94]
+    }
+  }
+}

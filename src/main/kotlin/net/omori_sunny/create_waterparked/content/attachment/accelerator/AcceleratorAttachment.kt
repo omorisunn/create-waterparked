@@ -33,6 +33,9 @@ class AcceleratorAttachment(
 
         const val TAG_RATE = "AccelRate"
 
+        // Optional paint for a designated braking zone. Does not affect the impulse.
+        const val TAG_BRAKE = "AccelBrake"
+
         private const val RATE_EPSILON = 0.05f
 
         fun distL(data: CompoundTag): Float = SlideHandleDistance.read(data, TAG_DIST_L)

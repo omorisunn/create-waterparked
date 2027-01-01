@@ -1,0 +1,203 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "fabric": "create_waterparked:block/pool/queue/red",
+    "foot": "create:block/industrial_iron_block",
+    "iron": "create:block/andesite_block",
+    "metal": "create:block/brass_block",
+    "post": "create_waterparked:block/pool/queue/post",
+    "particle": "#metal"
+  },
+  "elements": [
+    {
+      "name": "cast base",
+      "from": [
+        4,
+        0,
+        4
+      ],
+      "to": [
+        12,
+        2,
+        12
+      ],
+      "faces": {
+        "north": {
+          "texture": "#foot",
+          "uv": [
+            4.0,
+            7.0,
+            12.0,
+            9.0
+          ]
+        },
+        "south": {
+          "texture": "#foot",
+          "uv": [
+            4.0,
+            7.0,
+            12.0,
+            9.0
+          ]
+        },
+        "east": {
+          "texture": "#foot",
+          "uv": [
+            4.0,
+            7.0,
+            12.0,
+            9.0
+          ]
+        },
+        "west": {
+          "texture": "#foot",
+          "uv": [
+            4.0,
+            7.0,
+            12.0,
+            9.0
+          ]
+        },
+        "up": {
+          "texture": "#iron",
+          "uv": [
+            4.0,
+            4.0,
+            12.0,
+            12.0
+          ]
+        },
+        "down": {
+          "texture": "#foot",
+          "uv": [
+            4.0,
+            4.0,
+            12.0,
+            12.0
+          ],
+          "cullface": "down"
+        }
+      }
+    },
+    {
+      "name": "post",
+      "from": [
+        6,
+        2,
+        6
+      ],
+      "to": [
+        10,
+        15,
+        10
+      ],
+      "faces": {
+        "north": {
+          "texture": "#post",
+          "uv": [
+            11,
+            1,
+            15,
+            14
+          ]
+        },
+        "south": {
+          "texture": "#post",
+          "uv": [
+            11,
+            1,
+            15,
+            14
+          ]
+        },
+        "east": {
+          "texture": "#post",
+          "uv": [
+            11,
+            1,
+            15,
+            14
+          ]
+        },
+        "west": {
+          "texture": "#post",
+          "uv": [
+            11,
+            1,
+            15,
+            14
+          ]
+        }
+      }
+    },
+    {
+      "name": "rope cuff",
+      "from": [
+        5,
+        9,
+        5
+      ],
+      "to": [
+        11,
+        12,
+        11
+      ],
+      "faces": {
+        "north": {
+          "texture": "#fabric",
+          "uv": [
+            5.0,
+            6.5,
+            11.0,
+            9.5
+          ]
+        },
+        "south": {
+          "texture": "#fabric",
+          "uv": [
+            5.0,
+            6.5,
+            11.0,
+            9.5
+          ]
+        },
+        "east": {
+          "texture": "#fabric",
+          "uv": [
+            5.0,
+            6.5,
+            11.0,
+            9.5
+          ]
+        },
+        "west": {
+          "texture": "#fabric",
+          "uv": [
+            5.0,
+            6.5,
+            11.0,
+            9.5
+          ]
+        },
+        "up": {
+          "texture": "#metal",
+          "uv": [
+            5.0,
+            5.0,
+            11.0,
+            11.0
+          ]
+        },
+        "down": {
+          "texture": "#metal",
+          "uv": [
+            5.0,
+            5.0,
+            11.0,
+            11.0
+          ]
+        }
+      }
+    }
+  ]
+}

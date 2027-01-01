@@ -2,8 +2,6 @@ package net.omori_sunny.create_waterparked.game.physics
 
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
-import net.minecraft.util.Mth
-import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import net.omori_sunny.create_waterparked.content.raft.InflatableBoat1x2Entity
@@ -127,29 +125,23 @@ internal object RaftSlideEntry {
     }
 }
 
-/** Broad phase only. Query in the same coordinates used to register the bounds. */
-internal class RaftColumns<T> {
-    private val columns = HashMap<Long, MutableList<T>>()
-    private fun column(x: Double) = Mth.floor(x) shr 4
-
-    fun add(box: AABB, value: T) {
-        for (x in column(box.minX)..column(box.maxX)) for (z in column(box.minZ)..column(box.maxZ)) {
-            columns.getOrPut(ChunkPos.asLong(x, z)) { ArrayList() }.add(value)
-        }
-    }
-
-    fun nearby(point: Vec3) = columns[ChunkPos.asLong(column(point.x), column(point.z))].orEmpty()
-}
-
 /** No Level references survive Post. Null means no scan yet; empty means the deck may eject. */
 internal class RaftMouths {
-    private val spaces = HashMap<FlowSpaceKey, RaftColumns<Pair<FrozenEdge, Boolean>>>()
+    private val spaces = HashMap<FlowSpaceKey, SlideColumns<Pair<FrozenEdge, Boolean>>>()
     fun clear() = spaces.clear()
-    fun scanned(key: FlowSpaceKey) { spaces[key] = RaftColumns() }
+    fun unload(dimension: net.minecraft.resources.ResourceLocation) {
+        spaces.keys.removeIf { (it as? FlowSpaceKey.World)?.dimension == dimension }
+    }
+    // A known empty scan permits ejection. An absent key keeps a raft on the deck.
+    private val empty = SlideColumns<Pair<FrozenEdge, Boolean>>()
+    fun scanned(key: FlowSpaceKey) { spaces[key] = empty }
     fun nearby(key: FlowSpaceKey, point: Vec3) = spaces[key]?.nearby(point)
 
     fun add(shape: FrozenEdge) {
-        val columns = spaces.getValue(shape.key.space)
+        if (!shape.openStart && !shape.openEnd) return
+        val key = shape.key.space
+        val current = spaces.getValue(key)
+        val columns = if (current !== empty) current else SlideColumns<Pair<FrozenEdge, Boolean>>().also { spaces[key] = it }
         fun addEnd(frame: Frame, first: Boolean) {
             val box = AABB(frame.center, frame.center).inflate(frame.radius * frame.maxMultiplier + 1.001)
             columns.add(box, shape to first)
@@ -251,6 +243,19 @@ class RaftLaunch internal constructor(val space: SlideSpace, private val last: B
 
     internal fun live(access: SlideSpaceAccess) = !projected && space == access.space &&
         access.getBlockEntity(last) is RollerConveyorBlockEntity
+
+    // On a short downhill slide, the hull's lowest corner is the bow, already past the deck.
+    // The stern still overhangs it. Test the extremal plate corner against the actual keel plane.
+    // Only the hull has a plane; riders retain their full upright clearance checks.
+    internal fun abovePlate(solid: AABB, at: AABB, hullUp: Vec3?): Boolean {
+        if (!solid.intersects(at.deflate(1e-6))) return true
+        if (hullUp == null || hullUp.y <= .0) return false
+        val center = at.center
+        val dx = center.x - if (hullUp.x >= .0) solid.maxX else solid.minX
+        val dz = center.z - if (hullUp.z >= .0) solid.maxZ else solid.minZ
+        return dx * hullUp.x + (center.y - solid.maxY) * hullUp.y + dz * hullUp.z >=
+            RaftClearance.HALF_HEIGHT - 1e-6
+    }
 
     internal fun isTop(cell: BlockPos, box: AABB): Boolean {
         if (projected || cell.y != last.y || abs(box.maxY - top) > 1e-6) return false

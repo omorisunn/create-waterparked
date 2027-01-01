@@ -53,7 +53,7 @@ open class InflatableBoat1x2Item(properties: Properties) : Item(properties) {
     }
 
     override fun createEntity(world: Level, location: Entity, itemstack: ItemStack): Entity? {
-        if (world.isClientSide || location !is ItemEntity || itemstack.count != 1 || location.persistentData.getBoolean("WaterparkedPacked")) return null
+        if (world.isClientSide || location !is ItemEntity || itemstack.count != 1 || location.persistentData.getBoolean(PACKED)) return null
         return prepare(world, itemstack, location.position(), location.yRot)?.also {
             it.xRot = location.xRot
             it.deltaMovement = location.deltaMovement.scale(1.5)
@@ -115,4 +115,14 @@ open class InflatableBoat1x2Item(properties: Properties) : Item(properties) {
         val at = Vec3(hit.location.x, hit.blockPos.y + fluid.getHeight(level, hit.blockPos).toDouble(), hit.location.z)
         return InteractionResultHolder(place(level, stack, player, hit.blockPos, hit.direction, at), stack)
     }
+}
+
+private const val PACKED = "WaterparkedPacked"
+
+/** Dropping a recovered boat must bypass automatic inflation, even when the water is clear. */
+internal fun dropPackedBoat(world: Level, at: Vec3, stack: ItemStack): Boolean {
+    val drop = ItemEntity(world, at.x, at.y, at.z, stack)
+    drop.persistentData.putBoolean(PACKED, true)
+    drop.setDefaultPickUpDelay()
+    return world.addFreshEntity(drop)
 }

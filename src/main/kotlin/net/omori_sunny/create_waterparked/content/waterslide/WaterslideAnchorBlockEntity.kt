@@ -4,6 +4,8 @@ import com.simibubi.create.AllBlocks
 import com.simibubi.create.api.contraption.transformable.TransformableBlockEntity
 import com.simibubi.create.content.contraptions.StructureTransform
 import com.simibubi.create.content.trains.track.BezierConnection
+import dev.ryanhcode.sable.api.SubLevelAssemblyHelper.AssemblyTransform
+import dev.silvergold.simulatedcoasters.track.assembly.CoasterBezierAssemblyRotationFix
 import dev.silvergold.simulatedcoasters.track.CoasterPeerCurveHandleLengths
 import dev.silvergold.simulatedcoasters.track.anchor.CoasterAnchorpointBlock
 import dev.silvergold.simulatedcoasters.track.graph.CoasterTrackPropagator
@@ -47,6 +49,19 @@ import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent
 import net.neoforged.neoforge.fluids.FluidStack
 import net.neoforged.neoforge.fluids.capability.IFluidHandler
 
+/** The editor and the server move the same endpoints. The tentative curve
+ * owns its handle lengths until the server has validated every incident leg. */
+internal fun BezierConnection.withSlideCenters(first: Vec3?, second: Vec3?): BezierConnection {
+    val ends = Couple.create(first ?: starts.first, second ?: starts.second)
+    val next = BezierConnection(bePositions, ends, axes, normals, true, hasGirder, material)
+    next.smoothing = smoothing?.copy()
+    // copyEdgeLengths would publish the proposed lengths to the live edge.
+    CoasterPeerCurveHandleLengths.getCanonicalLengths(this)?.let {
+        CoasterPeerCurveHandleLengths.putPreviewCanonical(next, it.first, it.second)
+    }
+    return next
+}
+
 class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
     CoasterAnchorpointBlockEntity(pos, state), TransformableBlockEntity {
 
@@ -79,6 +94,8 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
 
     fun resolvedSlideCenter(rawLift: Float): Vec3 = resolvedSlideCenter(
         rawLift.takeIf { it.isFinite() } ?: rawSlideLift(), radius, curveProfiles.values)
+
+    internal fun centerForRadius(r: Float): Vec3 = resolvedSlideCenter(rawSlideLift(), r, curveProfiles.values)
 
     private fun resolvedSlideCenter(raw: Float, r: Float, profiles: Collection<SlideProfile>): Vec3 {
         val lvl = level
@@ -195,6 +212,7 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
     }
 
     fun hasWater(): Boolean = waterTank.fluidAmount > 0
+    internal fun canSupplySlide(multi: Boolean) = hasWater() && (multi || waterTank.fluid.fluid.isSame(Fluids.WATER))
 
     fun waterAmount(): Int = waterTank.fluidAmount
 
@@ -212,7 +230,8 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
         }
     }
 
-    fun drainWater(mb: Int): Int = waterTank.drain(mb, IFluidHandler.FluidAction.EXECUTE).amount
+    internal fun drainSlideFluid(mb: Int): FluidStack = waterTank.drain(mb, IFluidHandler.FluidAction.EXECUTE)
+    fun drainWater(mb: Int): Int = drainSlideFluid(mb).amount
 
     fun waterDrainAccum(): Double = drainAccum
 
@@ -459,13 +478,7 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
                 val bc = owner.anchorPeerCurvesView[if (raw.isPrimary) peer else pos] ?: return SlideEditFailure.MISSING
                 val first = byPos[bc.bePositions.first]
                 val second = byPos[bc.bePositions.second]
-                val starts = Couple.create(first?.center ?: bc.starts.first, second?.center ?: bc.starts.second)
-                val next = BezierConnection(bc.bePositions, starts, bc.axes, bc.normals, true, bc.hasGirder, bc.material)
-                next.smoothing = bc.smoothing?.copy()
-                // copyEdgeLengths also publishes the edge globally. Keep rejected proposals local to the new curve.
-                CoasterPeerCurveHandleLengths.getCanonicalLengths(bc)?.let {
-                    CoasterPeerCurveHandleLengths.putPreviewCanonical(next, it.first, it.second)
-                }
+                val next = bc.withSlideCenters(first?.center, second?.center)
                 SlideAnchorClearance.validate(lvl, next, first?.radius, second?.radius, profilesByPos)?.let { return it }
                 pending += owner to next
             }
@@ -504,7 +517,8 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
         }
     }
 
-    override fun read(tag: CompoundTag, registries: HolderLookup.Provider, clientPacket: Boolean) {
+    override fun read(source: CompoundTag, registries: HolderLookup.Provider, clientPacket: Boolean) {
+        val tag = relocatedAnchorTag(source, blockPos)
         waterActive = if (tag.contains("WaterActive", 1)) tag.getBoolean("WaterActive") else false
         radius = if (tag.contains("Radius", 5)) {
             ModConfig.clampSlideRadius(tag.getFloat("Radius").takeIf { it.isFinite() } ?: ModConfig.defaultSlideRadius())
@@ -569,8 +583,6 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
             legacyEvidence = CompoundTag().apply { put("Bracket",one.copy()); put("Beam",two.copy()) }
             net.omori_sunny.create_waterparked.CreateWaterparked.LOGGER.warn("Ambiguous slide support receipt at {}; preserved original data",blockPos)
         }
-        val prevBracketVisible = supportBracketVisible
-        val prevBeamVisible = supportBeamVisible
         supportBracketVisible = if (tag.contains("SupportBracketVisible", 1))
             tag.getBoolean("SupportBracketVisible") else true
         supportBeamVisible = if (tag.contains("SupportBeamVisible", 1))
@@ -580,9 +592,6 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
         drainAccum = tag.getDouble("SlideDrainFraction").takeIf { it in 0.0..1.0 } ?: 0.0
         lastFluid = waterTank.fluid.takeUnless { it.isEmpty }?.copyWithAmount(1)
         if (level?.isClientSide == true) {
-            if (supportBracketVisible != prevBracketVisible || supportBeamVisible != prevBeamVisible) {
-                WaterslideTubeVisual.refreshAll()
-            }
             WaterslideTubeVisual.refreshAnchor(blockPos)
         } else if (level != null) {
             val topoSig = StringBuilder()
@@ -666,6 +675,39 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
         super.write(tag, registries, clientPacket)
     }
 
+    override fun rewriteNeighborPositionsAfterAssemblyTransform(transform: AssemblyTransform) {
+        val access = this as? AnchorPeerCurveDataAccess
+        if (level is ServerLevel && access != null && anchorPeerCurvesView.isNotEmpty()) {
+            // CCS rotates the primary Bezier in place before this callback. Give
+            // its key rewrite the original addresses, since read() already
+            // translated them into the destination grid. This also lets CCS
+            // update the lift, tints and client data with the real transform.
+            val turn = CoasterBezierAssemblyRotationFix.yAxisStructureRotation(transform)
+            val relative = blockPos.subtract(transform.apply(BlockPos.ZERO))
+            val oldSelf = turn?.unapplyWithoutOffset(relative) ?: relative
+            val offset = oldSelf.subtract(blockPos)
+            val source = anchorPeerCurvesView.keys.associateWith { it.offset(offset) }
+            if (turn != null) {
+                val rotated = source.mapValues { transform.apply(it.value) }
+                for ((peer, curve) in anchorPeerCurvesView) {
+                    if (!curve.isPrimary || (peer.asLong() < blockPos.asLong()) ==
+                        (rotated.getValue(peer).asLong() < blockPos.asLong())) continue
+                    CoasterPeerCurveHandleLengths.getCanonicalLengths(curve)?.let {
+                        CoasterPeerCurveHandleLengths.putCanonical(curve, it.second, it.first)
+                    }
+                }
+                remapSectorConfigs(rotated)
+                remapKeys(curveProfiles, rotated)
+                remapWateredCurves(rotated)
+                remapGhostBlocks(rotated, turn)
+            }
+            remapKeys(access.`waterparked$anchorPeerCurves`(), source)
+            remapKeys(access.`waterparked$railRgb`(), source)
+            remapKeys(access.`waterparked$beamRgb`(), source)
+        }
+        super.rewriteNeighborPositionsAfterAssemblyTransform(transform)
+    }
+
     override fun transform(blockEntity: BlockEntity, transform: StructureTransform) {
         supportBracketMaterial = transform.apply(supportBracketMaterial)
         supportBeamMaterial = transform.apply(supportBeamMaterial)
@@ -741,6 +783,13 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
                 rebuilt.smoothing = bc.smoothing
             }
 
+            // Translation was handled when the BE loaded. Here a quarter turn
+            // or reflection can exchange the canonical low and high endpoints.
+            CoasterPeerCurveHandleLengths.getCanonicalLengths(bc)?.let { lengths ->
+                val inverted = (selfEndpoint.asLong() < peerEndpoint.asLong()) != (newSelf.asLong() < newPeer.asLong())
+                val ordered = if (inverted) lengths.swap() else lengths
+                CoasterPeerCurveHandleLengths.putCanonical(rebuilt, ordered.first, ordered.second)
+            }
             newCurves[newPeer.immutable()] = rebuilt
             keyRemap[oldPeer] = newPeer
         }
@@ -753,7 +802,7 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
         remapSectorConfigs(keyRemap)
         remapKeys(curveProfiles,keyRemap)
         remapWateredCurves(keyRemap)
-        remapGhostBlocks(keyRemap)
+        remapGhostBlocks(keyRemap, transform)
 
         CreateWaterparked.LOGGER.debug(
             "Anchor {} contraption transform: {} curve(s) remapped",
@@ -807,12 +856,20 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
         wateredCurves.putAll(remapped)
     }
 
-    private fun remapGhostBlocks(keyRemap: Map<BlockPos, BlockPos>) {
+    private fun remapGhostBlocks(keyRemap: Map<BlockPos, BlockPos>, transform: StructureTransform) {
         if (ghostBlocks.isEmpty()) return
         val remapped = HashMap<BlockPos, MutableList<GhostBlockEntry>>(ghostBlocks.size)
         for ((oldPeer, entries) in ghostBlocks) {
             val newPeer = keyRemap[oldPeer]
             if (newPeer != null) {
+                // read() moved both the anchor and each absolute cell by the
+                // same offset. Rotate the remaining delta about the new host.
+                for (i in entries.indices) {
+                    val entry = entries[i]
+                    if (!entry.fixedCell) continue
+                    val rotated = transform.applyWithoutOffset(entry.cell.subtract(blockPos))
+                    entries[i] = entry.copy(cell = blockPos.offset(rotated), state = transform.apply(entry.state))
+                }
                 remapped[newPeer.immutable()] = entries
             } else {
                 CreateWaterparked.LOGGER.debug(
@@ -830,6 +887,60 @@ class WaterslideAnchorBlockEntity(pos: BlockPos, state: BlockState) :
 
     companion object {
         private const val TANK_AMOUNT = "SlideTankAmountOnly"
+        private val peerLists = arrayOf("AnchorPeerCurveTints", "SectorConfigs", "CurveProfiles", "GhostBlocks", "WateredCurves")
+
+        /**
+         * Create captures relative Bezier positions but CCS indexes them by absolute Peer.
+         * Sable also changes x/y/z before load. Reconstruct the original address from
+         * the opposite endpoint, leaving both the captured data and local handles intact.
+         * The saved BE still uses absolute keys in whichever space now owns it.
+         */
+        @JvmStatic
+        fun relocatedAnchorTag(tag: CompoundTag, pos: BlockPos): CompoundTag {
+            val curves = tag.getList("AnchorPeerCurves", 10)
+            var result: CompoundTag? = null
+            val remap = HashMap<Long, Long>()
+            for (i in curves.indices) {
+                val curve = curves.getCompound(i)
+                if (!curve.contains("Peer", 4)) continue
+                val ends = curve.getCompound("Bezier").getList("Positions", 10)
+                if (ends.size != 2) continue
+                val a = NbtUtils.readBlockPos(ends.getCompound(0), "Pos").orElse(null) ?: continue
+                val b = NbtUtils.readBlockPos(ends.getCompound(1), "Pos").orElse(null) ?: continue
+                val delta = when {
+                    a == BlockPos.ZERO && b != BlockPos.ZERO -> b
+                    b == BlockPos.ZERO && a != BlockPos.ZERO -> a
+                    else -> continue
+                }
+                val oldPeer = curve.getLong("Peer")
+                val newPeer = pos.offset(delta).asLong()
+                if (newPeer == oldPeer) continue
+                val copy = result ?: tag.copy().also { result = it }
+                val moved = copy.getList("AnchorPeerCurves", 10).getCompound(i)
+                moved.putLong("Peer", newPeer)
+                remap[oldPeer] = newPeer
+                val oldSelf = BlockPos.of(oldPeer).subtract(delta)
+                if ((oldSelf.asLong() < oldPeer) != (pos.asLong() < newPeer) &&
+                    curve.contains("HLo", 6) && curve.contains("HHi", 6)) {
+                    moved.putDouble("HLo", curve.getDouble("HHi"))
+                    moved.putDouble("HHi", curve.getDouble("HLo"))
+                }
+            }
+            val copy = result ?: return tag
+            for (key in peerLists) {
+                for (entry in copy.getList(key, 10)) {
+                    if (entry !is CompoundTag || !entry.contains("Peer", 4)) continue
+                    val oldPeer = entry.getLong("Peer")
+                    val peer = remap[oldPeer] ?: continue
+                    if (key == "GhostBlocks" && entry.getBoolean("FixedCell") && entry.contains("Cell", 4)) {
+                        val delta = BlockPos.of(peer).subtract(BlockPos.of(oldPeer))
+                        entry.putLong("Cell", BlockPos.of(entry.getLong("Cell")).offset(delta).asLong())
+                    }
+                    entry.putLong("Peer", peer)
+                }
+            }
+            return copy
+        }
 
         @JvmStatic
         fun registerCapabilities(event: RegisterCapabilitiesEvent) {

@@ -1,0 +1,14 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "create_waterparked:models/block/instrument/axle.obj",
+  "automatic_culling": false,
+  "shade_quads": true,
+  "flip_v": false,
+  "emissive_ambient": false,
+  "textures": {
+    "plug": "create:block/axis_top",
+    "shaft": "create:block/axis",
+    "particle": "create:block/axis"
+  }
+}

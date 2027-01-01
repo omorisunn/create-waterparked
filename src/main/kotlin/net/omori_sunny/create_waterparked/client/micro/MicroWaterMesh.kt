@@ -10,10 +10,12 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.phys.Vec3
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.client.parkwork.BucketSheet
+import net.omori_sunny.create_waterparked.client.parkwork.JetRenderer
 import net.omori_sunny.create_waterparked.client.parkwork.grid
 import net.omori_sunny.create_waterparked.client.water.render.WaterFlecks
 import net.omori_sunny.create_waterparked.content.micro.MicroFace
 import net.omori_sunny.create_waterparked.content.micro.MicroPoint
+import net.omori_sunny.create_waterparked.content.parkwork.WaterFixture
 import net.omori_sunny.create_waterparked.game.flow.api.ClientFluidVisual
 import net.minecraft.client.renderer.LightTexture
 import kotlin.math.*
@@ -22,6 +24,7 @@ import kotlin.math.*
 internal class MicroWaterMesh(private val pose: PoseStack.Pose, buffers: MultiBufferSource, packedLight: Int,
                               private val overlay: Int, tint: Int, private val cutout: Boolean,
                               flow: Boolean = false, opacity: Int = 199, visual: ClientFluidVisual? = null,
+                              private val plainWater: Boolean = cutout,
                               translucentType: RenderType = RenderType.entityTranslucent(TextureAtlas.LOCATION_BLOCKS)) {
     private val light = when (val emission = visual?.lightLevel ?: 0) {
         15 -> LightTexture.FULL_BRIGHT
@@ -38,6 +41,7 @@ internal class MicroWaterMesh(private val pose: PoseStack.Pose, buffers: MultiBu
         else -> requireNotNull(visual).stillTexture
     })
     private val out: VertexConsumer = buffers.getBuffer(if (cutout) RenderType.entityCutout(atlas) else translucentType)
+    private var jet: JetRenderer? = null
     private fun uv(x: Double): Float = if (cutout) (.752+.246*x.coerceIn(0.0,1.0)).toFloat() else x.coerceIn(.001,.999).toFloat()
     private fun vertex(p: Vec3, u: Double, v: Double, n: Vec3, tint: Int) {
         out.addVertex(pose,p.x.toFloat(),p.y.toFloat(),p.z.toFloat())
@@ -107,7 +111,13 @@ internal class MicroWaterMesh(private val pose: PoseStack.Pose, buffers: MultiBu
         quad(p(-1.7,-.15),p(1.7,-.15),p(.04,-1.45),p(-.04,-1.45))
     }
     fun stream(path: List<MicroPoint>, width: Double, time: Double, offset: Vec3, sheet: MicroFace?, crossed: Boolean,
-               edges: IntRange? = null, curtain: WaterFlecks.Curtain? = null) {
+               edges: IntRange? = null, curtain: WaterFlecks.Curtain? = null, fixture: WaterFixture? = null) {
+        // Only plain water changes skin. Preserve foreign fluids' colour, animation and emission.
+        if (plainWater && sheet == null && edges == null && curtain == null) {
+            val renderer = jet ?: JetRenderer(pose,out,light,overlay,color).also { jet = it }
+            renderer.mesh.micro(path,width,time,offset,crossed,cutout,fixture)
+            return
+        }
         fun point(p: MicroPoint) = Vec3(p.x*16,p.y*16,p.z*16).add(offset)
         val layer=curtain ?: if (water && (edges!=null || sheet!=null)) WaterFlecks.Curtain(0,time) else null
         val falling=edges!=null || layer!=null

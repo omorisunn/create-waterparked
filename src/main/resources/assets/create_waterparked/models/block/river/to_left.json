@@ -1,0 +1,6 @@
+{
+  "parent": "create_waterparked:block/river/idle",
+  "textures": {
+    "dial": "create_waterparked:block/pool/river/to_left"
+  }
+}

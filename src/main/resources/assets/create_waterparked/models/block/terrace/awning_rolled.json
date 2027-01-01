@@ -1,0 +1,60 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#hardware",
+    "hardware": "create_waterparked:block/pool/terrace/hardware"
+  },
+  "render_type": "minecraft:cutout",
+  "elements": [
+    {
+      "name": "wall bracket",
+      "from": [0,7,13],
+      "to": [16,10,16],
+      "faces": {
+        "north": {"uv": [6,7.5,14,9], "texture": "#hardware"},
+        "east": {"uv": [9.5,7.5,11,9], "texture": "#hardware", "cullface": "east"},
+        "south": {"uv": [6,7.5,14,9], "texture": "#hardware", "cullface": "south"},
+        "west": {"uv": [9.5,7.5,11,9], "texture": "#hardware", "cullface": "west"},
+        "up": {"uv": [6,7.5,14,9], "texture": "#hardware"},
+        "down": {"uv": [6,7.5,14,9], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "outer roll",
+      "from": [0,6,11],
+      "to": [16,10,13],
+      "faces": {
+        "north": {"uv": [4,4,12,6], "texture": "#cloth"},
+        "east": {"uv": [7.5,4,8.5,6], "texture": "#cloth", "cullface": "east"},
+        "south": {"uv": [4,4,12,6], "texture": "#cloth"},
+        "west": {"uv": [7.5,4,8.5,6], "texture": "#cloth", "cullface": "west"},
+        "up": {"uv": [4,4.5,12,5.5], "texture": "#cloth"},
+        "down": {"uv": [4,4.5,12,5.5], "texture": "#cloth"}
+      }
+    },
+    {
+      "name": "top fold",
+      "from": [0,10,12],
+      "to": [16,11,15],
+      "faces": {
+        "north": {"uv": [4,2,12,2.5], "texture": "#cloth"},
+        "east": {"uv": [7.5,2,9,2.5], "texture": "#cloth", "cullface": "east"},
+        "south": {"uv": [4,2,12,2.5], "texture": "#cloth"},
+        "west": {"uv": [7.5,2,9,2.5], "texture": "#cloth", "cullface": "west"},
+        "up": {"uv": [4,4.5,12,6], "texture": "#cloth"}
+      }
+    },
+    {
+      "name": "hanging hem",
+      "from": [0,5,12],
+      "to": [16,6,13],
+      "faces": {
+        "north": {"uv": [4,2,12,2.5], "texture": "#cloth"},
+        "east": {"uv": [8,2,8.5,2.5], "texture": "#cloth", "cullface": "east"},
+        "south": {"uv": [4,2,12,2.5], "texture": "#cloth"},
+        "west": {"uv": [8,2,8.5,2.5], "texture": "#cloth", "cullface": "west"},
+        "down": {"uv": [6,8,14,8.5], "texture": "#hardware"}
+      }
+    }
+  ]
+}

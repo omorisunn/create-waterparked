@@ -1,0 +1,16 @@
+{
+  "parent": "create_waterparked:item/gauge/base",
+  "overrides": [
+    {"predicate":{"minecraft:custom_model_data":1},"model":"create_waterparked:item/gauge/1"},
+    {"predicate":{"minecraft:custom_model_data":2},"model":"create_waterparked:item/gauge/2"},
+    {"predicate":{"minecraft:custom_model_data":3},"model":"create_waterparked:item/gauge/3"},
+    {"predicate":{"minecraft:custom_model_data":4},"model":"create_waterparked:item/gauge/4"},
+    {"predicate":{"minecraft:custom_model_data":6},"model":"create_waterparked:item/gauge/6"},
+    {"predicate":{"minecraft:custom_model_data":9},"model":"create_waterparked:item/gauge/9"},
+    {"predicate":{"minecraft:custom_model_data":13},"model":"create_waterparked:item/gauge/13"},
+    {"predicate":{"minecraft:custom_model_data":17},"model":"create_waterparked:item/gauge/17"},
+    {"predicate":{"minecraft:custom_model_data":33},"model":"create_waterparked:item/gauge/33"},
+    {"predicate":{"minecraft:custom_model_data":65},"model":"create_waterparked:item/gauge/over"},
+    {"predicate":{"minecraft:custom_model_data":66},"model":"create_waterparked:item/gauge/base"}
+  ]
+}

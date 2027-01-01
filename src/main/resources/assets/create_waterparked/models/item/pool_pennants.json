@@ -1,0 +1,10 @@
+{
+  "parent": "create_waterparked:block/entry/pool_pennants",
+  "display": {
+    "gui": {
+      "rotation": [10,196,0],
+      "translation": [0,-2,0],
+      "scale": [0.92,0.92,0.92]
+    }
+  }
+}

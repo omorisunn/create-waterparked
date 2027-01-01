@@ -88,6 +88,8 @@ object PliersRadialOverlay {
 
     @JvmStatic
     fun onGuiRender(event: RenderGuiEvent.Post) {
+        val mc = Minecraft.getInstance()
+        if (mc.options.hideGui || mc.screen != null || mc.player == null) return
         val graphics = event.guiGraphics
 
         val r = readout
@@ -158,12 +160,6 @@ object PliersRadialOverlay {
                 )
             }
         }
-
-        graphics.drawCenteredString(
-            font,
-            Component.translatable("create_waterparked.pliers.dial.hint"),
-            cx, cy + 104, ((fade * 200).toInt() shl 24) or 0xB8B8C0
-        )
     }
 
     private class Entry(val icon: ResourceLocation, val label: String)

@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "create_waterparked:micro_copper_pipe"
+    },
+    {
+      "item": "create:propeller"
+    },
+    {
+      "item": "create:electron_tube"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:micro_bubble_lift",
+    "count": 1
+  }
+}

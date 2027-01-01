@@ -1,0 +1,27 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_source": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#create_waterparked:sun_loungers"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_source"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "create_waterparked:red_sun_lounger_from_dyeing",
+      "create_waterparked:cyan_sun_lounger_from_dyeing",
+      "create_waterparked:yellow_sun_lounger_from_dyeing"
+    ]
+  }
+}

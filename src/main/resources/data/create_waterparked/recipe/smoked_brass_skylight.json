@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "  G",
+    " GN",
+    "GNB"
+  ],
+  "key": {
+    "N": {
+      "item": "create:brass_nugget"
+    },
+    "B": {
+      "item": "create:brass_sheet"
+    },
+    "G": {
+      "item": "minecraft:tinted_glass"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:smoked_brass_skylight",
+    "count": 6
+  }
+}

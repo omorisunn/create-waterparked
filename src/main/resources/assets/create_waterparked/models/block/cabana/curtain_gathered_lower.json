@@ -1,0 +1,46 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "hardware": "create_waterparked:block/pool/terrace/hardware",
+    "particle": "#cloth",
+    "sign": "create_waterparked:block/pool/cabana/indicator"
+  },
+  "elements": [
+    {
+      "name": "pleated curtain",
+      "from": [0,0,7],
+      "to": [4,16,9],
+      "faces": {
+        "north": {"uv": [9,10,10,14], "texture": "#cloth"},
+        "east": {"uv": [9.25,10,9.75,14], "texture": "#cloth"},
+        "south": {"uv": [9,10,10,14], "texture": "#cloth"},
+        "west": {"uv": [9.25,10,9.75,14], "texture": "#cloth"},
+        "down": {"uv": [9,7.5,11,8.5], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "raised fold",
+      "from": [0.5,0,6.55],
+      "to": [3,16,9.45],
+      "faces": {
+        "north": {"uv": [9.5,10,10.125,14], "texture": "#cloth"},
+        "east": {"uv": [9,10,9.725,14], "texture": "#cloth"},
+        "south": {"uv": [9,10,9.625,14], "texture": "#cloth"},
+        "west": {"uv": [9,10,9.725,14], "texture": "#cloth"}
+      }
+    },
+    {
+      "name": "gathered tab",
+      "from": [0.25,9.5,5],
+      "to": [4.75,15,11],
+      "faces": {
+        "north": {"uv": [2,9,6.5,14.5], "texture": "#sign"},
+        "east": {"uv": [8.5,6.5,11.5,9.25], "texture": "#hardware"},
+        "south": {"uv": [2,9,6.5,14.5], "texture": "#sign"},
+        "west": {"uv": [8.5,6.5,11.5,9.25], "texture": "#hardware"},
+        "up": {"uv": [12,0.5,14.25,3.5], "texture": "#hardware"},
+        "down": {"uv": [12,0.5,14.25,3.5], "texture": "#hardware"}
+      }
+    }
+  ]
+}

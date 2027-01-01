@@ -3,7 +3,6 @@ package net.omori_sunny.create_waterparked.client.editor
 import com.mojang.blaze3d.vertex.PoseStack
 import com.simibubi.create.content.trains.track.BezierConnection
 import dev.silvergold.simulatedcoasters.client.track.CoasterAnchorClientSpace
-import dev.silvergold.simulatedcoasters.track.CoasterBezierRailFrames
 import dev.silvergold.simulatedcoasters.track.CoasterOpenEndExtension
 import dev.silvergold.simulatedcoasters.track.anchor.CoasterAnchorpointBlockEntity
 import net.minecraft.client.Minecraft
@@ -15,6 +14,7 @@ import net.minecraft.world.item.DyeItem
 import net.minecraft.world.phys.Vec3
 import net.neoforged.api.distmarker.Dist
 import net.neoforged.api.distmarker.OnlyIn
+import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
 import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeMesh
 import net.omori_sunny.create_waterparked.config.ModClientConfig
 import org.joml.Matrix4f
@@ -73,9 +73,12 @@ object WaterslideDyeOutline {
         val lats = arrayOfNulls<Vec3>(count + 1)
         val ups = arrayOfNulls<Vec3>(count + 1)
         var prevLat: Vec3? = null
+        val tangentAt = SlideCurveGeometry.TangentSampler(bc)
         for (i in 0..count) {
-            var lat = worldDir(CoasterBezierRailFrames.lateralAt(bc, ts[i], level))
-            var up = worldDir(CoasterBezierRailFrames.faceUpAt(bc, ts[i], level))
+            val tangent = tangentAt(ts[i])
+            val rail = WaterslideTubeMesh.railLateral(bc, ts[i], tangent, level)
+            var lat = worldDir(rail)
+            var up = worldDir(tangent.cross(rail))
             if (lat.lengthSqr() < 1.0E-12 || up.lengthSqr() < 1.0E-12) return
             lat = lat.normalize()
             up = up.normalize()
@@ -88,7 +91,7 @@ object WaterslideDyeOutline {
             prevLat = lat
         }
         val radii = FloatArray(count + 1) { Mth.lerp(ts[it], r0, r1) * worldScale }
-        val sectionAt = net.omori_sunny.create_waterparked.game.SlideCurveGeometry.sectionSampler(level, bc)
+        val sectionAt = SlideCurveGeometry.sectionSampler(level, bc)
         val sections = Array(count + 1) { sectionAt(ts[it]) }
 
         val ext0 = openEndExtension(level, bc, atFirst = true)
@@ -102,7 +105,7 @@ object WaterslideDyeOutline {
         var idx = 0
         if (ext0 > 0.01f) {
             c[idx] = worldPos(bc.getPosition(0.0).subtract(
-                CoasterBezierRailFrames.unitTangentAt(bc, 0f).scale(ext0.toDouble())
+                tangentAt(0f).scale(ext0.toDouble())
             ))
             la[idx] = lats[0]!!
             u[idx] = ups[0]!!
@@ -120,7 +123,7 @@ object WaterslideDyeOutline {
         }
         if (ext1 > 0.01f) {
             c[idx] = worldPos(bc.getPosition(1.0).add(
-                CoasterBezierRailFrames.unitTangentAt(bc, 1f).scale(ext1.toDouble())
+                tangentAt(1f).scale(ext1.toDouble())
             ))
             la[idx] = lats[count]!!
             u[idx] = ups[count]!!

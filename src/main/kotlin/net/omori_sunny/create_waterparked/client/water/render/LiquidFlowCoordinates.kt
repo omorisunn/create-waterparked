@@ -12,6 +12,7 @@ import kotlin.math.*
 internal object LiquidFlowCoordinates {
     private const val EPS = 1e-6
     private const val RING_COLUMNS = 24
+    private val EMPTY_VALUES = DoubleArray(0)
     enum class Style(val foam: Double) {
         WATER(1.0), LAVA(.0), HONEY(.18), CHOCOLATE(.28), POTION(.60), GENERIC(.35);
         companion object {
@@ -81,14 +82,15 @@ internal object LiquidFlowCoordinates {
     }
     data class Port(val anchor: Long,val revision: Long,val frame: FlowFrame,val section: SurfaceCrossSection,
                     val time: Double,val vertices: List<RingVertex>,val wall: Wall,val dTimeDs: Double=1/max(.05,section.speed)) {
-        val reversed = frame.left.dot(wall.frame.lateral)<0
+        val reversed = frame.tangent.dot(wall.frame.tangent)<0
     }
     data class Joint(val section: SurfaceCrossSection,val reversed: Boolean=false,
                      val vertices: List<RingVertex> = emptyList(),val walls: List<Wall> = emptyList()) {
         val ring get() = vertices.isNotEmpty()
-        fun vertex(i: Int,sides: Int): RingVertex? {
+        fun vertex(i: Int,sides: Int,columns: Int=RING_COLUMNS): RingVertex? {
             if (!ring) return null
-            val v = vertices[if (reversed) vertices.lastIndex-i else i]
+            val at = i*(RING_COLUMNS/columns)
+            val v = vertices[if (reversed) vertices.lastIndex-at else at]
             val delta = v.normal.scale(max(walls[0].inset(v,sides),walls[1].inset(v,sides)))
             return v.copy(surface=v.surface.add(delta),bottom=v.bottom.add(delta))
         }
@@ -101,11 +103,11 @@ internal object LiquidFlowCoordinates {
         val entry get() = if (sign<0) samples.last() else samples.first()
         val exit get() = if (sign<0) samples.first() else samples.last()
     }
-    fun spans(data: ReplicatedEdge,geometry: FrozenEdge?): List<Span> {
+    fun appendSpans(data: ReplicatedEdge,geometry: FrozenEdge?,out: MutableList<Span>) {
         val field = data.field
-        if (geometry == null) return emptyList()
-        return field.wetSpans.mapIndexedNotNull { index,run ->
-            if (run.sections.size<2 || run.sections.first().s!=run.s0 || run.sections.last().s!=run.s1) return@mapIndexedNotNull null
+        if (geometry == null) return
+        field.wetSpans.mapIndexedNotNullTo(out) { index,run ->
+            if (run.sections.size<2 || run.sections.first().s!=run.s0 || run.sections.last().s!=run.s1) return@mapIndexedNotNullTo null
             fun port(section: SurfaceCrossSection,anchor: Long): Port? {
                 val ring = field.junctions.singleOrNull { it.runId==run.runId && it.fluidKey==run.fluidKey && it.anchor==anchor } ?: return null
                 val interval = geometry.interval(section.centerAngle) ?: return null
@@ -131,55 +133,82 @@ internal object LiquidFlowCoordinates {
     }
     class Track(val basis: Basis) {
         private val samples = basis.samples
-        private val density = DoubleArray(samples.size) { 1/wavelength((joint(samples[it].s)?.section ?: samples[it]).speed) }
-        private val prefix = DoubleArray(samples.size)
+        private val density = if (basis.sign==0) EMPTY_VALUES else
+            DoubleArray(samples.size) { 1/wavelength((joint(samples[it].s)?.section ?: samples[it]).speed) }
+        private val prefix = if (basis.sign==0) EMPTY_VALUES else DoubleArray(samples.size)
         val knots: DoubleArray
         private val speeds: DoubleArray
         private val times: DoubleArray
+        private fun crossesFloor(a: Double,b: Double) = a<.1 && b>.1 || a>.1 && b<.1
         init {
+            val moving = basis.sign!=0
             val step = if (basis.sign<0) -1 else 1
             val start = if (step<0) samples.lastIndex else 0
-            prefix[start] = basis.base
+            if (moving) prefix[start] = basis.base
+            var crossings = 0
             for (i in 1..samples.lastIndex) {
                 val j = start+i*step; val k = j-step
-                prefix[j] = prefix[k]+abs(samples[j].s-samples[k].s)*(density[k]+density[j])*.5
+                val a = samples[k]; val b = samples[j]
+                if (moving) prefix[j] = prefix[k]+abs(b.s-a.s)*(density[k]+density[j])*.5
+                if (crossesFloor(a.speed,b.speed)) crossings++
             }
             val lo=samples.first().s; val hi=samples.last().s
-            val positions=samples.mapTo(sortedSetOf()) { it.s }
-            if (basis.lowSpeed!=samples.first().speed) positions.add(lo+basis.transition)
-            if (basis.highSpeed!=samples.last().speed) positions.add(hi-basis.transition)
-            if (basis.lipDistance<.35) {
-                for (d in listOf(.175,.35)) {
-                    val pos=(if (basis.sign<0) lo else hi)-basis.sign*(d-basis.lipDistance)
-                    if (pos>lo && pos<hi) positions.add(pos)
-                }
+            // WetSpan guarantees strictly increasing samples. Merge at most four extra
+            // transition positions, then insert each .1 speed crossing as we pass it.
+            val blendLow = basis.lowSpeed!=samples.first().speed
+            val blendHigh = basis.highSpeed!=samples.last().speed
+            val cuts=if (blendLow || blendHigh || basis.lipDistance<.35) DoubleArray(4) else EMPTY_VALUES
+            var cutCount=0
+            if (blendLow) cuts[cutCount++]=lo+basis.transition
+            if (blendHigh) cuts[cutCount++]=hi-basis.transition
+            if (basis.lipDistance<.35) for (i in 1..2) {
+                val pos=(if (basis.sign<0) lo else hi)-basis.sign*(.175*i-basis.lipDistance)
+                if (pos>lo && pos<hi) cuts[cutCount++]=pos
             }
-            fun raw(s: Double): Double {
-                val i=samples.binarySearchBy(s) { it.s }
-                val v=if (i>=0) samples[i].speed else {
-                    val a=samples[-i-2]; val b=samples[-i-1]
-                    LiquidAdvection.mix(a.speed,b.speed,(s-a.s)/(b.s-a.s))
+            if (cutCount>1) cuts.sort(0,cutCount)
+            // With no joint or lip cuts, only the crossings counted above can add
+            // knots. A transition can change rates, so keep the full bound there.
+            val capacity=if (cutCount==0) samples.size+crossings else 2*(samples.size+cutCount)-1
+            val points=DoubleArray(capacity)
+            val rates=DoubleArray(points.size)
+            var count=0
+            fun add(s: Double,raw: Double) {
+                if (count>0 && points[count-1]==s) return
+                val v=when {
+                    blendLow && s-lo<basis.transition -> LiquidAdvection.mix(basis.lowSpeed,raw,smooth((s-lo)/basis.transition))
+                    blendHigh && hi-s<basis.transition -> LiquidAdvection.mix(basis.highSpeed,raw,smooth((hi-s)/basis.transition))
+                    else -> raw
                 }
-                return when {
-                    basis.lowSpeed!=samples.first().speed && s-lo<basis.transition -> LiquidAdvection.mix(basis.lowSpeed,v,smooth((s-lo)/basis.transition))
-                    basis.highSpeed!=samples.last().speed && hi-s<basis.transition -> LiquidAdvection.mix(basis.highSpeed,v,smooth((hi-s)/basis.transition))
-                    else -> v
-                }
-            }
-            val points=ArrayList<Double>(); val rates=ArrayList<Double>()
-            fun add(s: Double,v: Double) {
-                if (points.isNotEmpty()) {
-                    val a=points.last(); val u=rates.last()
-                    if ((u<.1 && v>.1 || u>.1 && v<.1)) {
+                if (count>0) {
+                    val a=points[count-1]; val u=rates[count-1]
+                    if (crossesFloor(u,v)) {
                         val c=a+(s-a)*(.1-u)/(v-u)
-                        if (c>a && c<s) add(c,.1)
+                        if (c>a && c<s) {
+                            points[count]=c; rates[count]=.1; count++
+                        }
                     }
                 }
-                points.add(s); rates.add(v)
+                points[count]=s; rates[count]=v; count++
             }
-            for (s in positions) add(s,raw(s))
-            knots=points.toDoubleArray(); speeds=DoubleArray(rates.size) { max(.1,rates[it]) }; times=DoubleArray(knots.size)
-            if (basis.sign!=0) {
+            var cut=0
+            for (i in samples.indices) {
+                val b=samples[i]
+                while (cut<cutCount && cuts[cut]<b.s) {
+                    val s=cuts[cut++]
+                    val a=samples[i-1]
+                    add(s,LiquidAdvection.mix(a.speed,b.speed,(s-a.s)/(b.s-a.s)))
+                }
+                add(b.s,b.speed)
+            }
+            knots=if (count==points.size) points else points.copyOf(count)
+            speeds=when {
+                !moving -> EMPTY_VALUES
+                count==rates.size -> rates
+                else -> rates.copyOf(count)
+            }
+            times=if (moving) DoubleArray(count) else EMPTY_VALUES
+            if (moving) {
+                for (i in speeds.indices) speeds[i]=max(.1,speeds[i])
                 val origin=if (step<0) knots.lastIndex else 0
                 times[origin]=basis.timeBase
                 for (n in 1..knots.lastIndex) {
@@ -211,17 +240,64 @@ internal object LiquidFlowCoordinates {
         }
         fun v(s: Double): Double {
             if (basis.sign==0) return s
-            val k = samples.binarySearchBy(s) { it.s }
+            val k = samples.sectionIndex(s)
             if (k>=0) return prefix[k]
             val i = if (basis.sign<0) -k-1 else -k-2
             val j = i+basis.sign
             val h = abs(samples[j].s-samples[i].s); val x = abs(s-samples[i].s)/h
-            return prefix[i]+h*(density[i]*x+(density[j]-density[i])*x*x*.5)
+            return partialV(i,j,h,x)
+        }
+
+        private fun partialV(i: Int, j: Int, h: Double, x: Double) =
+            prefix[i]+h*(density[i]*x+(density[j]-density[i])*x*x*.5)
+
+        /** Locate an atlas fold using the same 42 bisections as the renderer.
+         * A mesh strip normally lies between two neighboring samples. Find them
+         * once, falling back to v() for other spans or exact endpoint rounding. */
+        fun atlasCut(start: Double, end: Double, target: Double, increasing: Boolean): Double {
+            if (basis.sign == 0) return bisect(start,end,target,increasing) { it }
+            val k = samples.sectionIndex(start)
+            val left = if (k >= 0) k else -k-2
+            if (left < 0 || left >= samples.lastIndex || end > samples[left+1].s)
+                return bisect(start,end,target,increasing) { v(it) }
+            val lo = samples[left].s
+            val hi = samples[left+1].s
+            val h = hi-lo
+            val i = if (basis.sign < 0) left+1 else left
+            val j = i+basis.sign
+            val origin = samples[i].s
+            return bisect(start,end,target,increasing) { s ->
+                if (s > lo && s < hi) partialV(i,j,h,abs(s-origin)/h) else v(s)
+            }
+        }
+
+        private inline fun bisect(start: Double, end: Double, target: Double, increasing: Boolean,
+                                  value: (Double) -> Double): Double {
+            var l = start
+            var r = end
+            repeat(42) {
+                val m = (l+r)*.5
+                if ((value(m)<target)==increasing) l=m else r=m
+            }
+            return (l+r)*.5
         }
         fun time(s: SurfaceCrossSection) = transportTime(s.s)
         fun fade(s: Double) = smooth(5*min(basis.lowGuard+(s-samples.first().s),basis.highGuard+(samples.last().s-s)))
         fun xi(i: Int,n: Int) = (if (basis.flip) n-i else i).toDouble()/n
-        fun repeats(columns: Int) = (1..columns).filter { columns%it==0 }.minBy { abs(it-basis.width) }
+        /** A shared 24-interval cross section supports exact strides of 1, 2
+         * and 3. Use the same stride along the whole connected run, including
+         * reversed curves, without forcing high-detail meshes at every setting. */
+        fun columns(sides: Int) = when {
+            basis.columns==0 -> (sides/2).coerceIn(8,48)
+            sides<=8 -> RING_COLUMNS/3
+            sides<=16 -> RING_COLUMNS/2
+            else -> RING_COLUMNS
+        }
+        fun repeats(columns: Int): Int {
+            var best = 1
+            for (i in 2..columns) if (columns%i==0 && abs(i-basis.width)<abs(best-basis.width)) best = i
+            return best
+        }
         private inline fun blend(s: SurfaceCrossSection,value: (SurfaceCrossSection,Boolean)->Double): Double {
             val local = value(s,false)
             val dist = min(s.s-samples.first().s,samples.last().s-s.s)
@@ -250,65 +326,106 @@ internal object LiquidFlowCoordinates {
             next=to; to.previous=this; end=a; to.start=b
         }
     }
-    private data class RingKey(val space: FlowSpaceKey,val revision: Long,val anchor: Long,val run: Long,val fluid: Any)
+    private data class RingKey(val space: FlowSpaceKey,val revision: Long,val anchor: Long,val fluid: Any)
+    private class Endpoint(val node: Node, val port: Port, val entry: Boolean) {
+        val sample get() = if (entry) node.span.entry else node.span.exit
+        val intoNode get() = if (entry) -node.span.sign else node.span.sign
+        fun pin(joint: Joint) {
+            if (entry) node.start = joint else node.end = joint
+        }
+    }
     private class Ports {
-        val entries = ArrayList<Node>()
-        val exits = ArrayList<Node>()
+        val ends = ArrayList<Endpoint>(2)
         fun link() {
-            val from = exits.singleOrNull() ?: return
-            val to = entries.singleOrNull() ?: return
-            val a = from.span; val b = to.span
-            val p = (if (a.sign<0) a.low else a.high) ?: return
-            val q = (if (b.sign<0) b.high else b.low) ?: return
-            if (a.edge==b.edge || a.source!=b.source || a.jet || p.vertices.lastIndex!=RING_COLUMNS || p.vertices!=q.vertices || p.frame!=q.frame || abs(p.time-q.time)>EPS ||
-                abs(p.dTimeDs-q.dTimeDs)>EPS ||
-                abs(a.exit.travelTime-p.time)>EPS || abs(b.entry.travelTime-p.time)>EPS ||
-                p.wall.frame.tangent.dot(q.wall.frame.tangent)*a.sign*b.sign<.97) return
+            if (ends.size!=2) return
+            val from = if (ends[0].entry) ends[1] else ends[0]
+            val to = if (ends[0].entry) ends[0] else ends[1]
+            val a = from.node.span; val b = to.node.span
+            val p = from.port; val q = to.port
+            if (a.edge==b.edge || !from.entry && a.jet || !to.entry && b.jet ||
+                (a.run==b.run)!=(a.source==b.source) ||
+                p.vertices.lastIndex!=RING_COLUMNS || p.vertices!=q.vertices || p.frame!=q.frame ||
+                p.section!=q.section || abs(p.dTimeDs-q.dTimeDs)>EPS ||
+                abs(from.sample.travelTime-p.time)>EPS || abs(to.sample.travelTime-q.time)>EPS ||
+                a.run==b.run && abs(p.time-q.time)>EPS ||
+                p.wall.frame.tangent.dot(q.wall.frame.tangent)*from.intoNode*to.intoNode > -.97) return
             val walls = listOf(p.wall,q.wall)
             if (walls.any { wall -> p.vertices.any { wall.angle(it) !in wall.interval } }) {
                 System.getLogger("create_waterparked").log(System.Logger.Level.DEBUG,"Keeping liquid caps at incompatible walls: ${p.anchor}")
                 return
             }
             val shared = Joint(p.section.copy(travelTime=p.time),p.reversed,p.vertices,walls)
-            from.link(to,shared,shared.copy(reversed=q.reversed))
+            val other = shared.copy(reversed=q.reversed)
+            if (from.entry != to.entry) from.node.link(to.node,shared,other)
+            else {
+                // A dividing or colliding stream shares a physical cross section,
+                // but the two transport clocks must still run independently.
+                from.pin(shared)
+                to.pin(other)
+            }
+        }
+    }
+
+    /** Join only actual contact. A dry interval, a free jet or different materials
+     * retain their end caps. A change of source also changes the published run id. */
+    private fun joinIntervals(from: Node, to: Node) {
+        val a = from.span; val b = to.span
+        if (a.jet || a.fluid!=b.fluid || b.sign==0 || (a.run==b.run)!=(a.source==b.source)) return
+        val meeting = a.sign!=b.sign
+        if (meeting && (a.run==b.run || b.jet || a.sign<0)) return
+        val left = a.exit; val right = if (meeting) b.exit else b.entry
+        if (left.s!=right.s || a.run==b.run && abs(left.travelTime-right.travelTime)>EPS) return
+        val angle = unwrap(right.centerAngle,left.centerAngle)
+        val lo = max(left.centerAngle-left.halfAngle,angle-right.halfAngle)
+        val hi = min(left.centerAngle+left.halfAngle,angle+right.halfAngle)
+        if (hi-lo<1e-4) return
+        val thickness = min(left.thickness,right.thickness)
+        val joint = Joint(left.copy(centerAngle=(lo+hi)*.5,halfAngle=(hi-lo)*.5,
+            surfaceRadius=left.surfaceRadius+left.thickness-thickness,thickness=thickness,
+            speed=(left.speed+right.speed)*.5))
+        if (!meeting) from.link(to,joint)
+        else {
+            from.end = joint
+            to.end = joint
         }
     }
 
     /** O(spans + samples), independent of the packet's map order. Only exact descriptions reuse a
      * prefix: a flight-only update therefore keeps the old Track, an upstream speed edit cannot. */
-    fun connect(spans: List<Span>,old: Map<SlideEdgeKey,List<Track?>> = emptyMap()): Map<SlideEdgeKey,List<Track?>> {
+    fun connect(spans: List<Span>,old: Map<SlideEdgeKey,List<Track?>> = emptyMap()) =
+        connect(spans) { old[it] }
+
+    fun connect(spans: List<Span>,lookup: (SlideEdgeKey) -> List<Track?>?): Map<SlideEdgeKey,List<Track?>> {
         val nodes = spans.map(::Node)
         val edges = nodes.groupBy { it.span.edge }
         val output = edges.mapValues { (_,list) -> MutableList<Track?>(list.maxOf { it.span.index }+1) { null } }
         val ports = HashMap<RingKey,Ports>()
         for (list in edges.values) {
-            val indexed = list.associateBy { it.span.index }
+            val indexed = if (list.size == 1) emptyMap() else list.associateBy { it.span.index }
             for (n in list) {
                 val a = n.span
                 if (a.sign==0) continue
                 fun register(p: Port?,entry: Boolean) {
                     if (p==null) return
-                    val group = ports.getOrPut(RingKey(a.edge.space,p.revision,p.anchor,a.run,a.fluid)) { Ports() }
-                    (if (entry) group.entries else group.exits).add(n)
+                    val group = ports.getOrPut(RingKey(a.edge.space,p.revision,p.anchor,a.fluid)) { Ports() }
+                    group.ends.add(Endpoint(n,p,entry))
                 }
                 register(a.low,a.sign>0); register(a.high,a.sign<0)
                 val next = indexed[a.index+a.sign] ?: continue
-                val b = next.span
-                if (a.jet || a.sign!=b.sign || a.run!=b.run || a.source!=b.source || a.fluid!=b.fluid ||
-                    abs(a.exit.s-b.entry.s)>EPS || abs(a.exit.travelTime-b.entry.travelTime)>EPS) continue
-                n.link(next,Joint(a.exit.copy(speed=(a.exit.speed+b.entry.speed)*.5)))
+                joinIntervals(n,next)
             }
         }
         ports.values.forEach { it.link() }
         fun walk(root: Node) {
             val first = root.span.entry
             val width = 2*first.surfaceRadius*first.halfAngle
-            var columns = 0
+            var columns = if (root.start?.ring==true) RING_COLUMNS else 0
             var tail = root
             while (tail.next!=null) {
                 if (tail.end?.ring==true) columns = RING_COLUMNS
                 tail = tail.next!!
             }
+            if (tail.end!=null) columns = RING_COLUMNS
             // Short spans may lie inside the lip's 0.2-block fade. Carry that distance across
             // internal joins so both copies of the row displace by exactly the same amount.
             var cursor: Node? = tail
@@ -332,7 +449,7 @@ internal object LiquidFlowCoordinates {
                     if (s.sign<0) guard else n.endGuard,if (s.sign<0) n.end else n.start,
                     if (s.sign<0) n.start else n.end,s.sign,s.length,s.samples,timeBase,n.lipDistance)
                 guard = min(.2,guard+abs(s.exit.s-s.entry.s))
-                val track = old[s.edge]?.getOrNull(s.index)?.takeIf { it.basis==basis } ?: Track(basis)
+                val track = lookup(s.edge)?.getOrNull(s.index)?.takeIf { it.basis==basis } ?: Track(basis)
                 output.getValue(s.edge)[s.index] = track
                 n.visited = true
                 base = track.v(s.exit.s)
@@ -345,8 +462,9 @@ internal object LiquidFlowCoordinates {
         for (n in nodes.filterNot { it.visited }.sortedWith(compareBy({ it.span.edge.minPacked },{ it.span.edge.maxPacked },{ it.span.edge.branch },{ it.span.index }))) {
             if (n.visited) continue
             val prev = n.previous!!
-            prev.next=null; prev.end=null; n.previous=null; n.start=null
-            System.getLogger("create_waterparked").log(System.Logger.Level.WARNING,"Breaking cyclic liquid texture path at ${n.span.edge}")
+            // A closed loop needs a texture origin, but cutting the graph must
+            // not add a pair of end caps to its physically continuous ring.
+            prev.next=null; n.previous=null
             walk(n)
         }
         return output

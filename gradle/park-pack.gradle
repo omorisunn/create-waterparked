@@ -1,0 +1,62 @@
+// A separate download for players and server admins. Keep example data out of the mod.
+def structures = project.exampleStructures
+def pack = tasks.register('parkSchematicPack', Zip) {
+    group = 'distribution'
+    description = 'Packages the tested Create schematics and their illustrated English and Chinese guides.'
+    archiveClassifier = 'schematics'
+    destinationDirectory = layout.buildDirectory.dir('distributions')
+    reproducibleFileOrder = true
+    // Keep identical downloads when a checkout or extracted source has a different umask.
+    filePermissions { unix("0644") }
+    dirPermissions { unix("0755") }
+    preserveFileTimestamps = false
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    includeEmptyDirs = false
+    from(structures) { into 'schematics' }
+    // Keep relative links intact for offline readers, including direct downloads from each guide.
+    from(project.projectDir) {
+        include 'README.md', 'LICENSE', 'guide/**/*.md', 'guide/images/*.png', 'guide/roller_links.py'
+        // The offline map links to the per-site files below and guide/survival-schematics.md.
+        include 'examples/water-map.html'
+        include 'examples/*/*.md', 'examples/*/*.nbt', 'examples/*/*.png', 'examples/*/*.jpg', 'examples/*/*.svg'
+        // The Tidal Summer README links to setup notes one level below the
+        // site. Keep the map, working saves and recording assets separate.
+        include 'examples/tidal-summer/scene-server.toml'
+        include 'examples/tidal-summer/handbook/START-HERE.txt'
+        include 'examples/tidal-summer/handbook/NOTICE.txt'
+        include 'examples/tidal-summer/handbook/dependencies.json'
+        into 'waterparked-guide'
+    }
+}
+
+tasks.named('assemble') { dependsOn pack }
+
+// Check links against the actual ZIP. A checkout can hide missing downloads
+// because it also contains the source directories referenced by the guides.
+def verifyParkGuide = tasks.register('verifyParkGuide') {
+    group = 'verification'
+    description = 'Checks local Markdown links in the offline schematic guide.'
+    inputs.file(pack.flatMap { it.archiveFile })
+    doLast {
+        new java.util.zip.ZipFile(inputs.files.singleFile).withCloseable { zip ->
+            def missing = new LinkedHashSet<String>()
+            int checked = 0
+            zip.entries().each { entry ->
+                if (!entry.name.endsWith('.md')) return
+                String text = zip.getInputStream(entry).withCloseable { it.getText('UTF-8') }
+                def links = text =~ /\]\(([^\s)]+)\)/
+                links.each { match, target ->
+                    String path = target.replaceFirst(/[?#].*$/, '')
+                    if (!path || path.startsWith('//') || path ==~ /[a-zA-Z][a-zA-Z0-9+.-]*:.*/) return
+                    String resolved = java.nio.file.Paths.get(entry.name).resolveSibling(path)
+                        .normalize().toString().replace('\\', '/')
+                    checked++
+                    if (zip.getEntry(resolved) == null) missing.add(entry.name + ' -> ' + target)
+                }
+            }
+            if (!missing.empty) throw new GradleException('Missing offline guide links\n' + missing.join('\n'))
+            logger.lifecycle("Verified $checked local links in the offline schematic guide")
+        }
+    }
+}
+tasks.named('check') { dependsOn verifyParkGuide }

@@ -67,6 +67,7 @@ class WaterslideTubeInstanceType private constructor() {
                         .scalar("sectorU1", FloatRepr.FLOAT)
                         .scalar("isWater", FloatRepr.FLOAT)
                         .scalar("waterAtlasUV", FloatRepr.FLOAT)
+                        .vector("endLight", FloatRepr.UNSIGNED_SHORT, 2)
                         .build()
                 )
                 .writer { ptr, instance ->
@@ -113,6 +114,7 @@ class WaterslideTubeInstanceType private constructor() {
                     MemoryUtil.memPutFloat(ptr + 196L, instance.sectorU1)
                     MemoryUtil.memPutFloat(ptr + 200L, instance.isWater)
                     MemoryUtil.memPutFloat(ptr + 204L, instance.waterAtlasUV)
+                    ExtraMemoryOps.put2x16(ptr + 208L, if (instance.lightingFrame < 0) instance.light else instance.endLight)
                 }
                 .vertexShader(VERTEX_SHADER)
                 .cullShader(CULL_SHADER)

@@ -6,7 +6,6 @@ package net.omori_sunny.create_waterparked.content.waterslide
 import com.simibubi.create.api.equipment.goggles.IHaveGoggleInformation
 import com.simibubi.create.content.trains.track.BezierConnection
 import dev.silvergold.simulatedcoasters.rivet.RivetBlockEntity
-import dev.silvergold.simulatedcoasters.track.CoasterBezierRailFrames
 import net.createmod.catnip.lang.LangBuilder
 import net.minecraft.ChatFormatting
 import net.minecraft.core.BlockPos
@@ -72,7 +71,7 @@ class WaterslideRivetBlockEntity(pos: BlockPos, state: BlockState) :
         val curve = (if (raw.isPrimary) raw else raw.secondary()) as BezierConnection
         if (!WaterslideTrackMaterials.isWaterslide(curve)) return null
         val spine = curve.getPosition(curveT.toDouble())
-        val tangent = CoasterBezierRailFrames.unitTangentAt(curve, curveT).normalize()
+        val tangent = SlideCurveGeometry.unitTangentAt(curve, curveT)
         val (lateral, up) = SlideCurveGeometry.stableFrame(tangent)
         val rad = Math.toRadians(wallAngle.toDouble())
         val radial = lateral.scale(Math.cos(rad)).add(up.scale(Math.sin(rad)))

@@ -1,24 +1,43 @@
 {
-	"format_version": "1.21.6",
-	"credit": "Made with Blockbench",
-	"parent": "block/block",
-	"textures": {
-		"1": "create_waterparked:block/roller_conveyor/roller",
-		"particle": "create_waterparked:block/roller_conveyor/roller"
-	},
-	"elements": [
-		{
-			"from": [1, 7, 7],
-			"to": [15, 9, 9],
-			"rotation": {"angle": 0, "axis": "y", "origin": [8, 0, -8]},
-			"faces": {
-				"north": {"uv": [1, 0, 15, 2], "texture": "#1"},
-				"east": {"uv": [0, 8, 2, 10], "texture": "#1"},
-				"south": {"uv": [1, 2, 15, 4], "texture": "#1"},
-				"west": {"uv": [2, 8, 4, 10], "texture": "#1"},
-				"up": {"uv": [15, 6, 1, 4], "texture": "#1"},
-				"down": {"uv": [15, 6, 1, 8], "texture": "#1"}
-			}
-		}
-	]
+  "parent": "minecraft:block/block",
+  "textures": {
+    "alloy": "create:block/andesite_block",
+    "particle": "create:block/andesite_block"
+  },
+  "elements": [
+    {
+      "name": "Spindle flats",
+      "from": [1, 6.94378157, 7.5625], "to": [15, 9.05621843, 8.4375],
+      "faces": {
+        "up":   {"texture":"#alloy","uv":[1,4.0625,15,4.9375]},
+        "down": {"texture":"#alloy","uv":[1,8.0625,15,8.9375]}
+      }
+    },
+    {
+      "name": "Spindle sides",
+      "from": [1, 7.5625, 6.94378157], "to": [15, 8.4375, 9.05621843],
+      "faces": {
+        "south": {"texture":"#alloy","uv":[1,6.0625,15,6.9375]},
+        "north": {"texture":"#alloy","uv":[1,10.0625,15,10.9375],"rotation":180}
+      }
+    },
+    {
+      "name": "Spindle shoulders",
+      "from": [1, 6.94378157, 7.5625], "to": [15, 9.05621843, 8.4375],
+      "rotation": {"origin":[8,8,8],"axis":"x","angle":45},
+      "faces": {
+        "up":   {"texture":"#alloy","uv":[1,5.0625,15,5.9375]},
+        "down": {"texture":"#alloy","uv":[1,9.0625,15,9.9375]}
+      }
+    },
+    {
+      "name": "Spindle shoulders",
+      "from": [1, 7.5625, 6.94378157], "to": [15, 8.4375, 9.05621843],
+      "rotation": {"origin":[8,8,8],"axis":"x","angle":45},
+      "faces": {
+        "south": {"texture":"#alloy","uv":[1,7.0625,15,7.9375]},
+        "north": {"texture":"#alloy","uv":[1,11.0625,15,11.9375],"rotation":180}
+      }
+    }
+  ]
 }

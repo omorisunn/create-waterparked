@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "redstone",
+  "ingredients": [
+    {
+      "item": "create_waterparked:waterslide_track"
+    },
+    {
+      "item": "create:clutch"
+    },
+    {
+      "item": "create:iron_sheet"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:slide_brake_attachment",
+    "count": 1
+  }
+}

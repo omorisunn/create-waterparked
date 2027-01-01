@@ -1,0 +1,73 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "particle": "#post",
+    "post": "create_waterparked:block/pool/court/post",
+    "net": "create_waterparked:block/pool/court/net"
+  },
+  "elements": [
+    {
+      "from": [
+        7,
+        0,
+        0
+      ],
+      "to": [
+        9,
+        16,
+        6.5
+      ],
+      "faces": {
+        "east": {
+          "texture": "#net",
+          "uv": [
+            0,
+            0,
+            6.5,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#net",
+          "uv": [
+            0,
+            0,
+            6.5,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#net",
+          "uv": [
+            0,
+            0,
+            6.5,
+            2
+          ],
+          "cullface": "up", "rotation": 90
+        },
+        "down": {
+          "texture": "#net",
+          "uv": [
+            0,
+            14,
+            6.5,
+            16
+          ],
+          "cullface": "down", "rotation": 90
+        },
+        "north": {
+          "texture": "#net",
+          "uv": [
+            0,
+            0,
+            2,
+            16
+          ],
+          "cullface": "north"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "redstone",
+  "ingredients": [
+    {
+      "item": "create_waterparked:detector_attachment"
+    },
+    {
+      "item": "minecraft:bell"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:slide_bell_attachment",
+    "count": 1
+  }
+}

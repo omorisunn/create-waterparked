@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    " L ",
+    "PIP",
+    " L "
+  ],
+  "key": {
+    "L": {
+      "tag": "minecraft:leaves"
+    },
+    "P": {
+      "item": "create_waterparked:brass_awning_post"
+    },
+    "I": {
+      "item": "minecraft:iron_bars"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_vine_trellis",
+    "count": 4
+  }
+}

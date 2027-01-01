@@ -1,0 +1,10 @@
+{
+  "parent": "create_waterparked:block/furniture/cafe_table",
+  "display": {
+    "gui": {
+      "rotation": [30,214,0],
+      "translation": [0,-1,0],
+      "scale": [0.73,0.73,0.73]
+    }
+  }
+}

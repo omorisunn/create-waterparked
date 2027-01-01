@@ -1,0 +1,8 @@
+{
+  "multipart": [
+    {"apply":{"model":"create_waterparked:block/garden/lotus_pad"}},
+    {"when":{"bloom":"bud"},"apply":{"model":"create_waterparked:block/garden/lotus_bud"}},
+    {"when":{"bloom":"open|fading|pinned"},"apply":{"model":"create_waterparked:block/garden/lotus_flower"}},
+    {"when":{"bloom":"pinned"},"apply":{"model":"create_waterparked:block/garden/lotus_pins"}}
+  ]
+}

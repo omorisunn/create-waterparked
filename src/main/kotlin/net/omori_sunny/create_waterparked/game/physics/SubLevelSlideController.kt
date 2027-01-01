@@ -7,12 +7,14 @@ import dev.ryanhcode.sable.companion.math.Pose3d
 import dev.ryanhcode.sable.sublevel.ServerSubLevel
 import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem
 import net.minecraft.server.level.ServerLevel
+import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentManager
 import net.minecraft.world.phys.Vec3
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.compat.ragdoll.RagdollSlideCompat
 import net.omori_sunny.create_waterparked.config.ModConfig
 import net.omori_sunny.create_waterparked.content.attachment.grab_bar.GrabBarAttachment
 import net.omori_sunny.create_waterparked.game.fluids.FlowResponse
+import net.omori_sunny.create_waterparked.network.SlideBodyPortalPayload
 import org.joml.Quaterniond
 import org.joml.Vector3d
 import java.util.UUID
@@ -35,14 +37,31 @@ object SubLevelSlideController {
         val worldPath0: Vec3
     ) {
         var elapsed = 0.0
+        var portals = PortalPlayback.of(trajectory)
+        var portalRevision = SlideAttachmentManager.portalRevision(access.level)
         var skippedTicks = 0
     }
 
     private val sessions = HashMap<net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level>, HashMap<UUID, SubSession>>()
     private val nextScan = HashMap<net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level>, Long>()
 
+    internal fun unload(level: ServerLevel, ownsKey: Boolean) {
+        val key = level.dimension()
+        if (ownsKey) nextScan.remove(key)
+        val active = sessions[key] ?: return
+        active.values.removeIf { it.access.level === level }
+        if (active.isEmpty()) sessions.remove(key)
+    }
+
+    internal fun clear() {
+        sessions.clear()
+        nextScan.clear()
+    }
+
     @JvmStatic
-    fun tick(level: ServerLevel) {
+    fun tick(level: ServerLevel) = tick(level) { PlayerSlideController.allSlideMouths(level) }
+
+    internal fun tick(level: ServerLevel, openEnds: () -> List<PlayerSlideController.SlideMouth>) {
         if (!ModConfig.subLevelSlideRiding()) return
         val container = SubLevelContainer.getContainer(level) ?: return
         val time = level.gameTime
@@ -53,7 +72,7 @@ object SubLevelSlideController {
         val lastScan = nextScan[level.dimension()] ?: 0L
         if (time >= lastScan) {
             nextScan[level.dimension()] = time + ENTRY_SCAN_TICKS
-            scanEntries(level, container, levelSessions)
+            scanEntries(level, container, levelSessions, openEnds())
         }
         for (session in levelSessions.values.toList()) {
             val sub = container.getSubLevel(session.subId) as? ServerSubLevel
@@ -85,9 +104,9 @@ object SubLevelSlideController {
     private fun scanEntries(
         level: ServerLevel,
         container: dev.ryanhcode.sable.api.sublevel.SubLevelContainer,
-        levelSessions: HashMap<UUID, SubSession>
+        levelSessions: HashMap<UUID, SubSession>,
+        mouths: List<PlayerSlideController.SlideMouth>
     ) {
-        val mouths = PlayerSlideController.allSlideMouths(level)
         if (mouths.isEmpty()) return
         for (raw in container.allSubLevels) {
             val sub = raw as? ServerSubLevel ?: continue
@@ -206,15 +225,21 @@ object SubLevelSlideController {
         }
         val from = session.trajectory.sampleAt(session.elapsed)
         val to = session.trajectory.sampleAt(session.elapsed + .05)
-        if (from.sample.inTube && (from.index..to.index).any { PlayerSlideController.stale(session.trajectory.samples[it]) }) {
+        val revision = SlideAttachmentManager.portalRevision(level)
+        val changed = session.portalRevision != revision && session.trajectory.affectedByPortals(level,from.index)
+        session.portalRevision = revision
+        if (from.sample.inTube && (changed || (from.index..to.index).any { PlayerSlideController.stale(session.trajectory.samples[it]) }) ||
+            !PhysicsSlideTrajectoryBuilder.passagesClear(access,session.trajectory,from.index,to.index,.9,.9,.45)) {
             val rebuilt = PlayerSlideController.rebuildAt(access, from.sample, .9, .9, .45, response = FlowResponse())
             if (rebuilt == null) {
                 levelSessions.remove(session.subId)
                 return
             }
             session.trajectory = rebuilt
+            session.portals = PortalPlayback.of(rebuilt)
             session.elapsed = .0
         }
+        val startTime = session.elapsed
         session.elapsed = minOf(session.elapsed + .05, session.trajectory.duration)
         val finished = session.elapsed >= session.trajectory.duration
         if (finished) levelSessions.remove(session.subId)
@@ -222,6 +247,16 @@ object SubLevelSlideController {
         val pathWorld = session.access.toWorld(at.sample.position)
         val tangent = session.access.toWorldNormal(at.sample.tangent).normalize()
 
+        val handle = RigidBodyHandle.of(sub) ?: return
+        if (!handle.isValid()) return
+        session.portals?.between(startTime,session.elapsed) { local ->
+            val tx = local.world(access)
+            // Transport the existing bank too. A plain yaw/pitch change
+            // would silently level the sub-level on a rotated exit.
+            val turn = tangentQuat(tx.to.normal).invert().mul(tx.rotation()).mul(tangentQuat(tx.from.normal))
+            session.orientationOffsetWorld.premul(turn).normalize()
+            SlideBodyPortalPayload.send(level,tx,listOf(sub.uniqueId))
+        }
         val orientationWorld = tangentQuat(tangent).mul(session.orientationOffsetWorld)
         val worldDelta = pathWorld.subtract(session.worldPath0)
         val sceneDelta = Quaterniond(session.worldToScene)
@@ -229,8 +264,6 @@ object SubLevelSlideController {
         val scenePos = Vector3d(session.scenePos0).add(sceneDelta)
         val sceneRot = Quaterniond(session.worldToScene).mul(orientationWorld)
 
-        val handle = RigidBodyHandle.of(sub) ?: return
-        if (!handle.isValid()) return
         handle.teleport(scenePos, sceneRot)
 
         val localVelocity = if (finished) session.trajectory.exitVelocity else at.sample.tangent.scale(at.sample.speed)

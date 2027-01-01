@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    "create_waterparked:slatted_pool_bench",
+    "#create_waterparked:sun_loungers",
+    "create_waterparked:brass_springboard"
+  ]
+}

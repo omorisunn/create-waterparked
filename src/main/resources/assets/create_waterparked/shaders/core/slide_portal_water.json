@@ -1,0 +1,14 @@
+{
+  "vertex": "create_waterparked:slide_portal_water",
+  "fragment": "create_waterparked:slide_portal_water",
+  "samplers": [ { "name": "Sampler0" } ],
+  "uniforms": [
+    { "name": "PortalPlane", "type": "float", "count": 4, "values": [0,0,1,0] },
+    { "name": "PortalEye", "type": "float", "count": 3, "values": [0,0,0] },
+    { "name": "PortalOverlap", "type": "float", "count": 4, "values": [0,0,0,1] },
+    { "name": "PortalExtent", "type": "float", "count": 2, "values": [0,0] },
+    { "name": "PortalCrop", "type": "float", "count": 4, "values": [1,1,0,0] },
+    { "name": "PortalViewProjection", "type": "matrix4x4", "count": 16,
+      "values": [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1] }
+  ]
+}

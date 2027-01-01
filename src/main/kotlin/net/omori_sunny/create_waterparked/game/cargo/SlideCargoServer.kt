@@ -34,6 +34,16 @@ object SlideCargoServer : SlideCargoApi {
         installed = SlideCargoApi.register(this)
     }
 
+    internal fun unload(level: ServerLevel) {
+        // SavedData owns the parcels. Only release routing and observer state.
+        dimensions.entries.removeIf { (space, ledger) ->
+            if (ledger.level !== level) return@removeIf false
+            taps.keys.removeIf { it.space == space }
+            CargoUpdates.unload(space)
+            true
+        }
+    }
+
     fun stop() {
         installed?.close(); installed = null
         taps.clear(); dimensions.clear(); epochFor = null; SlideAttachmentManager.arcAt = null
@@ -246,7 +256,7 @@ object SlideCargoServer : SlideCargoApi {
         val item = ItemEntity(level, pos.x, pos.y, pos.z, p.stack.copy())
         item.deltaMovement = sample?.tangent?.scale(p.v / 20) ?: Vec3.ZERO
         item.setDefaultPickUpDelay()
-        if (level.addFreshEntity(item)) {
+        if (item.spawnCargo()) {
             ledger.data.parcels.remove(p.id); ledger.data.setDirty()
             if (sample != null) fx(level, p, sample, SplashKind.EJECT)
         }

@@ -1,0 +1,130 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#edge",
+    "edge": "create_waterparked:block/pool/springboard/edge",
+    "lip": "create_waterparked:block/pool/springboard/lip",
+    "hinge": "create_waterparked:block/pool/springboard/hinge",
+    "cover": "create:block/industrial_iron_block_top"
+  },
+  "elements": [
+    {
+      "from": [
+        1,
+        5,
+        9
+      ],
+      "to": [
+        15,
+        8,
+        16
+      ],
+      "faces": {
+        "east": {
+          "texture": "#edge",
+          "uv": [
+            9,
+            0,
+            16,
+            3
+          ]
+        },
+        "west": {
+          "texture": "#edge",
+          "uv": [
+            9,
+            0,
+            16,
+            3
+          ]
+        },
+        "up": {
+          "texture": "#lip",
+          "uv": [
+            1,
+            9,
+            15,
+            16
+          ]
+        },
+        "down": {
+          "texture": "#cover",
+          "uv": [
+            1,
+            0,
+            15,
+            7
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        4.5,
+        7
+      ],
+      "to": [
+        16,
+        8.5,
+        9
+      ],
+      "faces": {
+        "north": {
+          "texture": "#hinge",
+          "uv": [
+            0,
+            8,
+            16,
+            12
+          ]
+        },
+        "east": {
+          "texture": "#hinge",
+          "uv": [
+            0,
+            12,
+            2,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#hinge",
+          "uv": [
+            0,
+            8,
+            16,
+            12
+          ]
+        },
+        "west": {
+          "texture": "#hinge",
+          "uv": [
+            0,
+            12,
+            2,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#hinge",
+          "uv": [
+            0,
+            0,
+            16,
+            2
+          ]
+        },
+        "down": {
+          "texture": "#hinge",
+          "uv": [
+            0,
+            0,
+            16,
+            2
+          ]
+        }
+      }
+    }
+  ]
+}

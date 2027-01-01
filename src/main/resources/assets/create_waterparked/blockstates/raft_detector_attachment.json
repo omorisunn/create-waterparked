@@ -1,0 +1,28 @@
+{
+  "variants": {
+    "axis=x,powered=true": {
+      "y": 270,
+      "model": "create_waterparked:block/instrument/raft_detector_on"
+    },
+    "axis=x,powered=false": {
+      "y": 270,
+      "model": "create_waterparked:block/instrument/raft_detector"
+    },
+    "axis=y,powered=true": {
+      "x": 90,
+      "y": 270,
+      "model": "create_waterparked:block/instrument/raft_detector_on"
+    },
+    "axis=y,powered=false": {
+      "x": 90,
+      "y": 270,
+      "model": "create_waterparked:block/instrument/raft_detector"
+    },
+    "axis=z,powered=true": {
+      "model": "create_waterparked:block/instrument/raft_detector_on"
+    },
+    "axis=z,powered=false": {
+      "model": "create_waterparked:block/instrument/raft_detector"
+    }
+  }
+}

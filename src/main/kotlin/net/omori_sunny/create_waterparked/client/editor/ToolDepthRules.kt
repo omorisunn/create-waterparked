@@ -1,6 +1,7 @@
 package net.omori_sunny.create_waterparked.client.editor
 
 import dev.ryanhcode.sable.companion.math.Pose3dc
+import dev.silvergold.simulatedcoasters.client.track.BezierHandleDragManager
 import dev.silvergold.simulatedcoasters.client.track.CoasterAnchorClientSpace
 import net.minecraft.world.phys.Vec3
 import net.omori_sunny.create_waterparked.game.flow.api.ClientToolArbiter.Candidate
@@ -66,13 +67,31 @@ internal class HandleObstacles(reach: Double) {
     var limit = reach
         private set
 
-    fun wall(depth: Double, active: Boolean) {
-        if (!active) limit = minOf(limit, depth)
+    fun solid(depth: Double) {
+        if (depth.isFinite()) limit = minOf(limit, depth)
     }
+
+    fun wall(depth: Double, active: Boolean) {
+        if (!active) solid(depth)
+    }
+
+    fun visible(depth: Double) = depth <= limit + ToolDepthRules.EPS
 }
 
 internal object ToolDepthRules {
     const val EPS = 1e-5
+
+    // Match the Coasters editor's reach without extending any ordinary use.
+    fun handleEnd(eye: Vec3, end: Vec3): Vec3 =
+        end.add(end.subtract(eye).normalize().scale(BezierHandleDragManager.HANDLE_EXTRA_REACH_BLOCKS))
+
+    // Only scan beyond block reach if a handle is actually under the cursor.
+    fun traceEnd(eye: Vec3, end: Vec3, handleDepth: Double?): Vec3 {
+        if (handleDepth == null) return end
+        val length = eye.distanceTo(end)
+        if (handleDepth <= length || length < EPS) return end
+        return eye.lerp(end, handleDepth / length)
+    }
 
     fun obstacleDepth(eye: Vec3, location: Vec3, pose: Pose3dc?) =
         eye.distanceTo(CoasterAnchorClientSpace.toRenderWorld(pose, location))

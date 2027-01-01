@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "create_waterparked:block/wave_border_tiles"
+    }
+  }
+}

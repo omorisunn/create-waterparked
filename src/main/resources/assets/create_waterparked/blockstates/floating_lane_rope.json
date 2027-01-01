@@ -1,0 +1,11 @@
+{
+  "variants": {
+    "axis=x": {
+      "model": "create_waterparked:block/floating_lane_rope"
+    },
+    "axis=z": {
+      "model": "create_waterparked:block/floating_lane_rope",
+      "y": 90
+    }
+  }
+}

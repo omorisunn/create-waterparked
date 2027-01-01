@@ -1,0 +1,15 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#iron",
+    "coil": "create:block/contact_back",
+    "iron": "create:block/industrial_iron_block"
+  },
+  "elements": [
+    {"from": [2, 0, 2], "to": [14, 1, 14], "faces": {"north": {"texture": "#iron", "uv": [2, 0, 14, 1]}, "east": {"texture": "#iron", "uv": [2, 0, 14, 1]}, "south": {"texture": "#iron", "uv": [2, 0, 14, 1]}, "west": {"texture": "#iron", "uv": [2, 0, 14, 1]}, "down": {"texture": "#coil", "uv": [2, 2, 14, 14]}}},
+    {"from": [2, 15, 2], "to": [14, 16, 14], "faces": {"north": {"texture": "#iron", "uv": [2, 0, 14, 1]}, "east": {"texture": "#iron", "uv": [2, 0, 14, 1]}, "south": {"texture": "#iron", "uv": [2, 0, 14, 1]}, "west": {"texture": "#iron", "uv": [2, 0, 14, 1]}, "up": {"texture": "#coil", "uv": [2, 2, 14, 14]}}},
+    {"from": [2, 1, 2], "to": [14, 5, 14], "faces": {"north": {"texture": "#band1", "uv": [2, 6, 14, 10]}, "east": {"texture": "#band1", "uv": [2, 6, 14, 10]}, "south": {"texture": "#band1", "uv": [2, 6, 14, 10]}, "west": {"texture": "#band1", "uv": [2, 6, 14, 10]}}, "shade": false},
+    {"from": [2, 5, 2], "to": [14, 10, 14], "faces": {"north": {"texture": "#band2", "uv": [2, 5, 14, 10]}, "east": {"texture": "#band2", "uv": [2, 5, 14, 10]}, "south": {"texture": "#band2", "uv": [2, 5, 14, 10]}, "west": {"texture": "#band2", "uv": [2, 5, 14, 10]}}, "shade": false},
+    {"from": [2, 10, 2], "to": [14, 15, 14], "faces": {"north": {"texture": "#band3", "uv": [2, 5, 14, 10]}, "east": {"texture": "#band3", "uv": [2, 5, 14, 10]}, "south": {"texture": "#band3", "uv": [2, 5, 14, 10]}, "west": {"texture": "#band3", "uv": [2, 5, 14, 10]}}, "shade": false}
+  ]
+}

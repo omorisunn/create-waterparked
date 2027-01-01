@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "create_waterparked:micro_fountain_nozzle"
+    },
+    {
+      "item": "minecraft:piston"
+    },
+    {
+      "item": "minecraft:target"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:micro_ball_spout",
+    "count": 1
+  }
+}

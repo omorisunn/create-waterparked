@@ -11,7 +11,10 @@ import net.omori_sunny.create_waterparked.network.flow.FlowNetwork
 
 object ModPayloads {
     fun register(event: RegisterPayloadHandlersEvent) {
-        val registrar = event.registrar(CreateWaterparked.ID).versioned("13")
+        val registrar = event.registrar(CreateWaterparked.ID).versioned("20")
+        registrar.optional().playToClient(SlideReplayFrame.TYPE, SlideReplayFrame.CODEC) { frame, context ->
+            context.enqueueWork { net.omori_sunny.create_waterparked.client.SlideReplay.receive(frame) }
+        }
         FlowNetwork.register(registrar)
         SlideCargoPayloads.register(registrar)
         MicroStatePayload.register(registrar)
@@ -27,6 +30,7 @@ object ModPayloads {
         registrar.server(WaterslideGhostPlacePayload.TYPE, WaterslideGhostPlacePayload.STREAM_CODEC, WaterslideGhostPlacePayload::handleOnServer)
         registrar.server(WaterslideGhostMinePayload.TYPE, WaterslideGhostMinePayload.STREAM_CODEC, WaterslideGhostMinePayload::handleOnServer)
         registrar.client(WaterslideHotbarSelectionSyncPayload.TYPE, WaterslideHotbarSelectionSyncPayload.STREAM_CODEC, WaterslideHotbarSelectionSyncPayload::handleOnClient)
+        registrar.client(SlideBodyPortalPayload.TYPE, SlideBodyPortalPayload.STREAM_CODEC, SlideBodyPortalPayload::handleOnClient)
         registrar.client(SlideTrajectoryPayload.TYPE, SlideTrajectoryPayload.STREAM_CODEC, SlideTrajectoryPayload::handleOnClient)
         registrar.client(SlideSegmentPayload.TYPE, SlideSegmentPayload.STREAM_CODEC, SlideSegmentPayload::handleOnClient)
         registrar.client(SlideEndPayload.TYPE, SlideEndPayload.STREAM_CODEC, SlideEndPayload::handleOnClient)
@@ -49,6 +53,12 @@ object ModPayloads {
         registrar.server(SlideAttachmentEditPayload.TYPE, SlideAttachmentEditPayload.STREAM_CODEC, SlideAttachmentEditPayload::handleOnServer)
         registrar.client(GrabBarHoldPayload.TYPE, GrabBarHoldPayload.STREAM_CODEC, GrabBarHoldPayload::handleOnClient)
         registrar.server(GrabBarInputPayload.TYPE, GrabBarInputPayload.STREAM_CODEC, GrabBarInputPayload::handleOnServer)
+        registrar.server(ThrowReelRingPayload.TYPE, ThrowReelRingPayload.STREAM_CODEC, ThrowReelRingPayload::handleOnServer)
+        registrar.server(SpringboardInputPayload.TYPE, SpringboardInputPayload.CODEC, SpringboardInputPayload::handle)
+        registrar.client(SlideBodySeatPayload.TYPE, SlideBodySeatPayload.CODEC, SlideBodySeatPayload::handle)
+        registrar.client(ActionDeniedPayload.TYPE, ActionDeniedPayload.CODEC) { payload, ctx -> payload.handle(ctx) }
+        registrar.client(SpringboardPosePayload.TYPE, SpringboardPosePayload.CODEC, SpringboardPosePayload::handle)
+        registrar.client(SpringboardEndPayload.TYPE, SpringboardEndPayload.CODEC, SpringboardEndPayload::handle)
         SlideSketchApplyPayload.register(registrar)
         SlideSketchSavePayload.register(registrar)
     }

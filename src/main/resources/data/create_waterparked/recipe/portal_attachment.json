@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    " B ",
+    "SES",
+    " T "
+  ],
+  "key": {
+    "B": {
+      "item": "create:brass_sheet"
+    },
+    "E": {
+      "item": "minecraft:ender_pearl"
+    },
+    "S": {
+      "item": "create:shaft"
+    },
+    "T": {
+      "item": "create_waterparked:waterslide_track"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:portal_attachment",
+    "count": 2
+  }
+}

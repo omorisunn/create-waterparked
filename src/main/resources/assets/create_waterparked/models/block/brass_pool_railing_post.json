@@ -1,0 +1,46 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "create_waterparked:block/pool/brass_pool_railing",
+    "metal": "create_waterparked:block/pool/brass_pool_railing"
+  },
+  "elements": [
+    {
+      "name": "shoe",
+      "from": [5,0,5],
+      "to": [11,2,11],
+      "faces": {
+        "north": {"uv": [10,3,16,5], "texture": "#metal"},
+        "east": {"uv": [10,3,16,5], "texture": "#metal"},
+        "south": {"uv": [10,3,16,5], "texture": "#metal"},
+        "west": {"uv": [10,3,16,5], "texture": "#metal"},
+        "up": {"uv": [4,0,10,6], "texture": "#metal"},
+        "down": {"uv": [4,0,10,6], "texture": "#metal", "cullface": "down"}
+      }
+    },
+    {
+      "name": "post",
+      "from": [6,2,6],
+      "to": [10,15,10],
+      "faces": {
+        "north": {"uv": [0,1,4,14], "texture": "#metal"},
+        "east": {"uv": [0,1,4,14], "texture": "#metal"},
+        "south": {"uv": [0,1,4,14], "texture": "#metal"},
+        "west": {"uv": [0,1,4,14], "texture": "#metal"}
+      }
+    },
+    {
+      "name": "cap",
+      "from": [5,15,5],
+      "to": [11,16,11],
+      "faces": {
+        "north": {"uv": [10,0,16,1], "texture": "#metal"},
+        "east": {"uv": [10,0,16,1], "texture": "#metal"},
+        "south": {"uv": [10,0,16,1], "texture": "#metal"},
+        "west": {"uv": [10,0,16,1], "texture": "#metal"},
+        "up": {"uv": [4,0,10,6], "texture": "#metal", "cullface": "up"},
+        "down": {"uv": [4,0,10,6], "texture": "#metal"}
+      }
+    }
+  ]
+}

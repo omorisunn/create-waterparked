@@ -1,0 +1,15 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "create_waterparked:models/block/parkwork/bubble_lift_jumbo_moving.obj",
+  "automatic_culling": false,
+  "shade_quads": true,
+  "flip_v": false,
+  "emissive_ambient": false,
+  "textures": {
+    "particle": "create:block/copper_underside",
+    "panels": "create_waterparked:block/parkwork/bubble_lift",
+    "cog": "create:block/cogwheel",
+    "core": "create:block/brass_encased_cogwheel_side"
+  }
+}

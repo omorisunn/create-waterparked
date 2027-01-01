@@ -1,14 +1,13 @@
 package net.omori_sunny.create_waterparked.network
 
+import net.omori_sunny.create_waterparked.feedback.ParkFeedback
 import net.omori_sunny.create_waterparked.game.WaterslideTrackPlacement
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.content.waterslide.SlideClipboardCodec
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity
 import io.netty.buffer.ByteBuf
-import net.minecraft.ChatFormatting
 import net.minecraft.core.BlockPos
 import net.minecraft.network.RegistryFriendlyByteBuf
-import net.minecraft.network.chat.Component
 import net.minecraft.network.codec.ByteBufCodecs
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload
@@ -32,12 +31,15 @@ class WaterslideSlidePastePayload(
             val level = player.serverLevel()
             val curve = WaterslideTrackPlacement.editableCurve(player, curveA, curveB) ?: return@enqueueWork
             val parsed = SlideClipboardCodec.parse(line) ?: run {
-                message(player, "create_waterparked.clipboard.paste_bad", ChatFormatting.RED)
+                ParkFeedback.error(player)
                 return@enqueueWork
             }
 
             // whole-config replace on both ends, the tube mesh rebuilds via NBT
-            if (!WaterslideAnchorBlockEntity.commitSectorConfig(level, curve, parsed.config)) return@enqueueWork
+            if (!WaterslideAnchorBlockEntity.commitSectorConfig(level, curve, parsed.config)) {
+                ParkFeedback.error(player)
+                return@enqueueWork
+            }
 
             // fresh BE data for the player on both curve ends
             val a = curve.bePositions.getFirst()
@@ -46,12 +48,7 @@ class WaterslideSlidePastePayload(
                 ?.let { player.connection.send(ClientboundBlockEntityDataPacket.create(it)) }
             (level.getBlockEntity(b) as? WaterslideAnchorBlockEntity)
                 ?.let { player.connection.send(ClientboundBlockEntityDataPacket.create(it)) }
-            message(player, "create_waterparked.clipboard.paste_ok", ChatFormatting.GREEN)
         }
-    }
-
-    private fun message(player: ServerPlayer, key: String, color: ChatFormatting) {
-        player.displayClientMessage(Component.translatable(key).withStyle(color), true)
     }
 
     companion object {

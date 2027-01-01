@@ -17,6 +17,7 @@ internal object BladeIndex {
     private val levels = IdentityHashMap<ServerLevel, State>()
     operator fun get(level: ServerLevel) = levels[level]
     fun clear() = levels.clear()
+    fun unload(level: ServerLevel) { levels.remove(level) }
     data class PairKey(val low: Long, val high: Long)
     class State {
         val buckets = HashMap<PairKey, Bucket>()
@@ -44,8 +45,11 @@ internal object BladeIndex {
         val revision = be.bindingRev
         private val binding = be.entry!!
         private val t = binding.t
+        fun bound(level: ServerLevel, edge: SlideEdgeKey) =
+            be.bindingRev == revision && be.entry === binding && binding.t == t && live(level, be, edge)
+
         fun valid(level: ServerLevel, edge: SlideEdgeKey): Boolean {
-            if (be.bindingRev != revision || be.entry !== binding || binding.t != t || !live(level, be, edge)) return false
+            if (!bound(level,edge)) return false
             // A synchronous edit can precede publication of the next frozen geometry.
             // Recheck the actual wall, reach, clearance and curve only for crossed stations.
             val current = AttachmentAccess.resolve(level, ModSlideAttachments.CROSS_BLADE, pos, be.blockPos, be) ?: return false

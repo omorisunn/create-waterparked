@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "create_waterparked:micro_surf_pad"
+    },
+    {
+      "item": "minecraft:piston"
+    },
+    {
+      "item": "create:brass_sheet"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:micro_diving_platform",
+    "count": 1
+  }
+}

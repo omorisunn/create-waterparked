@@ -14,7 +14,11 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.util.Mth
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.level.block.state.properties.BlockStateProperties.AXIS
 import net.omori_sunny.create_waterparked.CreateWaterparked
+import net.omori_sunny.create_waterparked.content.attachment.cross_blade.BladePhase
+import net.omori_sunny.create_waterparked.content.attachment.portal.SlidePortal
+import net.omori_sunny.create_waterparked.content.attachment.refill.RefillSize
 
 // holds the attachment entry; the client reads the same data for rendering
 class SlideAttachmentBlockEntity(pos: BlockPos, state: BlockState) : KineticBlockEntity(
@@ -25,8 +29,12 @@ class SlideAttachmentBlockEntity(pos: BlockPos, state: BlockState) : KineticBloc
         private set
 
     private var behaviour: SlideAttachment? = null
+    internal val activeAttachment get() = behaviour
     var bindingRev = java.util.concurrent.ThreadLocalRandom.current().nextLong()
         private set
+    // Allocated only when a client first draws an instrument. Ordinary attachments do not tick it.
+    internal var stationMotion: net.omori_sunny.create_waterparked.content.attachment.station.StationMotion? = null
+    private var rotor: BladePhase? = null
     private var settled = false
     private var lastDoor = Float.NaN
     private var shownDoor = Float.NaN
@@ -38,6 +46,23 @@ class SlideAttachmentBlockEntity(pos: BlockPos, state: BlockState) : KineticBloc
     private var attachmentMaterialItem: ItemStack = ItemStack.EMPTY
 
     fun type(): SlideAttachmentType? = (blockState.block as? SlideAttachmentBlock)?.type()
+
+    // The world clock itself stops while frozen. Keep the transmission's actual ratio.
+    private fun bladeRPM() = if (isOverStressed) 0f else theoreticalSpeed
+
+    internal fun bladePhase(): BladePhase {
+        val time = level?.gameTime ?: BladePhase.DETACHED
+        val current = rotor
+        val speed = bladeRPM()
+        val aligned = current?.align(time, speed) ?: BladePhase(time, 0.0, speed)
+        if (aligned !== current) rotor = aligned
+        return aligned
+    }
+
+    override fun onSpeedChanged(previousSpeed: Float) {
+        super.onSpeedChanged(previousSpeed)
+        if (level is ServerLevel && type() === ModSlideAttachments.CROSS_BLADE) bladePhase()
+    }
 
     fun attachment(): SlideAttachment? {
         if (behaviour != null) return behaviour
@@ -59,6 +84,8 @@ class SlideAttachmentBlockEntity(pos: BlockPos, state: BlockState) : KineticBloc
         invalidateCapabilities()
         this.entry = entry
         this.behaviour = null
+        rotor = null
+        if (type() === ModSlideAttachments.CROSS_BLADE) bladePhase()
         if (level != null && !level!!.isClientSide) {
             SlideAttachmentManager.register(this)
         }
@@ -90,8 +117,16 @@ class SlideAttachmentBlockEntity(pos: BlockPos, state: BlockState) : KineticBloc
         super.tick()
         val here = level
         if (here is ServerLevel) {
-            if (SlideAttachmentManager.connected(here, this)) attachment()?.serverTick(here, this)
-            else {
+            if (SlideAttachmentManager.connected(here, this)) {
+                // Old hubs could save the boolean default even on machines with no output.
+                if (blockState.getValue(SlideAttachmentBlock.POWERED) && when (type()) {
+                    ModSlideAttachments.SLIDE_ACCELERATOR, ModSlideAttachments.MECHANICAL_DOOR,
+                    ModSlideAttachments.SLIDE_INJECTOR, ModSlideAttachments.SLIDE_EXTRACTOR,
+                    ModSlideAttachments.CROSS_BLADE -> true
+                    else -> false
+                }) here.setBlockAndUpdate(blockPos, blockState.setValue(SlideAttachmentBlock.POWERED, false))
+                if (!isRemoved) attachment()?.serverTick(here, this)
+            } else {
                 attachment()?.disconnected(this)
                 if (blockState.getValue(SlideAttachmentBlock.POWERED))
                     here.setBlockAndUpdate(blockPos, blockState.setValue(SlideAttachmentBlock.POWERED, false))
@@ -105,6 +140,7 @@ class SlideAttachmentBlockEntity(pos: BlockPos, state: BlockState) : KineticBloc
 
     override fun onLoad() {
         super.onLoad()
+        if (type() === ModSlideAttachments.CROSS_BLADE) bladePhase()
         if (level is ServerLevel) {
             SlideAttachmentManager.register(this)
         } else if (level != null && level!!.isClientSide) {
@@ -117,6 +153,7 @@ class SlideAttachmentBlockEntity(pos: BlockPos, state: BlockState) : KineticBloc
         if (settled) return
         settled = true
         val here = level as? ServerLevel
+        if (here != null && type() === ModSlideAttachments.PORTAL) (attachment() as? SlidePortal)?.detach(this)
         val skin = attachmentMaterialItem
         attachmentMaterialItem = ItemStack.EMPTY
         if (here != null && !skin.isEmpty) net.minecraft.world.level.block.Block.popResource(here, blockPos, skin)
@@ -132,11 +169,33 @@ class SlideAttachmentBlockEntity(pos: BlockPos, state: BlockState) : KineticBloc
         }
     }
 
+    private fun isRefill() = type()?.id?.path?.let { RefillSize.byId(it) } != null
+    override fun setBlockState(state: BlockState) {
+        val rotated = level is ServerLevel && blockState.block === state.block && state.hasProperty(AXIS) &&
+            state.getValue(AXIS) != blockState.getValue(AXIS) && isRefill()
+        super.setBlockState(state)
+        if (rotated) invalidateCapabilities()
+    }
+
+    override fun onlyOpCanSetNbt() = isRefill() || super.onlyOpCanSetNbt()
+
+    // A picked nozzle is an unbound attachment. Its origin, water and paid
+    // cladding belong to the installed block and must never travel in an item.
+    override fun saveToItem(stack: ItemStack, registries: HolderLookup.Provider) {
+        if (!isRefill()) super.saveToItem(stack,registries)
+    }
+
     // serves both disk and client sync
     override fun write(tag: CompoundTag, registries: HolderLookup.Provider, clientPacket: Boolean) {
         super.write(tag, registries, clientPacket)
         tag.putLong("BindingRev", bindingRev)
         entry?.let { it.write(tag) }
+        if (type() === ModSlideAttachments.CROSS_BLADE) {
+            val phase = bladePhase()
+            val time = level?.gameTime ?: phase.start
+            tag.putDouble("BladeAngle", phase.at(time))
+            if (clientPacket) tag.putLong("BladeTime", time)
+        }
         if (hasCustomMaterial() || !attachmentMaterialItem.isEmpty) {
             tag.put("AttachmentMaterial", NbtUtils.writeBlockState(attachmentMaterial))
             if (!clientPacket && !attachmentMaterialItem.isEmpty) tag.put("AttachmentMaterialItem", attachmentMaterialItem.save(registries))
@@ -146,6 +205,10 @@ class SlideAttachmentBlockEntity(pos: BlockPos, state: BlockState) : KineticBloc
     override fun read(tag: CompoundTag, registries: HolderLookup.Provider, clientPacket: Boolean) {
         if (level is ServerLevel) SlideAttachmentManager.unregister(this)
         super.read(tag, registries, clientPacket)
+        rotor = if (type() === ModSlideAttachments.CROSS_BLADE) {
+            val time = if (clientPacket && tag.contains("BladeTime")) tag.getLong("BladeTime") else BladePhase.DETACHED
+            BladePhase(time, tag.getDouble("BladeAngle"), bladeRPM())
+        } else null
         if (tag.contains("BindingRev")) {
             if (bindingRev != tag.getLong("BindingRev")) shownDoor = Float.NaN
             bindingRev = tag.getLong("BindingRev")
@@ -157,7 +220,10 @@ class SlideAttachmentBlockEntity(pos: BlockPos, state: BlockState) : KineticBloc
         entry = if (loaded != null && loaded.typeId == type()?.id.toString() && loaded.site == type()?.site) {
             loaded
         } else null
-        if (level is ServerLevel && !isRemoved) SlideAttachmentManager.register(this)
+        if (level is ServerLevel && !isRemoved) {
+            if (isRefill()) invalidateCapabilities()
+            SlideAttachmentManager.register(this)
+        }
         if (tag.contains("AttachmentMaterial")) {
             attachmentMaterial = NbtUtils.readBlockState(
                 registries.lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK),

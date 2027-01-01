@@ -1,0 +1,25 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_glazing": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:tinted_glass"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_glazing"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "create_waterparked:smoked_brass_skylight"
+    ]
+  }
+}

@@ -65,8 +65,14 @@ object FacilityGogglesTest {
         fun read(slot: Int?) = microGoggles(grid, frames, slot)
         fun show(i: Int, state: Visual) { frames[i] = Frame(state, 1L, 0.0, 0.0) }
         val empty = Visual(0, 0, 0, BucketPhase.FILL, 0L, false, false, emptyList())
-        check(MicroPartDef.entries.size == 13)
-        for ((i, part) in MicroPartDef.entries.withIndex()) {
+        check(MicroPartDef.entries.size == 13 + WaterFixture.entries.size)
+        // A part ID is independent of its slot. Reuse the final cell once the grid is full.
+        for (part in MicroPartDef.entries) {
+            val i = minOf(part.ordinal,frames.lastIndex)
+            if (i == frames.lastIndex) {
+                grid.remove(i)
+                frames[i] = null
+            }
             check(grid.put(i, part.word(MicroFace.N)))
             check(read(i) == null) // No client frame yet.
             show(i, empty)
@@ -94,6 +100,7 @@ object FacilityGogglesTest {
         show(wheel, empty.copy(speed = -36000))
         check((read(wheel) as MicroGauge.Tank).rpm == -120f)
         check((read(0) as MicroGauge.Tank).fluid === custom && (read(0) as MicroGauge.Tank).rpm == null)
+        grid.remove(frames.lastIndex)
         check(read(null) == null && read(26) == null && read(-1) == null && read(27) == null)
         grid.remove(0)
         check(read(0) == null)
@@ -127,7 +134,7 @@ object FacilityGogglesTest {
     }
 
     private fun joiningObservers() {
-        check(WorkSpec.all.size == 21)
+        check(WorkSpec.all.size == 21 + WaterFixture.entries.size * 3)
         for (spec in WorkSpec.all) {
             val cycle = WorkCycle(spec)
             for (amount in listOf(0, spec.capacity / 2, spec.capacity)) {
@@ -159,6 +166,6 @@ object FacilityGogglesTest {
         spillwayReadings()
         joiningObservers()
         FlumeTest.run()
-        println("PASS: 21 native tanks, kinetic wheel, 4 bucket sizes, 13 micro slots, infinite sources, spillway deltas and late joins")
+        println("PASS: ${WorkSpec.all.size} native tanks, kinetic wheel, 4 bucket sizes, ${MicroPartDef.entries.size} micro parts, infinite sources, spillway deltas and late joins")
     }
 }

@@ -19,25 +19,34 @@ import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.event.level.BlockEvent
+import net.neoforged.neoforge.common.util.FakePlayer
 import net.omori_sunny.create_waterparked.content.raft.InflatableBoat1x2Entity
+import net.omori_sunny.create_waterparked.game.isRayLoaded
 
 object ParkSplash {
     var microWaterOfferHook: ((ServerLevel, BlockHitResult, Int) -> Int)? = null
 
     fun canEdit(level: ServerLevel, pos: BlockPos, player: Player): Boolean =
-        player.mayBuild() && !player.isSpectator && level.hasChunkAt(pos) && level.worldBorder.isWithinBounds(pos) &&
+        player.mayBuild() && !player.isSpectator && level.isLoaded(pos) && level.worldBorder.isWithinBounds(pos) &&
             level.mayInteract(player, pos) && !NeoForge.EVENT_BUS.post(BlockEvent.BreakEvent(level, pos, level.getBlockState(pos), player)).isCanceled
 
     private fun offerWater(serverLevel: ServerLevel, blockHit: BlockHitResult, amount: Int, player: Player?): Int {
         val pos = blockHit.blockPos
-        if (player == null || player.isSpectator || !serverLevel.hasChunkAt(pos) || !serverLevel.worldBorder.isWithinBounds(pos) ||
-            !player.mayBuild() || !serverLevel.mayInteract(player, pos)) return 0
-        val accepted = if (serverLevel.getBlockState(pos).hasBlockEntity() && canEdit(serverLevel, pos, player)) {
+        if (amount <= 0 || player == null || player.isSpectator || !serverLevel.isLoaded(pos) ||
+            !serverLevel.worldBorder.isWithinBounds(pos) || !serverLevel.mayInteract(player, pos)) return 0
+        val struck = serverLevel.getBlockState(pos)
+        // Visitors may play in adventure mode. Editing the world still requires build permission.
+        val impact = struck.block as? WaterImpact
+        if (impact != null && blockHit.type == HitResult.Type.BLOCK && !blockHit.isInside &&
+            player !is FakePlayer && player.isAlive && player.level() === serverLevel)
+            impact.splash(serverLevel, struck, blockHit, player)
+        if (!player.mayBuild()) return 0
+        val accepted = if (struck.hasBlockEntity() && canEdit(serverLevel, pos, player)) {
             (microWaterOfferHook?.invoke(serverLevel, blockHit, amount) ?: 0).coerceIn(0, amount)
         } else 0
         if (accepted > 0) return accepted
         for (target in listOf(pos.relative(blockHit.direction), pos)) {
-            if (!serverLevel.hasChunkAt(target)) continue
+            if (!serverLevel.isLoaded(target)) continue
             val state = serverLevel.getBlockState(target)
             if (!state.`is`(BlockTags.FIRE) && !CampfireBlock.isLitCampfire(state) && !AbstractCandleBlock.isLit(state)) continue
             if (!canEdit(serverLevel, target, player)) continue
@@ -70,23 +79,20 @@ object ParkSplash {
         val start = player.eyePosition
         val direction = player.lookAngle
         val end = start.add(direction.scale(4.0 + 6.0 * power))
-        if (!level.hasChunksAt(BlockPos.containing(start), BlockPos.containing(end))) return
+        if (!level.isRayLoaded(start, end)) return
         val wall = level.clip(ClipContext(start, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player))
         val hit = ProjectileUtil.getEntityHitResult(level, player, start, wall.location, AABB(start, wall.location).inflate(1.0),
             { !it.isSpectator && it.isPickable && !it.isPassengerOfSameVehicle(player) }, .05f)
-        val point = if (hit != null && start.distanceToSqr(hit.location) < start.distanceToSqr(wall.location)) {
-            hit.entity.clearFire()
-            push(player, hit.entity, direction, .12 + .30 * power, .08)
-            hit.location
+        val struck = hit?.takeIf { start.distanceToSqr(it.location) < start.distanceToSqr(wall.location) }
+        val point = if (struck != null) {
+            struck.entity.clearFire()
+            push(player, struck.entity, direction, .12 + .30 * power, .08)
+            struck.location
         } else {
             if (wall.type == HitResult.Type.BLOCK) offerWater(level, wall, amount, player)
             wall.location
         }
-        val count = (point.distanceTo(start) * 2.5).toInt().coerceIn(1, 25)
-        for (i in 1..count) {
-            val pointOnRay = start.lerp(point, i.toDouble() / count)
-            level.sendParticles(ParticleTypes.SPLASH, pointOnRay.x, pointOnRay.y, pointOnRay.z, 2, .02, .02, .02, .01)
-        }
+        BlasterJet.send(level, player, start, direction, point, struck != null || wall.type == HitResult.Type.BLOCK)
         level.playSound(null, player.blockPosition(), SoundEvents.FISHING_BOBBER_SPLASH, SoundSource.PLAYERS, .65f, 1.3f)
     }
 
@@ -95,7 +101,7 @@ object ParkSplash {
         val origin = if (hit == null) point else point.add(Vec3.atLowerCornerOf(hit.direction.normal).scale(.01))
         for (target in level.getEntities(null, AABB.ofSize(origin, 3.5, 3.5, 3.5)) { !it.isSpectator && (it is LivingEntity || it is BeachBallEntity) }) {
             val to = target.boundingBox.center
-            if (origin.distanceToSqr(to) > 1.75 * 1.75 || !level.hasChunksAt(BlockPos.containing(origin), BlockPos.containing(to)) ||
+            if (origin.distanceToSqr(to) > 1.75 * 1.75 || !level.isRayLoaded(origin, to) ||
                 level.clip(ClipContext(origin, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, target)).type != HitResult.Type.MISS) continue
             target.clearFire()
             if (player != null) push(player, target, to.subtract(point), .18, .08)

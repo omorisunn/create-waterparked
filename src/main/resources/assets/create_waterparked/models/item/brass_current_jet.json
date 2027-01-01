@@ -1,0 +1,36 @@
+{
+  "loader": "neoforge:composite",
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "create:block/brass_casing"
+  },
+  "children": {
+    "housing": {
+      "parent": "create_waterparked:block/current/brass_current_jet"
+    },
+    "shaft": {
+      "parent": "create:block/shaft",
+      "transform": {
+        "rotation": [
+          0,
+          0,
+          90
+        ]
+      }
+    }
+  },
+  "display": {
+    "gui": {
+      "rotation": [
+        25,
+        217,
+        0
+      ],
+      "scale": [
+        0.62,
+        0.62,
+        0.62
+      ]
+    }
+  }
+}

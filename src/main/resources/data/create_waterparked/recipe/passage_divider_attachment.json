@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "redstone",
+  "ingredients": [
+    {
+      "item": "create_waterparked:detector_attachment"
+    },
+    {
+      "item": "create:pulse_timer"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:passage_divider_attachment",
+    "count": 1
+  }
+}

@@ -23,13 +23,33 @@ data class MicroStatePayload(val pos: BlockPos, val revision: Int, val time: Lon
                       val since: Long, val active: Boolean, val open: Boolean, val path: List<MicroPoint>,
                       val selected: FluidKey? = null, val content: FluidKey? = if (water > 0) PlainWater else null,
                       val pathFluid: FluidKey? = if (path.isNotEmpty()) PlainWater else null, val paid: Boolean = true) {
+        // Block tags store an int array. The network sends that array's length
+        // and VarInts in the same order without an intermediate path buffer.
+        private val packedSize get() = 5+3*path.size
+        private inline fun forEachPacked(put: (Int) -> Unit) {
+            put(water or (flowMask shl 10) or (phase.ordinal shl 16) or
+                (if (active) 1 shl 18 else 0) or (if (open) 1 shl 19 else 0) or (if (!paid) 1 shl 20 else 0))
+            put(speed)
+            put(since.toInt())
+            put((since ushr 32).toInt())
+            put(path.size)
+            for (point in path) {
+                put((point.x*256).roundToInt())
+                put((point.y*256).roundToInt())
+                put((point.z*256).roundToInt())
+            }
+        }
+
         fun packed(): IntArray {
-            val data = IntArray(5+3*path.size)
-            data[0] = water or (flowMask shl 10) or (phase.ordinal shl 16) or
-                (if (active) 1 shl 18 else 0) or (if (open) 1 shl 19 else 0) or (if (!paid) 1 shl 20 else 0)
-            data[1] = speed; data[2] = since.toInt(); data[3] = (since ushr 32).toInt(); data[4] = path.size
-            path.forEachIndexed { i,p -> for (axis in 0..2) data[5+i*3+axis] = (p[axis]*256).roundToInt() }
+            val data = IntArray(packedSize)
+            var i = 0
+            forEachPacked { data[i++] = it }
             return data
+        }
+
+        internal fun writePacked(buf: RegistryFriendlyByteBuf) {
+            buf.writeVarInt(packedSize)
+            forEachPacked { buf.writeVarInt(it) }
         }
         companion object {
             fun unpack(data: IntArray): Visual {
@@ -91,7 +111,30 @@ data class MicroStatePayload(val pos: BlockPos, val revision: Int, val time: Lon
             override fun encode(buf: RegistryFriendlyByteBuf, value: MicroStatePayload) {
                 buf.writeBlockPos(value.pos); buf.writeVarInt(value.revision); buf.writeVarLong(value.time)
                 buf.writeVarInt(value.mask)
-                val table = value.states.flatMap { listOfNotNull(it.selected,it.content,it.pathFluid) }.distinct()
+                // Preserve first-use order and reserve index zero for absent samples.
+                // Most hosts carry only water. Build an index only when many distinct
+                // components would turn repeated comparisons into a quadratic scan.
+                val table = ArrayList<FluidKey>(4)
+                var lookup: HashMap<FluidKey,Int>? = null
+                fun index(key: FluidKey?): Int {
+                    if (key == null) return 0
+                    val map = lookup
+                    if (map != null) return map.getOrPut(key) { table.add(key); table.size }
+                    val existing = table.indexOf(key)
+                    if (existing >= 0) return existing+1
+                    table.add(key)
+                    if (table.size == 8) lookup = HashMap<FluidKey,Int>().also { ids ->
+                        table.forEachIndexed { i,k -> ids[k] = i+1 }
+                    }
+                    return table.size
+                }
+                val indices = IntArray(3*value.states.size)
+                var next = 0
+                for (state in value.states) {
+                    indices[next++] = index(state.selected)
+                    indices[next++] = index(state.content)
+                    indices[next++] = index(state.pathFluid)
+                }
                 buf.writeVarInt(table.size)
                 for (key in table) {
                     val start = buf.writerIndex()
@@ -101,10 +144,12 @@ data class MicroStatePayload(val pos: BlockPos, val revision: Int, val time: Lon
                     require(size in 1..SAMPLE_LIMIT)
                     buf.setInt(start,size)
                 }
-                value.states.forEach {
-                    buf.writeVarIntArray(it.packed())
-                    buf.writeVarInt(table.indexOf(it.selected)+1); buf.writeVarInt(table.indexOf(it.content)+1)
-                    buf.writeVarInt(table.indexOf(it.pathFluid)+1)
+                next = 0
+                for (state in value.states) {
+                    state.writePacked(buf)
+                    buf.writeVarInt(indices[next++])
+                    buf.writeVarInt(indices[next++])
+                    buf.writeVarInt(indices[next++])
                 }
             }
         }

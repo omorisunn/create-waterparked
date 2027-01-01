@@ -1,0 +1,25 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_saw": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "create:mechanical_saw"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_saw"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "create_waterparked:brass_ice_shaver"
+    ]
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "variants": {
+    "facing=north,powered=true": {
+      "model": "create_waterparked:block/terrace/cyan_pool_awning_rolled",
+      "y": 0
+    },
+    "facing=north,powered=false,rolled=true": {
+      "model": "create_waterparked:block/terrace/cyan_pool_awning_rolled",
+      "y": 0
+    },
+    "facing=north,powered=false,rolled=false": {
+      "model": "create_waterparked:block/terrace/cyan_pool_awning",
+      "y": 0
+    },
+    "facing=east,powered=true": {
+      "model": "create_waterparked:block/terrace/cyan_pool_awning_rolled",
+      "y": 90
+    },
+    "facing=east,powered=false,rolled=true": {
+      "model": "create_waterparked:block/terrace/cyan_pool_awning_rolled",
+      "y": 90
+    },
+    "facing=east,powered=false,rolled=false": {
+      "model": "create_waterparked:block/terrace/cyan_pool_awning",
+      "y": 90
+    },
+    "facing=south,powered=true": {
+      "model": "create_waterparked:block/terrace/cyan_pool_awning_rolled",
+      "y": 180
+    },
+    "facing=south,powered=false,rolled=true": {
+      "model": "create_waterparked:block/terrace/cyan_pool_awning_rolled",
+      "y": 180
+    },
+    "facing=south,powered=false,rolled=false": {
+      "model": "create_waterparked:block/terrace/cyan_pool_awning",
+      "y": 180
+    },
+    "facing=west,powered=true": {
+      "model": "create_waterparked:block/terrace/cyan_pool_awning_rolled",
+      "y": 270
+    },
+    "facing=west,powered=false,rolled=true": {
+      "model": "create_waterparked:block/terrace/cyan_pool_awning_rolled",
+      "y": 270
+    },
+    "facing=west,powered=false,rolled=false": {
+      "model": "create_waterparked:block/terrace/cyan_pool_awning",
+      "y": 270
+    }
+  }
+}

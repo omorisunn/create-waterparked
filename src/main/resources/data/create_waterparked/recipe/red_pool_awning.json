@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "group": "create_waterparked:pool_awnings",
+  "pattern": [
+    "CWC",
+    "SPS"
+  ],
+  "key": {
+    "C": {
+      "item": "minecraft:red_wool"
+    },
+    "W": {
+      "item": "minecraft:white_wool"
+    },
+    "S": {
+      "item": "minecraft:string"
+    },
+    "P": {
+      "item": "create_waterparked:brass_awning_post"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:red_pool_awning",
+    "count": 3
+  }
+}

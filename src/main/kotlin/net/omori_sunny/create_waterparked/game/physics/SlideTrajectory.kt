@@ -1,6 +1,10 @@
 package net.omori_sunny.create_waterparked.game.physics
 
 import net.minecraft.world.phys.Vec3
+import net.minecraft.core.BlockPos
+import net.minecraft.server.level.ServerLevel
+import net.omori_sunny.create_waterparked.content.attachment.ModSlideAttachments
+import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentManager
 import net.omori_sunny.create_waterparked.game.flow.api.SlideEdgeKey
 import kotlin.math.acos
 import kotlin.math.sin
@@ -18,6 +22,15 @@ private const val POINT_SLOP = 1.0E-12
 private const val SPAN_SLOP = 1.0E-9
 private const val ANGLE_SLOP = 1.0E-6
 
+/** Recorded only on the arrival sample of a portal. Both axes point in
+ * the direction of travel. The two samples' centres and up vectors complete
+ * the transform, even if the player looks away or a chunk unloads in transit. */
+data class SlidePassage(
+    val departure: Vec3, val arrival: Vec3,
+    // Local server evidence. A wire sample cannot authorize a crossing.
+    internal val host: BlockPos? = null
+)
+
 data class SlideSample(
     val time: Double,
     val center: Vec3,
@@ -31,7 +44,8 @@ data class SlideSample(
     val flowEdge: SlideEdgeKey? = null,
     val arc: Double = 0.0,
     val flowGeneration: Long = 0,
-    val flowRun: Long? = null
+    val flowRun: Long? = null,
+    val passage: SlidePassage? = null
 ) {
     val position: Vec3
         get() = center
@@ -61,6 +75,53 @@ class SlideTrajectory(
         get() = samples.lastOrNull()?.speed ?: 0.0
 
     data class AtTime(val sample: SlideSample, val index: Int)
+
+    // Arrival and departure share a timestamp. Upper-bound sampling selects
+    // the arrival at the plane itself and never interpolates through the gap.
+    internal val passages by lazy(LazyThreadSafetyMode.NONE) {
+        samples.indices.filter { it > 0 && samples[it].passage != null }
+    }
+
+    internal fun crossesPortal(start: Double, end: Double): Boolean =
+        passages.any { samples[it].time > start && samples[it].time <= end }
+
+    /** Only visited on portal membership or orientation changes. Avoid
+     * restarting unrelated rides elsewhere in the same dimension. */
+    internal fun affectedByPortals(level: ServerLevel, first: Int): Boolean {
+        if (passages.any { it > first }) return true
+        if (!SlideAttachmentManager.hasPortals(level)) return false
+        var last: SlideEdgeKey? = null
+        for (i in first until samples.size) {
+            val key = samples[i].flowEdge ?: continue
+            if (key == last) continue
+            if (SlideAttachmentManager.onEdge(level,key).any { it.type() === ModSlideAttachments.PORTAL }) return true
+            last = key
+        }
+        return false
+    }
+
+    /** Time of the first obstruction, in this segment's clock. Use actual
+     * sample pairs: the flight and both sides of each portal are disjoint.
+     * This never commits detector state or advances the ride. */
+    internal inline fun stopBefore(start: Double, end: Double,
+                                   limit: (SlideSample, SlideSample) -> Double): Double? {
+        if (start >= end || start >= duration) return null
+        val now = sampleAt(start)
+        var from = now.sample
+        for (i in now.index + 1 until samples.size) {
+            val to = samples[i]
+            if (to.time > from.time && to.passage == null && from.inTube && to.inTube) {
+                val scale = limit(from, to)
+                if (scale < 1.0) {
+                    val stop = from.time + (to.time - from.time) * scale.coerceAtLeast(.0)
+                    return stop.takeIf { it <= end }
+                }
+            }
+            if (to.time >= end) break
+            from = to
+        }
+        return null
+    }
 
     fun sampleAt(time: Double): AtTime {
         if (samples.isEmpty()) {

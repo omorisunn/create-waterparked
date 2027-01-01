@@ -83,10 +83,12 @@ object WaterDisplayTest {
 
     @JvmStatic fun main(args: Array<String>) {
         BucketSheetTest.run()
+        JetMeshTest.run()
         curtainGrid()
         val zh = language("zh_cn",MicroTranslations.zhCN)
         val en = language("en_us",MicroTranslations.enUS)
         check(zh.keys == en.keys)
+        FixtureAssetsTest.run(zh)
         val placeholder = Regex("%(?:[0-9]+[$])?[a-zA-Z%]")
         fun placeholders(text: String) = placeholder.findAll(text).map { it.value }.toList()
         for ((key,text) in zh) check(placeholders(text) == placeholders(en.getValue(key))) { key }

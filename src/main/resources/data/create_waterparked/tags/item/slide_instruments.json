@@ -1,0 +1,11 @@
+{
+  "replace": false,
+  "values": [
+    "create_waterparked:slide_speedometer_attachment",
+    "create_waterparked:raft_detector_attachment",
+    "create_waterparked:passage_divider_attachment",
+    "create_waterparked:dispatch_timer_attachment",
+    "create_waterparked:slide_bell_attachment",
+    "create_waterparked:slide_brake_attachment"
+  ]
+}

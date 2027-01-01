@@ -101,7 +101,11 @@ void flw_instanceVertex(in FlwInstance i) {
 
     float dLenSq = dot(derivative, derivative);
     vec3 tangent;
-    if (dLenSq > 1e-12) {
+    // Shared shell/rim endpoints use the supplied axes exactly. Subtracting
+    // two far-away control points loses the short handle of a cap instance.
+    if (t == 0.0 || t == 1.0) {
+        tangent = normalize(t == 0.0 ? i.prevTangent : i.currTangent);
+    } else if (dLenSq > 1e-12) {
         tangent = derivative * inversesqrt(dLenSq);
     } else {
         float chordLenSq = dot(chord, chord);
@@ -123,19 +127,14 @@ void flw_instanceVertex(in FlwInstance i) {
 
     float radius = max(mix(i.prevRadius, i.currRadius, t), 0.001);
     float isCap = abs(ln.z) > 0.5 ? 1.0 : 0.0;
+    bool sideWall = isCap < 0.5 && abs(ln.z) > 0.2;
     flw_tubeFlags = vec4(isWater, boundaryFactor, isCap, i.waterTileSpan);
     vec3 worldPos;
     {
         float radial;
-        // the side-wall inner edge shares the exact inner-surface expression, so the fin always
-        // covers the wall band exactly regardless of radius or section multiplier
-        if (isCap < 0.5 && abs(ln.z) > 0.2) {
-            radial = max(radius - BASE_WALL, 0.001);
-        } else if (dot(lp.xy, ln.xy) < 0.0) {
-            radial = max(radius - BASE_WALL, 0.001);
-        } else {
-            radial = max(radius + (i.wallThickness - BASE_WALL), 0.001);
-        }
+        bool inner = sideWall ? ln.z > 0.0 : dot(lp.xy, ln.xy) < 0.0;
+        radial = inner ? max(radius - BASE_WALL, 0.001)
+                       : max(radius + (i.wallThickness - BASE_WALL), 0.001);
         worldPos = spine + lp.x * lateral * radial + lp.y * faceUp * radial;
         if (flw_vertexTexCoord.x < 0.0) {
             // wall shells pass RAW world-arc block coordinates (arc x bake radius, one constant
@@ -151,7 +150,7 @@ void flw_instanceVertex(in FlwInstance i) {
                 flw_tubeFlags.y = 2.0;
             } else {
                 vBlocks = i.arcBase + arcLenTo(t, c0, c1, c2, c3);
-                if (vRaw < 0.0) flw_tubeFlags.y = 2.0;
+                if (sideWall) flw_tubeFlags.y = 2.0;
             }
             float uBlocks = -flw_vertexTexCoord.x - 1.0;
             if (i.waterAtlasUV > 0.5) {
@@ -159,7 +158,7 @@ void flw_instanceVertex(in FlwInstance i) {
                 // fold here for them with the SAME nine-slice logic (seamless center band,
                 // real border strips at sector edges and curve mouths) so the packed and
                 // unpacked looks match
-                bool shell = vRaw >= 0.0 && i.waterTileSpan < 1.5;
+                bool shell = !sideWall && i.waterTileSpan < 1.5;
                 float u;
                 float v;
                 if (shell) {
@@ -188,8 +187,8 @@ void flw_instanceVertex(in FlwInstance i) {
         flw_vertexNormal = ln.z > 0.0 ? i.currTangent : -i.prevTangent;
     } else {
         mat3 frame = mat3(lateral, faceUp, tangent);
-        // the side-wall inner mark rides in normal-z; the lighting normal stays planar
-        vec3 nrm = (abs(ln.z) > 0.2 && isCap < 0.5)
+        // The inner/outer side marker is not part of the lighting normal.
+        vec3 nrm = sideWall
             ? vec3(normalize(ln.xy), 0.0)
             : ln;
         flw_vertexNormal = frame * nrm;
@@ -197,5 +196,6 @@ void flw_instanceVertex(in FlwInstance i) {
 
     flw_vertexColor = i.color;
     flw_vertexOverlay = i.overlay;
-    flw_vertexLight = vec2(i.light) / 256.0;
+    // Only interpolate along the spine. Each facet retains its own normal.
+    flw_vertexLight = mix(vec2(i.light), vec2(i.endLight), t) / 256.0;
 }

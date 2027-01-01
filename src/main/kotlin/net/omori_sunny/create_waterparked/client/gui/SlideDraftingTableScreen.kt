@@ -307,7 +307,7 @@ class SlideDraftingTableScreen(
     private fun onSave() {
         if (syncSketchSlot()) return
         if (hasSketch && loopSelfIntersects()) {
-            dev.silvergold.simulatedcoasters.client.track.BezierHandleClientSounds.playCreateDeny()
+            net.omori_sunny.create_waterparked.feedback.ParkFeedback.error(minecraft?.player)
             return
         }
         val profile = currentProfile() ?: return

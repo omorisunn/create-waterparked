@@ -1,5 +1,7 @@
 package net.omori_sunny.create_waterparked.client.fusion
 
+import net.omori_sunny.create_waterparked.client.flywheel.TubeLighting
+
 import com.simibubi.create.content.trains.track.BezierConnection
 import dev.engine_room.flywheel.api.instance.InstancerProvider
 import net.minecraft.client.renderer.texture.OverlayTexture
@@ -181,7 +183,7 @@ internal object SlideWallGrid {
         return out
     }
     fun instantiate(patches: List<Patch>, frames: List<Frame>, provider: InstancerProvider,
-                    out: MutableList<WaterslideTubeInstance>, ghost: Boolean, light: (Int)->Int) {
+                    out: MutableList<WaterslideTubeInstance>, ghost: Boolean, lighting: TubeLighting) {
         for (p in patches) {
             val f = frames[p.frame]
             val model = Mesh.connectedModel(p.vertices,p.glass,ghost)
@@ -189,7 +191,8 @@ internal object SlideWallGrid {
             out.add(inst)
             inst.setSegment(f.prevSpine,f.currSpine,f.prevTangent,f.currTangent,f.prevLateral,f.currLateral,f.prevRadius,f.currRadius)
             inst.wallThickness = ModConfig.wallThickness()
-            inst.light(light(p.frame)); if (ghost) inst.color(1f,1f,1f,.35f)
+            inst.lightSegment(p.frame, lighting)
+            if (ghost) inst.color(1f,1f,1f,.35f)
             inst.setChanged()
         }
     }

@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {"all":"create_waterparked:block/pool/garden/trellis","particle":"#all"},
+  "elements": [
+    {"from":[1.5,14.625,6.95],"to":[14.5,16,9.05],"faces":{"north":{"texture":"#all","uv":[4.5,9.75,7.75,10.09375]},"south":{"texture":"#all","uv":[4.5,9.75,7.75,10.09375]},"up":{"texture":"#all","uv":[0.5,9.75,3.75,10.275]},"down":{"texture":"#all","uv":[0.5,9.75,3.75,10.275]}}}
+  ],
+  "render_type": "minecraft:cutout"
+}

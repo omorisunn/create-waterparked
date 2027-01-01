@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {"particle":"#brass","brass":"create_waterparked:block/pool/directory/brass"},
+  "elements": [
+    {"from":[5,0,5],"to":[11,1.35,11],"faces":{"north":{"uv":[5.25,1.75,6.75,2.0875],"texture":"#brass"},"east":{"uv":[5.25,1.75,6.75,2.0875],"texture":"#brass"},"south":{"uv":[5.25,1.75,6.75,2.0875],"texture":"#brass"},"west":{"uv":[5.25,1.75,6.75,2.0875],"texture":"#brass"},"up":{"uv":[13.25,1.25,14.75,2.75],"texture":"#brass"},"down":{"uv":[13.25,9.25,14.75,10.75],"texture":"#brass"}}},
+    {"from":[5.35,1.35,5.35],"to":[10.65,2.6,10.65],"faces":{"north":{"uv":[9.25,5.75,10.575,6.0625],"texture":"#brass"},"east":{"uv":[9.25,5.75,10.575,6.0625],"texture":"#brass"},"south":{"uv":[9.25,5.75,10.575,6.0625],"texture":"#brass"},"west":{"uv":[9.25,5.75,10.575,6.0625],"texture":"#brass"},"up":{"uv":[13.25,1.25,14.575,2.575],"texture":"#brass"}}}
+  ]
+}

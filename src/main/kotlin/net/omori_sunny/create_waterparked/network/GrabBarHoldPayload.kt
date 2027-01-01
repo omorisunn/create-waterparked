@@ -18,9 +18,6 @@ class GrabBarHoldPayload(
     val progress: Float,
     val seated: Boolean,
     val armPitch: Float,
-    val gripX: Double,
-    val gripY: Double,
-    val gripZ: Double,
     val uuid: java.util.UUID, val holdId: Long, val tick: Long
 ) : CustomPacketPayload {
 
@@ -28,9 +25,7 @@ class GrabBarHoldPayload(
 
     fun handleOnClient(ctx: IPayloadContext) {
         ctx.enqueueWork {
-            GrabBarHoldClient.apply(
-                entityId, x, y, z, yaw, progress, seated, armPitch, gripX, gripY, gripZ, uuid, holdId, tick
-            )
+            GrabBarHoldClient.apply(this)
         }
     }
 
@@ -51,9 +46,6 @@ class GrabBarHoldPayload(
                     buf.writeFloat(p.progress)
                     buf.writeBoolean(p.seated)
                     buf.writeFloat(p.armPitch)
-                    buf.writeDouble(p.gripX)
-                    buf.writeDouble(p.gripY)
-                    buf.writeDouble(p.gripZ)
                     buf.writeUUID(p.uuid); buf.writeLong(p.holdId); buf.writeLong(p.tick)
                 },
                 { buf ->
@@ -61,7 +53,7 @@ class GrabBarHoldPayload(
                         buf.readVarInt(), buf.readDouble(), buf.readDouble(),
                         buf.readDouble(), buf.readFloat(), buf.readFloat(),
                         buf.readBoolean(), buf.readFloat(),
-                        buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readUUID(), buf.readLong(), buf.readLong()
+                        buf.readUUID(), buf.readLong(), buf.readLong()
                     )
                 }
             )

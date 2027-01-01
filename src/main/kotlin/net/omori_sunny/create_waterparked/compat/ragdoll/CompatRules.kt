@@ -4,25 +4,48 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.pow
 
 internal object CompatRules {
     const val RADIUS = .35
     const val MARGIN = RADIUS + .03
     const val DT = .05
+    const val STEP_LIMIT = 3.0
+    // Keep half the per-tick travel budget for incoming velocity and reactions
+    // from the other five jointed bodies. This only caps motor work at contact.
+    const val MOTOR_LIMIT = STEP_LIMIT * .5 / DT
 
-    inline fun enabled(config: Boolean, loaded: (String) -> Boolean) =
-        config && loaded("ragdoll_reactions") && loaded("sable_player_ragdoll")
+    // Beta explicitly opts into slide launches. Keep the default exit-only
+    // behaviour restricted to installations that also have Reactions.
+    fun enabled(beta: Boolean, exit: Boolean, playerMod: Boolean, reactions: Boolean) =
+        playerMod && (beta || exit && reactions)
 
     inline fun assemblyClear(top: Int, clear: (Int) -> Boolean): Boolean {
         for (i in 1..6) if (!clear(top - i)) return false
         return true
     }
 
-    fun correction(gap: Double, outward: Double, step: Double = DT) =
-        (outward - maxOf(-2.0, gap / step)).coerceAtLeast(.0)
+    // Never re-enter in the same tick, or retry a stale session after its inlet window.
+    fun retryWindow(age: Long) = age in 1L..20L
 
-    fun wetDelta(flow: Double, axial: Double, immersion: Double, response: Double) =
-        ((flow - axial) * (response * DT * immersion).coerceIn(.0, .2)).coerceIn(-1.0, 1.0)
+    fun measuredSpan(arc: Double, distance: Double) = arc <= distance * 1.6 + .35
+
+    /** Water can carry a stalled part, or oppose upstream travel, without
+     * braking a faster downhill rider. Keep the same response over N substeps. */
+    fun wetDelta(flow: Double, axial: Double, immersion: Double, response: Double,
+                 dt: Double = DT, maxAcceleration: Double = 20.0): Double {
+        if (!flow.isFinite() || !axial.isFinite() || !immersion.isFinite() || !response.isFinite() ||
+            !maxAcceleration.isFinite() || dt !in .0..DT || maxAcceleration <= .0 || response <= .0 ||
+            immersion <= .0 || flow == .0 || (if (flow > .0) axial >= flow else axial <= flow)) return .0
+        val rate = (response * DT * immersion).coerceIn(.0,.2)
+        val gain = if (dt == DT) rate else 1.0 - (1.0-rate).pow(dt/DT)
+        val limit = minOf(20.0,maxAcceleration) * dt
+        return ((flow-axial)*gain).coerceIn(-limit,limit)
+    }
+
+    // A water film carries most of the normal load. Preserve material order
+    // and cap the residual drag so even slow currents can restart a rider.
+    fun wetFriction(dry: Double) = minOf(.003,dry * .01)
 
     inline fun contact(r: Double, theta: Double, center: Double, half: Double, bottom: Double,
                        surfaceAt: (Double) -> Double = { bottom }): Double {
@@ -70,7 +93,7 @@ internal class Projection {
     var distanceSq = .0
     var u = .0
 
-    inline fun search(count: Int, cursor: Int, adjacent: Boolean, visit: (Int) -> Unit): Boolean {
+    inline fun search(count: Int, cursor: Int, adjacent: Boolean, follow: Boolean = false, visit: (Int) -> Unit): Boolean {
         visits = 0
         segment = -1
         distanceSq = Double.POSITIVE_INFINITY
@@ -80,7 +103,24 @@ internal class Projection {
             visits++
             visit(i)
         }
-        return segment >= 0 && !(segment == lo && lo > 0 && u <= .0 || segment == hi - 1 && hi < count && u >= 1.0)
+        if (segment < 0) return false
+        val step = when {
+            segment == lo && lo > 0 -> -1
+            segment == hi-1 && hi < count -> 1
+            else -> return true
+        }
+        if (!follow) return if (step < 0) u > .0 else u < 1.0
+        // On the inside of a tight bend several consecutive segments can
+        // each have an interior minimum. Keep following strictly decreasing
+        // distances. Stop at the first non-improving segment, even if a later
+        // loop of the same tube comes closer in world space.
+        while (true) {
+            val next = segment + step
+            if (next !in 0 until count) return true
+            visits++
+            visit(next)
+            if (segment != next) return true
+        }
     }
 
     fun segment(i: Int, x: Double, y: Double, z: Double, dx: Double, dy: Double, dz: Double,

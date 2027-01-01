@@ -1,0 +1,30 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_track": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "create_waterparked:waterslide_track"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_track"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "create_waterparked:slide_speedometer_attachment",
+      "create_waterparked:raft_detector_attachment",
+      "create_waterparked:passage_divider_attachment",
+      "create_waterparked:dispatch_timer_attachment",
+      "create_waterparked:slide_bell_attachment",
+      "create_waterparked:slide_brake_attachment"
+    ]
+  }
+}

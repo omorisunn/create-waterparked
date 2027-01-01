@@ -31,9 +31,9 @@ internal class Section(shape: FrozenEdge, val frame: Frame, p: Vec3, fallback: V
     val valid get() = wall > CompatRules.MARGIN && gap.isFinite() && (!solid || gap >= -.5)
 }
 
-/** One measured body sample in the slide's local frame. Only the velocity *change* leaves this class. */
-internal class RagdollSlideContact(private val shape: FrozenEdge, private val arc: Double,
-                                   private val p: Vec3, private val v: Vec3, normal: Vec3) {
+/** Once-per-tick flow and attachment drive at the torso. Wall contacts run per rigid part. */
+internal class RagdollSlideContact(private val shape: FrozenEdge, arc: Double,
+                                   p: Vec3, private val v: Vec3, normal: Vec3) {
     val here = Section(shape, shape.frame(arc), p, normal)
     private val tangent = here.frame.tangent
     val axial = v.dot(tangent)
@@ -41,18 +41,42 @@ internal class RagdollSlideContact(private val shape: FrozenEdge, private val ar
     private var minAxial = Double.NEGATIVE_INFINITY
     private var maxAxial = Double.POSITIVE_INFINITY
 
-    fun water(film: SurfaceCrossSection, signedSpeed: Double, response: Double) {
+    // Last tick's torso response must not also be applied to the same body by
+    // the wall solver. A brake or nearby door gets priority over all six parts.
+    var torsoDriven = false
+        private set
+    val allowsWallDrive get() = axial - 1.0 >= minAxial && axial + 1.0 <= maxAxial
+
+    fun water(film: SurfaceCrossSection, signedSpeed: Double, response: Double, maxAcceleration: Double = 20.0) {
         if (!here.solid) return
         val bottom = if (film.thickness > .0) FlowMath.bottom(here.wall) else film.surfaceRadius
         val wet = CompatRules.contact(here.r, here.angle, film.centerAngle, film.halfAngle, bottom) { x ->
             SurfaceProfileBuilder.surfaceRadiusAt(film, bottom, x)
         }
-        if (wet > .0) drive = drive.add(tangent.scale(CompatRules.wetDelta(signedSpeed, axial, wet, response)))
+        val push = CompatRules.wetDelta(signedSpeed,axial,wet,response,maxAcceleration = maxAcceleration)
+        if (push != .0) {
+            drive = drive.add(tangent.scale(push))
+            torsoDriven = true
+        }
+    }
+
+    /** Aim along the measured hit, as with seated riders. A sweep ending
+     * on a second edge still uses the first edge's axes for its last pad. */
+    fun pulseAlong(leg: FrozenEdge, to: Double, angle: Double, speed: Double) {
+        pulse(if (leg === shape) here.frame else leg.frame(to), angle, speed)
     }
 
     fun pulse(frame: Frame, angle: Double, speed: Double) {
         if (!angle.isFinite() || !speed.isFinite()) return
         drive = drive.add(frame.tangent.scale(cos(angle) * speed)).add(frame.lateral.scale(sin(angle) * speed))
+    }
+
+    /** One loss of axial speed at the centre stripe, preserving lateral motion. */
+    fun brake(scale: Double) {
+        if (!scale.isFinite()) return
+        val limit = abs(axial) * scale.coerceIn(.2, 1.0)
+        if (axial > .0) maxAxial = minOf(maxAxial, limit)
+        if (axial < .0) minAxial = maxOf(minAxial, -limit)
     }
 
     /** Signed distance in the current primary direction. A gate only opposes travel towards it. */
@@ -71,37 +95,6 @@ internal class RagdollSlideContact(private val shape: FrozenEdge, private val ar
         val target = axial + boost.dot(tangent)
         val axialDelta = target.coerceIn(minAxial, maxAxial) - axial
         return boost.withComponent(tangent, axialDelta)
-    }
-
-    /** Sweep just the coming Sable step. Gravity is a prediction, not an extra applied force. */
-    fun solve(step: Double = CompatRules.DT, gravity: Vec3 = Vec3.ZERO): Vec3? {
-        if (step <= .0 || step > CompatRules.DT || !step.isFinite()) return null
-        // On a fast ingress the measured torso may start above the opening and reach the
-        // opposite wall within this step. Test contact, but apply no outside drive.
-        val proposed = if (here.valid && here.approaching(v)) Vec3.ZERO else driveDelta() ?: return null
-        val nextVelocity = v.add(proposed).add(gravity.scale(step))
-        val travel = nextVelocity.length() * step
-        if (!travel.isFinite()) return null
-        val probes = ceil(travel / .25).toInt().coerceIn(1, 12)
-        val along = nextVelocity.dot(tangent)
-        var reaction = .0
-        var axis = here.normal
-        for (i in 1..probes) {
-            val dt = step * i / probes
-            val next = Section(shape, shape.frame(arc + along * dt), p.add(nextVelocity.scale(dt)), here.normal)
-            if (!next.gap.isFinite()) return null
-            if (!next.solid) continue
-            val outward = nextVelocity.dot(next.normal)
-            val clearance = next.gap + outward * dt
-            // Remove the closing speed, even for a fast fall. Only penetration recovery adds
-            // separating speed (at most 2 m/s); the drive budget must never clip a collision.
-            val constraint = CompatRules.correction(clearance, outward, dt)
-            if (constraint > reaction) {
-                reaction = constraint
-                axis = next.normal
-            }
-        }
-        return if (reaction == .0) proposed else proposed.subtract(axis.scale(reaction))
     }
 
     // Reserve gate braking before spending the remaining drive budget on lateral pulses.

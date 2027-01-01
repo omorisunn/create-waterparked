@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "equipment",
+  "ingredients": [
+    {"item": "create:brass_sheet"},
+    {"item": "create:cogwheel"},
+    {"item": "minecraft:glass_pane"},
+    {"item": "minecraft:redstone"},
+    {"item": "minecraft:string"}
+  ],
+  "result": {"id": "create_waterparked:brass_depth_gauge", "count": 1}
+}

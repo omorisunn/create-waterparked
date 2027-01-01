@@ -1,0 +1,143 @@
+{
+  "credit": "Create: Waterparked",
+  "textures": {
+    "0": "create_waterparked:block/brass_water_blaster",
+    "particle": "create_waterparked:block/brass_water_blaster",
+    "housing": "create_waterparked:block/blaster/housing",
+    "glass": "create_waterparked:block/blaster/empty"
+  },
+  "display": {
+    "gui": {
+      "rotation": [
+        25,
+        135,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.74,
+        0.74,
+        0.74
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        1,
+        1
+      ],
+      "scale": [
+        0.72,
+        0.72,
+        0.72
+      ]
+    },
+    "firstperson_lefthand": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        1,
+        1
+      ],
+      "scale": [
+        0.72,
+        0.72,
+        0.72
+      ]
+    },
+    "thirdperson_righthand": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        2,
+        1
+      ],
+      "scale": [
+        0.75,
+        0.75,
+        0.75
+      ]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        2,
+        1
+      ],
+      "scale": [
+        0.75,
+        0.75,
+        0.75
+      ]
+    },
+    "ground": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        2,
+        0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    },
+    "fixed": {
+      "rotation": [
+        0,
+        90,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.88,
+        0.88,
+        0.88
+      ]
+    }
+  },
+  "elements": [
+    {"name": "flared nozzle", "from": [5.5, 5.5, 0.5], "to": [10.5, 10.5, 1.5], "faces": {"north": {"texture": "#0", "uv": [12.0, 3.0, 14.5, 5.5]}, "south": {"texture": "#0", "uv": [6.0, 3.5, 8.5, 6.0]}, "east": {"texture": "#0", "uv": [6.0, 3.5, 6.5, 6.0]}, "west": {"texture": "#0", "uv": [6.0, 3.5, 6.5, 6.0]}, "up": {"texture": "#0", "uv": [6.0, 4.0, 8.5, 4.5]}, "down": {"texture": "#0", "uv": [6.0, 5.5, 8.5, 6.0]}}},
+    {"name": "delivery pipe", "from": [6, 6.0, 1.5], "to": [10, 10.0, 6.5], "faces": {"east": {"texture": "#0", "uv": [13.5, 5.5, 16.0, 7.5]}, "west": {"texture": "#0", "uv": [3.5, 6.5, 6.0, 8.5]}, "up": {"texture": "#0", "uv": [6.0, 7.5, 8.0, 10.0]}, "down": {"texture": "#0", "uv": [8.0, 7.5, 10.0, 10.0]}}},
+    {"from": [5.5, 5, 6.5], "to": [10.5, 11, 14.5], "faces": {"north": {"texture": "#housing", "uv": [8, 0, 13, 6]}, "east": {"texture": "#housing", "uv": [0, 0, 8, 6]}, "south": {"texture": "#housing", "uv": [8, 6, 13, 12]}, "west": {"texture": "#housing", "uv": [0, 0, 8, 6]}, "up": {"texture": "#housing", "uv": [0, 7, 5, 15]}, "down": {"texture": "#housing", "uv": [0, 7, 5, 15]}}, "name": "receiver"},
+    {"from": [4.5, 5.5, 8.5], "to": [11.5, 10.5, 13.5], "faces": {"north": {"texture": "#housing", "uv": [0, 0, 7, 5]}, "east": {"texture": "#0", "uv": [11, 5.5, 13.5, 8]}, "south": {"texture": "#housing", "uv": [0, 0, 7, 5]}, "west": {"texture": "#0", "uv": [11, 5.5, 13.5, 8]}, "up": {"texture": "#housing", "uv": [0, 0, 7, 5]}, "down": {"texture": "#housing", "uv": [0, 0, 7, 5]}}, "name": "gauge"},
+    {"from": [6, 11, 5.5], "to": [10, 15, 14.5], "faces": {"north": {"texture": "#glass", "uv": [10, 0, 14, 4]}, "east": {"texture": "#glass", "uv": [0, 0, 9, 4]}, "south": {"texture": "#glass", "uv": [10, 0, 14, 4]}, "west": {"texture": "#glass", "uv": [0, 0, 9, 4]}, "up": {"texture": "#glass", "uv": [0, 5, 4, 14]}, "down": {"texture": "#housing", "uv": [0, 7, 4, 16]}}, "name": "reservoir"},
+    {"name": "fill screw", "from": [7, 15.0, 9], "to": [9, 16.0, 11], "faces": {"north": {"texture": "#0", "uv": [12.0, 1.5, 13.0, 2.0]}, "south": {"texture": "#0", "uv": [12.0, 1.5, 13.0, 2.0]}, "east": {"texture": "#0", "uv": [12.0, 1.5, 13.0, 2.0]}, "west": {"texture": "#0", "uv": [12.0, 1.5, 13.0, 2.0]}, "up": {"texture": "#0", "uv": [12.0, 0.5, 13.0, 1.5]}}},
+    {"name": "pump slide", "from": [6.5, 4.0, 2.5], "to": [9.5, 6.0, 6.5], "faces": {"north": {"texture": "#0", "uv": [14.5, 4.0, 16.0, 5.0]}, "south": {"texture": "#0", "uv": [14.5, 4.0, 16.0, 5.0]}, "east": {"texture": "#0", "uv": [4.0, 8.5, 6.0, 9.5]}, "west": {"texture": "#0", "uv": [4.0, 9.5, 6.0, 10.5]}, "down": {"texture": "#0", "uv": [14.5, 0.0, 16.0, 2.0]}}},
+    {"from": [7.5, 3, 6.5], "to": [8.5, 4, 10.5], "faces": {"north": {"texture": "#housing", "uv": [5, 13, 6, 14]}, "east": {"texture": "#housing", "uv": [5, 13, 9, 14]}, "west": {"texture": "#housing", "uv": [5, 13, 9, 14]}, "up": {"texture": "#housing", "uv": [8, 12, 9, 16]}, "down": {"texture": "#housing", "uv": [7, 12, 8, 16]}}, "name": "trigger guard"},
+    {"from": [7.5, 4, 6.5], "to": [8.5, 5, 7.5], "faces": {"north": {"texture": "#housing", "uv": [14, 9, 15, 10]}, "east": {"texture": "#housing", "uv": [14, 9, 15, 10]}, "south": {"texture": "#housing", "uv": [14, 9, 15, 10]}, "west": {"texture": "#housing", "uv": [14, 9, 15, 10]}}, "name": "guard post"},
+    {"name": "trigger", "from": [7.5, 4.0, 8], "to": [8.5, 5.0, 9], "faces": {"north": {"texture": "#0", "uv": [14.0, 3.5, 14.5, 4.0]}, "south": {"texture": "#0", "uv": [14.0, 3.5, 14.5, 4.0]}, "east": {"texture": "#0", "uv": [14.0, 3.5, 14.5, 4.0]}, "west": {"texture": "#0", "uv": [14.0, 3.5, 14.5, 4.0]}}},
+    {"from": [6.5, 0, 9.5], "to": [9.5, 5, 12.5], "faces": {"north": {"texture": "#housing", "uv": [13, 0, 16, 5]}, "east": {"texture": "#housing", "uv": [13, 0, 16, 5]}, "south": {"texture": "#housing", "uv": [13, 0, 16, 5]}, "west": {"texture": "#housing", "uv": [13, 0, 16, 5]}, "down": {"texture": "#housing", "uv": [13, 5, 16, 8]}}, "rotation": {"axis": "x", "angle": -22.5, "origin": [8, 5, 9.5]}, "name": "walnut grip"}
+  ]
+}

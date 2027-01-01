@@ -39,6 +39,7 @@ object ModConfig {
     lateinit var SLIDE_MAX_TRAJECTORY_BLOCKS: ModConfigSpec.DoubleValue
     lateinit var SLIDE_CANCEL_COOLDOWN_TICKS: ModConfigSpec.IntValue
     lateinit var SUB_LEVEL_SLIDE: ModConfigSpec.BooleanValue
+    val MAX_SLIDE_ATTACHMENT_DISTANCE: ModConfigSpec.IntValue
     val RAGDOLL_ON_SLIDE_EXIT: ModConfigSpec.BooleanValue
     val ENABLE_RAGDOLL_REACTIONS_COMPAT: ModConfigSpec.BooleanValue
     val RAGDOLL_MAX_ACTIVE: ModConfigSpec.IntValue
@@ -46,6 +47,8 @@ object ModConfig {
     lateinit var ACCELERATOR_STRESS_IMPACT: ModConfigSpec.DoubleValue
     lateinit var ACCELERATOR_BASE_SPEED: ModConfigSpec.DoubleValue
     lateinit var ACCELERATOR_REFERENCE_RPM: ModConfigSpec.DoubleValue
+    lateinit var ICE_SHAVER_STRESS_IMPACT: ModConfigSpec.DoubleValue
+    lateinit var CURRENT_JET_STRESS_IMPACT: ModConfigSpec.DoubleValue
     lateinit var ROLLER_CONVEYOR_STRESS_IMPACT: ModConfigSpec.DoubleValue
     lateinit var ROLLER_DECK_MAX_LENGTH: ModConfigSpec.IntValue
     lateinit var ROLLER_DECK_SPEED_LIMIT: ModConfigSpec.DoubleValue
@@ -192,6 +195,11 @@ object ModConfig {
         SERVER_BUILDER.pop()
 
         SERVER_BUILDER.push("slide")
+        MAX_SLIDE_ATTACHMENT_DISTANCE = SERVER_BUILDER
+            .comment("Maximum distance in blocks from a slide attachment base to its mounting point.",
+                "0 keeps each attachment's normal range (8 or 16). Both the base and the slide must be loaded.")
+            .translation("create_waterparked.configuration.maxSlideAttachmentDistance")
+            .defineInRange("maxSlideAttachmentDistance", 64, 0, 1024)
         SLIDE_MAX_TRAJECTORY_BLOCKS = SERVER_BUILDER
             .comment("Maximum total trajectory length for one slide ride, in blocks.")
             .defineInRange("slideMaxTrajectoryBlocks", 1000.0, 50.0, 10000.0)
@@ -204,12 +212,12 @@ object ModConfig {
             .translation("create_waterparked.configuration.ragdollOnSlideExit")
             .define("ragdollOnSlideExit", true)
         ENABLE_RAGDOLL_REACTIONS_COMPAT = SERVER_BUILDER
-            .comment("Enable Ragdoll Reactions Compat (Beta). Requires compatible Ragdoll Reactions and Sable Player Ragdoll.",
-                "Applies to eligible players entering naturally or launching from a grab bar. May increase physics load.")
+            .comment("Request Sable Player Ragdoll on each slide entry, independently of automatic reaction cooldowns.",
+                "Also applies to grab bars. Retry busy entrances briefly while the normal ride continues.")
             .translation("create_waterparked.configuration.enableRagdollReactionsCompat")
-            .define("enableRagdollReactionsCompat", false)
+            .define("enableRagdollReactionsCompat", true)
         RAGDOLL_MAX_ACTIVE = SERVER_BUILDER
-            .comment("Server-wide limit including ragdolls waiting for a seat. At most one new launch per tick. Extra players slide normally.")
+            .comment("Server-wide limit including ragdolls waiting for a seat. At most one new launch per tick. A busy entrance retries during the first second of the ride.")
             .translation("create_waterparked.configuration.ragdollMaxActive")
             .defineInRange("ragdollMaxActive", 8, 1, 8)
         // heavy feature: on for singleplayer, off for dedicated servers
@@ -233,6 +241,18 @@ object ModConfig {
         ACCELERATOR_REFERENCE_RPM = SERVER_BUILDER
             .comment("RPM at which a slide accelerator adds its base speed; faster rotation scales up linearly.")
             .defineInRange("acceleratorReferenceRpm", 16.0, 1.0, 256.0)
+        SERVER_BUILDER.pop()
+
+        SERVER_BUILDER.push("ice_shaver")
+        ICE_SHAVER_STRESS_IMPACT = SERVER_BUILDER
+            .comment("Stress units per RPM consumed by a brass ice shaver.")
+            .defineInRange("iceShaverStressImpact", 2.0, 0.0, 64.0)
+        SERVER_BUILDER.pop()
+
+        SERVER_BUILDER.push("current_jet")
+        CURRENT_JET_STRESS_IMPACT = SERVER_BUILDER
+            .comment("Stress units per RPM consumed by a brass current jet.")
+            .defineInRange("currentJetStressImpact", 2.0, 0.0, 64.0)
         SERVER_BUILDER.pop()
 
         SERVER_BUILDER.push("roller_conveyor")
@@ -261,7 +281,7 @@ object ModConfig {
             .defineListAllowEmpty("carryExemptEntities", emptyList<String>(), null, Predicate { it is String })
         ROLLER_DECK_SYNC_INTERVAL = SERVER_BUILDER
             .comment(
-                "Ticks between two authoritative keyframes of a deck's loads. Every real event still syncs at once; the path a client plays back covers two intervals of samples, so this is capped at 40 ticks and every supported setting keeps the whole window covered. A client plays half a window behind the anchor (about a second of phase at the default); a quarter window is snappier."
+                "Ticks between authoritative load positions. Entries, exits and holds also send updates. Clients simulate motion between updates and smooth small position corrections."
             )
             .defineInRange("deckSyncIntervalTicks", 20, 5, 40)
         ROLLER_DECK_CORRECTION_THRESHOLD = SERVER_BUILDER
@@ -292,20 +312,10 @@ object ModConfig {
         SERVER_SPEC = SERVER_BUILDER.build()
     }
 
-// a never-loaded spec (corrupt or unreadable config file) used to crash with
-// IllegalStateException on the first read; degrade to defaults instead
-    private var warnedUnloadedSpec = false
-
-    private fun <T> ModConfigSpec.ConfigValue<T>.safeGet(spec: ModConfigSpec): T {
-        if (spec.isLoaded) return get()
-        if (!warnedUnloadedSpec) {
-            warnedUnloadedSpec = true
-            net.omori_sunny.create_waterparked.CreateWaterparked.LOGGER.warn(
-                "[create_waterparked] a config spec is not loaded (corrupt or unreadable create_waterparked config file?); using built-in defaults"
-            )
-        }
-        return getDefault()
-    }
+    // Items and block defaults can read the specs during registration, before a world
+    // or its server config exists. NeoForge reports actual configuration load errors.
+    private fun <T> ModConfigSpec.ConfigValue<T>.safeGet(spec: ModConfigSpec): T =
+        if (spec.isLoaded) get() else getDefault()
 
     fun defaultSlideRadius(): Float = clampSlideRadius(DEFAULT_SLIDE_RADIUS.safeGet(SPEC).toFloat())
 
@@ -363,6 +373,8 @@ object ModConfig {
     fun cargoMaxPerDimension(): Int = CARGO_MAX_PER_DIMENSION.safeGet(SERVER_SPEC)
     fun cargoTransferIntervalTicks(): Int = CARGO_TRANSFER_INTERVAL.safeGet(SERVER_SPEC)
 
+    fun maxSlideAttachmentDistance(): Int = MAX_SLIDE_ATTACHMENT_DISTANCE.safeGet(SERVER_SPEC).coerceIn(0, 1024)
+
     fun slideMaxTrajectoryBlocks(): Double = SLIDE_MAX_TRAJECTORY_BLOCKS.safeGet(SERVER_SPEC).coerceIn(50.0, 10000.0)
 
     fun slideCancelCooldownTicks(): Int = SLIDE_CANCEL_COOLDOWN_TICKS.safeGet(SERVER_SPEC).coerceIn(0, 200)
@@ -376,6 +388,12 @@ object ModConfig {
 
     fun acceleratorStressImpact(): Double =
         ACCELERATOR_STRESS_IMPACT.safeGet(SERVER_SPEC).coerceIn(0.0, 64.0)
+
+    fun iceShaverStressImpact(): Double =
+        ICE_SHAVER_STRESS_IMPACT.safeGet(SERVER_SPEC).coerceIn(0.0, 64.0)
+
+    fun currentJetStressImpact(): Double =
+        CURRENT_JET_STRESS_IMPACT.safeGet(SERVER_SPEC).coerceIn(0.0, 64.0)
 
     fun rollerConveyorStressImpact(): Double =
         ROLLER_CONVEYOR_STRESS_IMPACT.safeGet(SERVER_SPEC).coerceIn(0.0, 64.0)

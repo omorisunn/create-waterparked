@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "F F",
+    "NLN",
+    "P P"
+  ],
+  "key": {
+    "F": {
+      "tag": "minecraft:small_flowers"
+    },
+    "N": {
+      "item": "create:brass_nugget"
+    },
+    "L": {
+      "item": "create_waterparked:brass_pool_lamp"
+    },
+    "P": {
+      "item": "minecraft:lily_pad"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:floating_lotus_lantern",
+    "count": 2
+  }
+}

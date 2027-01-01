@@ -1,0 +1,87 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "signal": "create_waterparked:block/pool/queue/signals",
+    "particle": "#signal"
+  },
+  "elements": [
+    {
+      "name": "lane status",
+      "from": [
+        0,
+        12,
+        5.5
+      ],
+      "to": [
+        3,
+        15,
+        10.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#signal",
+          "uv": [
+            4,
+            12,
+            7,
+            15
+          ],
+          "neoforge_data": {
+            "block_light": 13
+          }
+        },
+        "south": {
+          "texture": "#signal",
+          "uv": [
+            4,
+            12,
+            7,
+            15
+          ],
+          "neoforge_data": {
+            "block_light": 13
+          }
+        }
+      }
+    },
+    {
+      "name": "lane status",
+      "from": [
+        13,
+        12,
+        5.5
+      ],
+      "to": [
+        16,
+        15,
+        10.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#signal",
+          "uv": [
+            4,
+            12,
+            7,
+            15
+          ],
+          "neoforge_data": {
+            "block_light": 13
+          }
+        },
+        "south": {
+          "texture": "#signal",
+          "uv": [
+            4,
+            12,
+            7,
+            15
+          ],
+          "neoforge_data": {
+            "block_light": 13
+          }
+        }
+      }
+    }
+  ]
+}

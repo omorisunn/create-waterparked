@@ -1,0 +1,11 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "create_waterparked:block/pool/dock/crew",
+    "canvas": "create_waterparked:block/pool/dock/crew"
+  },
+  "elements": [
+    {"from": [3, 14, 5], "to": [13, 16, 9], "faces": {"north": {"texture": "#canvas", "uv": [0, 10, 10, 12]}, "east": {"texture": "#canvas", "uv": [0, 12, 4, 14]}, "south": {"texture": "#canvas", "uv": [0, 8, 10, 10]}, "west": {"texture": "#canvas", "uv": [0, 12, 4, 14]}, "up": {"texture": "#canvas", "uv": [0, 0, 10, 4], "cullface": "up"}}},
+    {"from": [3, 14, 10], "to": [13, 16, 14], "faces": {"north": {"texture": "#canvas", "uv": [0, 10, 10, 12]}, "east": {"texture": "#canvas", "uv": [0, 12, 4, 14]}, "south": {"texture": "#canvas", "uv": [0, 8, 10, 10]}, "west": {"texture": "#canvas", "uv": [0, 12, 4, 14]}, "up": {"texture": "#canvas", "uv": [0, 4, 10, 8], "cullface": "up"}}}
+  ]
+}

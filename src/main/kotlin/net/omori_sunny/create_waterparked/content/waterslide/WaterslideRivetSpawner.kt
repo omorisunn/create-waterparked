@@ -8,7 +8,6 @@ import dev.ryanhcode.sable.companion.math.Pose3d
 import dev.ryanhcode.sable.sublevel.ServerSubLevel
 import dev.silvergold.simulatedcoasters.rivet.RivetHostKey
 import dev.silvergold.simulatedcoasters.rivet.RivetPlacement
-import dev.silvergold.simulatedcoasters.track.CoasterBezierRailFrames
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.server.level.ServerLevel
@@ -16,6 +15,7 @@ import net.minecraft.util.Mth
 import net.minecraft.world.phys.Vec3
 import net.omori_sunny.create_waterparked.config.ModConfig
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
+import net.omori_sunny.create_waterparked.game.physics.initializeWorldBounds
 import org.joml.Matrix3d
 import org.joml.Quaterniond
 import org.joml.Vector3d
@@ -36,7 +36,7 @@ object WaterslideRivetSpawner {
         angle: Float
     ): Triple<Vec3, Vec3, Vec3>? {
         val spine = curve.getPosition(t.toDouble())
-        val tangent = CoasterBezierRailFrames.unitTangentAt(curve, t).normalize()
+        val tangent = SlideCurveGeometry.unitTangentAt(curve, t)
         val (lateral, up) = SlideCurveGeometry.stableFrame(tangent)
         if (lateral.lengthSqr() < 1.0E-12 || up.lengthSqr() < 1.0E-12) return null
         val rad = Math.toRadians(angle.toDouble())
@@ -111,6 +111,7 @@ object WaterslideRivetSpawner {
             // so the per-tick wall teleport is the sole holder
             be.removeWorldLock()
             sub.updateMergedMassData(1.0f)
+            sub.initializeWorldBounds()
             return sub
         } catch (e: Exception) {
             sub.markRemoved()
@@ -210,7 +211,7 @@ object WaterslideRivetSpawner {
                 SlideCurveGeometry.radiusAt(level, host),
                 SlideCurveGeometry.radiusAt(level, peer)).toDouble()
         }.getOrDefault(1.0)
-        val tangent = CoasterBezierRailFrames.unitTangentAt(curve, t).normalize()
+        val tangent = SlideCurveGeometry.unitTangentAt(curve, t)
         val frame = SlideCurveGeometry.stableFrame(tangent)
         val rad = Math.toRadians(angle.toDouble())
         val radial = frame.first.scale(Math.cos(rad)).add(frame.second.scale(Math.sin(rad)))
@@ -221,7 +222,7 @@ object WaterslideRivetSpawner {
                     ?.plot?.embeddedLevelAccessor?.getBlockEntity(BlockPos.ZERO)
             }.getOrNull() as? WaterslideRivetBlockEntity ?: continue
             if (be.hostPos() != host || be.curvePeer != peer) continue
-            val otherTangent = CoasterBezierRailFrames.unitTangentAt(curve, be.curveT).normalize()
+            val otherTangent = SlideCurveGeometry.unitTangentAt(curve, be.curveT)
             val otherFrame = SlideCurveGeometry.stableFrame(otherTangent)
             val otherRad = Math.toRadians(be.wallAngle.toDouble())
             val otherRadius = Mth.lerp(be.curveT,

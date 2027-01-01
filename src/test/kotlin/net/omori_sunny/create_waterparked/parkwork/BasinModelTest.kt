@@ -2,6 +2,7 @@ package net.omori_sunny.create_waterparked.parkwork
 
 import com.google.gson.JsonParser
 import net.omori_sunny.create_waterparked.client.parkwork.BasinGeometry
+import net.omori_sunny.create_waterparked.client.parkwork.BasinGeometry.Paint
 import java.io.File
 import javax.imageio.ImageIO
 import kotlin.math.abs
@@ -10,23 +11,39 @@ object BasinModelTest {
     private val assets = File("src/main/resources/assets/create_waterparked")
     private fun json(path: String) = assets.resolve("$path.json").reader().use { JsonParser.parseReader(it).asJsonObject }
 
+    private val atlas = ImageIO.read(assets.resolve("textures/block/parkwork/basin.png"))
+
     // Independent reference solid. Index faces by their occupied pixel AND outward normal.
     private class Surface(val width: Int, val depth: Int, val drain: Boolean) {
         private val pixels = IntArray(width * depth * 16)
         private fun index(x: Int, y: Int, z: Int) = x + width * (z + depth * y)
         private val normals = listOf("west", "east", "down", "up", "north", "south")
+        private val grate = BooleanArray(width * depth)
+
         private fun solid(x: Int, y: Int, z: Int): Boolean {
             if (x !in 0 until width || y !in 0..15 || z !in 0 until depth) return false
-            if (y < 4 || x < 2 || x >= width - 2 || z < 2 || z >= depth - 2) return true
-            if (!drain) return false
-            val beam = if (depth == 32) z in 13..14 else z % 16 in 5..6
-            return (y == 12 && beam) || (y in 13..14 && x % 8 in listOf(1, 3, 4, 6))
+            return y < 4 || x < 2 || x >= width - 2 || z < 2 || z >= depth - 2
         }
-        fun add(name: String, lo: IntArray, hi: IntArray) {
+
+        fun add(name: String, lo: IntArray, hi: IntArray, uv: FloatArray) {
             val side = normals.indexOf(name)
             val axis = side / 2
             check(side >= 0 && (0..2).all { it == axis || hi[it] > lo[it] })
             if (side % 2 == 1) lo[axis] = hi[axis] - 1 else hi[axis] = lo[axis] + 1
+            if (drain && name == "up" && hi[1] == 15) {
+                // Validate every sampled texel in world coordinates. A half-cell
+                // seam must not shift the grid or close a hole over the water.
+                for (x in lo[0] until hi[0]) for (z in lo[2] until hi[2]) {
+                    val index = x + z*width
+                    check(!grate[index]) { "overlapping drain plates at $x,$z" }
+                    grate[index] = true
+                    val u = (uv[0]*4).toInt() + x - lo[0]
+                    val v = (uv[1]*4).toInt() + z - lo[2]
+                    val slot = (x+1)%4 < 2 && (z+1)%4 < 2
+                    check(atlas.getRGB(u,v) ushr 24 == if (slot) 0 else 255) { "misaligned slot at $x,$z" }
+                }
+                return
+            }
             for (x in lo[0] until hi[0]) for (y in lo[1] until hi[1]) for (z in lo[2] until hi[2]) {
                 val k = index(x, y, z)
                 val mask = 1 shl side
@@ -35,6 +52,10 @@ object BasinModelTest {
             }
         }
         fun verify() {
+            for (x in 0 until width) for (z in 0 until depth) {
+                val inside = x in 2 until width-2 && z in 2 until depth-2
+                check(grate[x + z*width] == (inside && drain)) { "incorrect drain plate at $x,$z" }
+            }
             for (x in 0 until width) for (y in 0..15) for (z in 0 until depth) {
                 val mask = pixels[index(x, y, z)]
                 val occupied = solid(x, y, z)
@@ -78,7 +99,7 @@ object BasinModelTest {
                     check(uv.all { it in 0f..16f } && (uv[2] - uv[0]) * 4 == dx.toFloat() && (uv[3] - uv[1]) * 4 == dy.toFloat()) { "stretched $q" }
                     val lo = intArrayOf(q.x0 + x, q.y0, q.z0 + z)
                     val hi = intArrayOf(q.x1 + x, q.y1, q.z1 + z)
-                    surface.add(name, lo, hi)
+                    surface.add(name, lo, hi, uv)
                     result += "$name ${lo.toList()} ${hi.toList()} ${uv.toList()}"
                 }
             }
@@ -105,6 +126,10 @@ object BasinModelTest {
         val min = 8 - 8 * size
         val max = 8 + 8 * size
         val parts = body["elements"].asJsonArray
+        if (id.startsWith("return_drain")) {
+            check(body["render_type"].asString == "minecraft:cutout_mipped")
+            check(parts.size() <= 63)
+        }
         if (cornerAnchor) {
             // The two-block trough uses the NW corner in the world, but the centre when held or dropped.
             val aligned = block["elements"].asJsonArray
@@ -131,9 +156,9 @@ object BasinModelTest {
             fun point(key: String) = IntArray(3) { a -> part.asJsonObject[key].asJsonArray[a].asInt - if (a == 1) 0 else min }
             for ((name, data) in part.asJsonObject["faces"].asJsonObject.entrySet()) {
                 val lo = point("from"); val hi = point("to")
-                surface.add(name, lo, hi)
                 check(data.asJsonObject["texture"].asString == "#basin")
                 val uv = data.asJsonObject["uv"].asJsonArray.map { it.asFloat }
+                surface.add(name, lo, hi, uv.toFloatArray())
                 faces += "$name ${lo.toList()} ${hi.toList()} $uv"
             }
         }
@@ -143,7 +168,33 @@ object BasinModelTest {
         check(texture?.asString == "create_waterparked:block/parkwork/basin") { "$id is not using the enamel basin atlas" }
     }
 
+    private fun flumeControls() {
+        fun gold(paint: Paint, x: Int, y: Int): Boolean {
+            val rgb = atlas.getRGB(16*(paint.ordinal%4)+x,16*(paint.ordinal/4)+y)
+            return (rgb shr 16 and 255) > 180 && (rgb shr 8 and 255) > 145 && (rgb and 255) < 180
+        }
+
+        // The floor arrow points north in the unrotated model. The matching
+        // marker on the north rim stays above water even with a closed valve.
+        check(gold(Paint.FLOW,7,4) && gold(Paint.FLOW,4,7) && !gold(Paint.FLOW,4,11))
+        for (paint in listOf(Paint.RIM,Paint.LATCH)) {
+            check(gold(paint,7,0) && gold(paint,6,1) && !gold(paint,7,15))
+        }
+        // A closed port is crossed out on both sides. The shape should still
+        // be distinguishable without relying on the red band.
+        for (paint in listOf(Paint.SHUT, Paint.STOP)) for (x in 5..10) for (y in 5..10) {
+            check(gold(paint,x,y) == (x == y || x + y == 15))
+            check(!gold(Paint.SIDE,x,y))
+        }
+        for (side in BasinGeometry.Side.entries.filter { it.bit != 0 }) {
+            val shell = BasinGeometry(false,true,0,16,0,16,15,side.bit).faces()
+            check(shell.single { it.paint == Paint.SHUT }.side == side)
+            check(shell.count { it.paint == Paint.LATCH } == 1 && shell.count { it.paint == Paint.STOP } == 1)
+        }
+    }
+
     fun run() {
+        flumeControls()
         for ((i, name) in listOf("medium", "large", "jumbo").withIndex()) {
             staticModel("return_drain_$name", i + 1)
             staticModel("flume_$name", i + 1)
@@ -158,9 +209,11 @@ object BasinModelTest {
             check(cell["elements"].asJsonArray.size() == 0)
             check(cell["textures"].asJsonObject["particle"].asString == "create_waterparked:block/parkwork/basin")
         }
-        val atlas = ImageIO.read(assets.resolve("textures/block/parkwork/basin.png"))
         check(atlas.width == 64 && atlas.height == 64)
-        println("PASS: 6 centred basin items match tiled shells; 12 extensions, 2 half-slice joins, 16 valve masks, UV scale and normals")
+        for (x in 0 until 64) for (y in 0 until 64) {
+            if (x >= 16 || y < 48) check(atlas.getRGB(x,y) ushr 24 == 255) { "stray hole outside the grate" }
+        }
+        println("PASS: 6 centred basin items match tiled shells; 12 extensions, 2 half-slice joins, 16 valve masks, grate slots, UV scale and normals")
     }
 
     @JvmStatic fun main(args: Array<String>) = run()

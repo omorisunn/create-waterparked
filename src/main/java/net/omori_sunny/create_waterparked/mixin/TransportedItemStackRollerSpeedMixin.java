@@ -3,14 +3,12 @@ package net.omori_sunny.create_waterparked.mixin;
 import com.simibubi.create.content.kinetics.belt.transport.TransportedItemStack;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.world.item.ItemStack;
 import net.omori_sunny.create_waterparked.content.roller.RollerMomentum;
 import net.omori_sunny.create_waterparked.content.roller.RollerMomentumAccess;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 // the roller deck stores one landing speed per item, travelling in Create's own item nbt so the client mirrors it
@@ -18,15 +16,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class TransportedItemStackRollerSpeedMixin implements RollerMomentumAccess {
 
     @Unique
-    private float waterparked$rollerSpeed;
+    private float waterparked$rollerSpeed = RollerMomentum.NO_LANDING;
 
     @Unique
     private int waterparked$deckLane;
-
-    @Inject(method = "<init>(Lnet/minecraft/world/item/ItemStack;)V", at = @At("TAIL"))
-    private void waterparked$landingSpeed(ItemStack stack, CallbackInfo ci) {
-        waterparked$rollerSpeed = RollerMomentum.release();
-    }
 
     @Inject(method = "getSimilar()Lcom/simibubi/create/content/kinetics/belt/transport/TransportedItemStack;", at = @At("RETURN"))
     private void waterparked$copySpeed(CallbackInfoReturnable<TransportedItemStack> cir) {
@@ -69,7 +62,7 @@ public abstract class TransportedItemStackRollerSpeedMixin implements RollerMome
     @Override
     @Unique
     public void waterparked$setRollerSpeed(float speed) {
-        waterparked$rollerSpeed = speed;
+        waterparked$rollerSpeed = Float.isFinite(speed) ? speed : RollerMomentum.NO_LANDING;
     }
 
     @Override

@@ -1,0 +1,55 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#hardware",
+    "hardware": "create_waterparked:block/pool/terrace/hardware"
+  },
+  "elements": [
+    {
+      "name": "ridge beam",
+      "from": [0,0,5],
+      "to": [16,7,11],
+      "faces": {
+        "north": {"uv": [6,11.5,14,15], "texture": "#hardware"},
+        "east": {"uv": [5.5,1.5,8.5,5], "texture": "#hardware", "cullface": "east"},
+        "south": {"uv": [6,11.5,14,15], "texture": "#hardware"},
+        "west": {"uv": [5.5,1.5,8.5,5], "texture": "#hardware", "cullface": "west"},
+        "down": {"uv": [6,6.5,14,9.5], "texture": "#hardware", "cullface": "down"}
+      }
+    },
+    {
+      "name": "north lip",
+      "from": [0,7,0],
+      "to": [16,10,5],
+      "faces": {
+        "north": {"uv": [6,7.5,14,9], "texture": "#hardware", "cullface": "north"},
+        "east": {"uv": [9,7.5,11.5,9], "texture": "#hardware", "cullface": "east"},
+        "west": {"uv": [9,7.5,11.5,9], "texture": "#hardware", "cullface": "west"},
+        "up": {"uv": [6,12,14,14.5], "texture": "#hardware"},
+        "down": {"uv": [6,7,14,9.5], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "crown",
+      "from": [0,7,5],
+      "to": [16,10,11],
+      "faces": {
+        "east": {"uv": [8.5,7.5,11.5,9], "texture": "#hardware", "cullface": "east"},
+        "west": {"uv": [8.5,7.5,11.5,9], "texture": "#hardware", "cullface": "west"},
+        "up": {"uv": [6,6.5,14,9.5], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "south lip",
+      "from": [0,7,11],
+      "to": [16,10,16],
+      "faces": {
+        "east": {"uv": [9,7.5,11.5,9], "texture": "#hardware", "cullface": "east"},
+        "south": {"uv": [6,7.5,14,9], "texture": "#hardware", "cullface": "south"},
+        "west": {"uv": [9,7.5,11.5,9], "texture": "#hardware", "cullface": "west"},
+        "up": {"uv": [6,12,14,14.5], "texture": "#hardware"},
+        "down": {"uv": [6,7,14,9.5], "texture": "#hardware"}
+      }
+    }
+  ]
+}

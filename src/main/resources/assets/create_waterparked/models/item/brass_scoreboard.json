@@ -1,0 +1,25 @@
+{
+  "parent": "create_waterparked:block/pool/brass_scoreboard",
+  "textures": {
+    "panel": "create_waterparked:block/pool/scoreboard/podium"
+  },
+  "display": {
+    "gui": {
+      "rotation": [
+        16,
+        205,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.86,
+        0.86,
+        0.86
+      ]
+    }
+  }
+}

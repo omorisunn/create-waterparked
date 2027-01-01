@@ -1,6 +1,7 @@
 package net.omori_sunny.create_waterparked.client.particle
 
 import com.mojang.blaze3d.systems.RenderSystem
+import net.omori_sunny.create_waterparked.game.flow.solver.FlowMath
 import com.mojang.blaze3d.vertex.Tesselator
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.particle.ParticleProvider
@@ -32,7 +33,11 @@ class WaterslideSplashParticle private constructor(
     init {
         setSprite(sprites.get(0, SplashFrames.frameCount(variant)-1)); lifetime = if (variant == MIST) 9 else 13
         gravity = if (variant == MIST) 0f else .65f
-        friction = if (variant == MIST) .78f else .95f
+        friction = when (variant) {
+            MIST -> FlowMath.sprayRetention(.78).toFloat()
+            DROP, FOAM -> FlowMath.sprayRetention(.95).toFloat()
+            else -> .95f
+        }
         hasPhysics = true; xd = vx; yd = vy; zd = vz
         quadSize = if (variant == MIST) .09f else .04f
         setColor(1f, 1f, 1f)

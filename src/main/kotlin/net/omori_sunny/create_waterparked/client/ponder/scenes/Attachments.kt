@@ -38,6 +38,7 @@ internal fun Story.mount(pos: BlockPos, name: String, a: BlockPos, b: BlockPos, 
 }
 
 internal fun Story.attachments() {
+    if (lesson == A12) return slidePortals()
     val grab = lesson == A4
     val a = if (grab) entry else BlockPos(1,1,13)
     val b = if (grab) exit else BlockPos(13,1,1)
@@ -48,7 +49,7 @@ internal fun Story.attachments() {
     show(a);show(b)
     if (grab) show(BlockPos(1,1,5),BlockPos(3,3,7))
     val name = component.removeSuffix("_attachment")
-    fun bind() = mount(hub,name,a,b,if (grab) 0f else .5f,name.startsWith("slide_"))
+    fun bind() = mount(hub,name,a,b,if (grab) 0f else .5f,name == "slide_injector" || name == "slide_extractor")
     fun data(edit: CompoundTag.() -> Unit) = world.modifyBlockEntity(hub,SlideAttachmentBlockEntity::class.java) { it.entry?.data?.edit() }
     fun lamp(on: Boolean) {
         world.setBlock(signal,Blocks.REDSTONE_LAMP.defaultBlockState().setValue(BlockStateProperties.LIT,on),false)
@@ -109,6 +110,8 @@ internal fun Story.attachments() {
             beat(hub.center()) { world.setKineticSpeed(util.select().fromTo(hub,hub.south()),-64f);data { putFloat("AccelRate",-8f) };ride(rider,a,b,.8,.23,34) }
             beat(wall) { data { putFloat("AccelDir",35f) };line(wall,wall.add(1.5,.8,-.5),GREEN);remove(rider) }
         }
+        A5, A6, A7, A8, A9, A10 -> instrument(a, b, hub, wall)
+        A11 -> refill(a, b, hub, wall)
         A4 -> {
             beat(wall) { click(wall,item("grab_bar_attachment"));bind();line(wall,hub.center());lamp(false);show(signal) }
             val player = rider(mouth.add(-1.2,0.0,0.0))

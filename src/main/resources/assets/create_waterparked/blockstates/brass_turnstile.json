@@ -1,0 +1,52 @@
+{
+  "variants": {
+    "facing=north,open=false": {
+      "model": "create_waterparked:block/entry/brass_turnstile",
+      "y": 0
+    },
+    "facing=north,open=true,powered=false": {
+      "model": "create_waterparked:block/entry/brass_turnstile_open",
+      "y": 0
+    },
+    "facing=north,open=true,powered=true": {
+      "model": "create_waterparked:block/entry/brass_turnstile_bypass",
+      "y": 0
+    },
+    "facing=east,open=false": {
+      "model": "create_waterparked:block/entry/brass_turnstile",
+      "y": 90
+    },
+    "facing=east,open=true,powered=false": {
+      "model": "create_waterparked:block/entry/brass_turnstile_open",
+      "y": 90
+    },
+    "facing=east,open=true,powered=true": {
+      "model": "create_waterparked:block/entry/brass_turnstile_bypass",
+      "y": 90
+    },
+    "facing=south,open=false": {
+      "model": "create_waterparked:block/entry/brass_turnstile",
+      "y": 180
+    },
+    "facing=south,open=true,powered=false": {
+      "model": "create_waterparked:block/entry/brass_turnstile_open",
+      "y": 180
+    },
+    "facing=south,open=true,powered=true": {
+      "model": "create_waterparked:block/entry/brass_turnstile_bypass",
+      "y": 180
+    },
+    "facing=west,open=false": {
+      "model": "create_waterparked:block/entry/brass_turnstile",
+      "y": 270
+    },
+    "facing=west,open=true,powered=false": {
+      "model": "create_waterparked:block/entry/brass_turnstile_open",
+      "y": 270
+    },
+    "facing=west,open=true,powered=true": {
+      "model": "create_waterparked:block/entry/brass_turnstile_bypass",
+      "y": 270
+    }
+  }
+}

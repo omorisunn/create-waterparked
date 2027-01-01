@@ -1,0 +1,573 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "face": "create_waterparked:block/slide_refill/manifold",
+    "particle": "create:block/copper_casing"
+  },
+  "elements": [
+    {
+      "name": "Brass outlet 1",
+      "from": [
+        6,
+        0,
+        -4.0
+      ],
+      "to": [
+        10,
+        1,
+        0.0
+      ],
+      "faces": {
+        "north": {
+          "texture": "#face",
+          "uv": [
+            10.0,
+            8.0,
+            12.0,
+            8.5
+          ]
+        },
+        "east": {
+          "texture": "#face",
+          "uv": [
+            10.0,
+            8.0,
+            12.0,
+            8.5
+          ]
+        },
+        "south": {
+          "texture": "#face",
+          "uv": [
+            10.0,
+            8.0,
+            12.0,
+            8.5
+          ]
+        },
+        "west": {
+          "texture": "#face",
+          "uv": [
+            10.0,
+            8.0,
+            12.0,
+            8.5
+          ]
+        },
+        "down": {
+          "texture": "#face",
+          "uv": [
+            0.0,
+            8.0,
+            2.0,
+            10.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "Brass outlet 2",
+      "from": [
+        6,
+        0,
+        1.0
+      ],
+      "to": [
+        10,
+        1,
+        5.0
+      ],
+      "faces": {
+        "north": {
+          "texture": "#face",
+          "uv": [
+            10.0,
+            8.0,
+            12.0,
+            8.5
+          ]
+        },
+        "east": {
+          "texture": "#face",
+          "uv": [
+            10.0,
+            8.0,
+            12.0,
+            8.5
+          ]
+        },
+        "south": {
+          "texture": "#face",
+          "uv": [
+            10.0,
+            8.0,
+            12.0,
+            8.5
+          ]
+        },
+        "west": {
+          "texture": "#face",
+          "uv": [
+            10.0,
+            8.0,
+            12.0,
+            8.5
+          ]
+        },
+        "down": {
+          "texture": "#face",
+          "uv": [
+            0.0,
+            8.0,
+            2.0,
+            10.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "Brass outlet 3",
+      "from": [
+        6,
+        0,
+        6.0
+      ],
+      "to": [
+        10,
+        1,
+        10.0
+      ],
+      "faces": {
+        "north": {
+          "texture": "#face",
+          "uv": [
+            10.0,
+            8.0,
+            12.0,
+            8.5
+          ]
+        },
+        "east": {
+          "texture": "#face",
+          "uv": [
+            10.0,
+            8.0,
+            12.0,
+            8.5
+          ]
+        },
+        "south": {
+          "texture": "#face",
+          "uv": [
+            10.0,
+            8.0,
+            12.0,
+            8.5
+          ]
+        },
+        "west": {
+          "texture": "#face",
+          "uv": [
+            10.0,
+            8.0,
+            12.0,
+            8.5
+          ]
+        },
+        "down": {
+          "texture": "#face",
+          "uv": [
+            0.0,
+            8.0,
+            2.0,
+            10.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "Brass outlet 4",
+      "from": [
+        6,
+        0,
+        11.0
+      ],
+      "to": [
+        10,
+        1,
+        15.0
+      ],
+      "faces": {
+        "north": {
+          "texture": "#face",
+          "uv": [
+            10.0,
+            8.0,
+            12.0,
+            8.5
+          ]
+        },
+        "east": {
+          "texture": "#face",
+          "uv": [
+            10.0,
+            8.0,
+            12.0,
+            8.5
+          ]
+        },
+        "south": {
+          "texture": "#face",
+          "uv": [
+            10.0,
+            8.0,
+            12.0,
+            8.5
+          ]
+        },
+        "west": {
+          "texture": "#face",
+          "uv": [
+            10.0,
+            8.0,
+            12.0,
+            8.5
+          ]
+        },
+        "down": {
+          "texture": "#face",
+          "uv": [
+            0.0,
+            8.0,
+            2.0,
+            10.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "Brass outlet 5",
+      "from": [
+        6,
+        0,
+        16.0
+      ],
+      "to": [
+        10,
+        1,
+        20.0
+      ],
+      "faces": {
+        "north": {
+          "texture": "#face",
+          "uv": [
+            10.0,
+            8.0,
+            12.0,
+            8.5
+          ]
+        },
+        "east": {
+          "texture": "#face",
+          "uv": [
+            10.0,
+            8.0,
+            12.0,
+            8.5
+          ]
+        },
+        "south": {
+          "texture": "#face",
+          "uv": [
+            10.0,
+            8.0,
+            12.0,
+            8.5
+          ]
+        },
+        "west": {
+          "texture": "#face",
+          "uv": [
+            10.0,
+            8.0,
+            12.0,
+            8.5
+          ]
+        },
+        "down": {
+          "texture": "#face",
+          "uv": [
+            0.0,
+            8.0,
+            2.0,
+            10.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "Liner",
+      "from": [
+        4.0,
+        1,
+        -5.0
+      ],
+      "to": [
+        12.0,
+        2,
+        8
+      ],
+      "faces": {
+        "north": {
+          "texture": "#face",
+          "uv": [
+            8.0,
+            14.0,
+            12.0,
+            14.5
+          ]
+        },
+        "east": {
+          "texture": "#face",
+          "uv": [
+            8.0,
+            14.0,
+            14.5,
+            14.5
+          ]
+        },
+        "west": {
+          "texture": "#face",
+          "uv": [
+            8.0,
+            14.0,
+            14.5,
+            14.5
+          ]
+        },
+        "down": {
+          "texture": "#face",
+          "uv": [
+            8.0,
+            0.0,
+            12.0,
+            6.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "Copper feed",
+      "from": [
+        4.0,
+        2,
+        -5.0
+      ],
+      "to": [
+        12.0,
+        4,
+        8
+      ],
+      "faces": {
+        "north": {
+          "texture": "#face",
+          "uv": [
+            0.0,
+            12.0,
+            4.0,
+            13.0
+          ]
+        },
+        "east": {
+          "texture": "#face",
+          "uv": [
+            0.0,
+            12.0,
+            6.5,
+            13.0
+          ]
+        },
+        "west": {
+          "texture": "#face",
+          "uv": [
+            0.0,
+            12.0,
+            6.5,
+            13.0
+          ]
+        },
+        "up": {
+          "texture": "#face",
+          "uv": [
+            0.0,
+            0.0,
+            4.0,
+            6.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "Liner",
+      "from": [
+        4.0,
+        1,
+        8
+      ],
+      "to": [
+        12.0,
+        2,
+        21.0
+      ],
+      "faces": {
+        "east": {
+          "texture": "#face",
+          "uv": [
+            8.0,
+            14.0,
+            14.5,
+            14.5
+          ]
+        },
+        "south": {
+          "texture": "#face",
+          "uv": [
+            8.0,
+            14.0,
+            12.0,
+            14.5
+          ]
+        },
+        "west": {
+          "texture": "#face",
+          "uv": [
+            8.0,
+            14.0,
+            14.5,
+            14.5
+          ]
+        },
+        "down": {
+          "texture": "#face",
+          "uv": [
+            8.0,
+            0.0,
+            12.0,
+            6.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "Copper feed",
+      "from": [
+        4.0,
+        2,
+        8
+      ],
+      "to": [
+        12.0,
+        4,
+        21.0
+      ],
+      "faces": {
+        "east": {
+          "texture": "#face",
+          "uv": [
+            0.0,
+            12.0,
+            6.5,
+            13.0
+          ]
+        },
+        "south": {
+          "texture": "#face",
+          "uv": [
+            0.0,
+            12.0,
+            4.0,
+            13.0
+          ]
+        },
+        "west": {
+          "texture": "#face",
+          "uv": [
+            0.0,
+            12.0,
+            6.5,
+            13.0
+          ]
+        },
+        "up": {
+          "texture": "#face",
+          "uv": [
+            0.0,
+            0.0,
+            4.0,
+            6.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "Intake",
+      "from": [
+        6,
+        4,
+        6
+      ],
+      "to": [
+        10,
+        8,
+        10
+      ],
+      "faces": {
+        "north": {
+          "texture": "#face",
+          "uv": [
+            12.0,
+            8.0,
+            14.0,
+            10.0
+          ]
+        },
+        "east": {
+          "texture": "#face",
+          "uv": [
+            12.0,
+            8.0,
+            14.0,
+            10.0
+          ]
+        },
+        "south": {
+          "texture": "#face",
+          "uv": [
+            12.0,
+            8.0,
+            14.0,
+            10.0
+          ]
+        },
+        "west": {
+          "texture": "#face",
+          "uv": [
+            12.0,
+            8.0,
+            14.0,
+            10.0
+          ]
+        },
+        "up": {
+          "texture": "#face",
+          "uv": [
+            8.0,
+            0.0,
+            10.0,
+            2.0
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "lit=false": {
+      "model": "create_waterparked:block/brass_signal_lamp"
+    },
+    "lit=true": {
+      "model": "create_waterparked:block/brass_signal_lamp_on"
+    }
+  }
+}

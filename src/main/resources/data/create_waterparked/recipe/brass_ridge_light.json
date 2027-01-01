@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    " N ",
+    "PLP",
+    " N "
+  ],
+  "key": {
+    "N": {
+      "item": "create:brass_nugget"
+    },
+    "P": {
+      "item": "minecraft:glass_pane"
+    },
+    "L": {
+      "item": "create_waterparked:brass_pool_lamp"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_ridge_light",
+    "count": 3
+  }
+}

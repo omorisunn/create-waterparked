@@ -5,7 +5,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.simibubi.create.content.trains.track.BezierConnection;
 import dev.silvergold.simulatedcoasters.client.track.BezierHandleDragManager;
 import dev.silvergold.simulatedcoasters.client.track.BezierHandleDragManager.*;
-import dev.silvergold.simulatedcoasters.client.track.BezierHandleEditMode;
 import dev.silvergold.simulatedcoasters.track.CoasterBezierHandleEdit;
 import dev.silvergold.simulatedcoasters.track.anchor.CoasterAnchorpointBlockEntity;
 import net.omori_sunny.create_waterparked.config.ModConfig;
@@ -22,7 +21,9 @@ import net.omori_sunny.create_waterparked.game.flow.api.SlideAnchorLiftContract;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.player.LocalPlayer;
+import net.omori_sunny.create_waterparked.client.editor.controlpoint.SlideControlPointEditor;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
@@ -62,42 +63,28 @@ public abstract class BezierHandleDragManagerMixin {
     @Shadow private static LiftHover hoverLift;
     @Shadow private static OpenEndpointHover hoverOpenEndpoint;
 
-    @WrapOperation(
-        method = "renderBezierEditAnchorStatusHud(Lnet/minecraft/client/Minecraft;"
-            + "Lnet/minecraft/client/gui/GuiGraphics;)V",
-        at = @At(
-            value = "INVOKE",
-            target = "Ldev/silvergold/simulatedcoasters/track/anchor/CoasterAnchorpointBlockEntity;"
-                + "getLiftBlocks()F"
-        )
-    )
-    private static float waterslide$hudLift(CoasterAnchorpointBlockEntity be, Operation<Float> original) {
-        return be instanceof WaterslideAnchorBlockEntity slide ? slide.rawSlideLift() : original.call(be);
+    // Simulated Coasters draws a composite status and snap tutorial in the
+    // same row. A slide needs only the value of the handle currently moving.
+    @Inject(method = {"renderBezierEditAnchorStatusHud", "renderBezierSnapControlHintHud"},
+            at = @At("HEAD"), cancellable = true)
+    private static void waterslide$quietEditor(Minecraft mc, GuiGraphics gui, CallbackInfo ci) {
+        if (WaterparkedToolArbiter.slideSession(mc)) ci.cancel();
     }
 
-    @WrapOperation(
-        method = "renderBezierEditAnchorStatusHud(Lnet/minecraft/client/Minecraft;"
-            + "Lnet/minecraft/client/gui/GuiGraphics;)V",
-        at = @At(
-            value = "INVOKE",
-            target = "Lnet/minecraft/network/chat/Component;translatable(Ljava/lang/String;"
-                + "[Ljava/lang/Object;)Lnet/minecraft/network/chat/MutableComponent;"
-        )
-    )
-    private static MutableComponent waterslide$statusLift(
-        String key, Object[] args, Operation<MutableComponent> original) {
-        MutableComponent component = original.call(key, args);
-        if (!"simulatedcoasters.track.bezier_edit_anchor_status_lift".equals(key)) return component;
-        Minecraft mc = Minecraft.getInstance();
-        BlockPos anchor = BezierHandleEditMode.getActiveAnchor();
-        if (anchor == null || mc.level == null) return component;
-        if (!(mc.level.getBlockEntity(anchor) instanceof WaterslideAnchorBlockEntity be)) return component;
-        float radius = WaterslideRadiusEdit.INSTANCE.radiusAt(mc.level, anchor, be.getRadius());
-        return component
-            .append(Component.translatable("simulatedcoasters.track.bezier_edit_anchor_status_sep"))
-            .append(Component.translatable(
-                "create_waterparked.track.bezier_edit_radius_meters",
-                CoasterBezierHandleEdit.formatLiftMetersReadout(radius)));
+    @Inject(method = "showTangentGuideAlignmentActionBar", at = @At("HEAD"), cancellable = true)
+    private static void waterslide$quietSnap(Minecraft mc, int axes, CallbackInfo ci) {
+        if (WaterparkedToolArbiter.slideSession(mc)) ci.cancel();
+    }
+
+    @WrapOperation(method = {"showLiveLiftReadout", "showLiveOpenEndExtensionReadout", "showLiveTiltAngleReadout",
+            "cancelInner(Lnet/minecraft/client/Minecraft;Z)V"}, at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/player/LocalPlayer;displayClientMessage(Lnet/minecraft/network/chat/Component;Z)V"))
+    private static void waterslide$handleValue(LocalPlayer player, Component value, boolean overlay, Operation<Void> original) {
+        if (WaterparkedToolArbiter.slideSession(Minecraft.getInstance())) {
+            SlideControlPointEditor.setHandleValue(value);
+        } else {
+            original.call(player, value, overlay);
+        }
     }
 
     @WrapOperation(
@@ -234,6 +221,7 @@ public abstract class BezierHandleDragManagerMixin {
 
     @Inject(method = "clientTick(Lnet/minecraft/client/Minecraft;)V", at = @At("HEAD"), cancellable = true)
     private static void waterslide$clientTick(Minecraft mc, CallbackInfo ci) {
+        SlideControlPointEditor.setHandleValue(null);
         if (WaterparkedToolArbiter.tickHandle(mc)) {
             cancelInner(mc, false);
             useKeyWasDown = mc.options.keyUse.isDown();
@@ -269,7 +257,17 @@ public abstract class BezierHandleDragManagerMixin {
 
     @Inject(method = "isHoveringOrDraggingAnyHandle(Lnet/minecraft/client/Minecraft;)Z", at = @At("HEAD"), cancellable = true)
     private static void waterslide$anyHandle(Minecraft mc, CallbackInfoReturnable<Boolean> cir) {
-        if (hoveringOrDraggingAny(mc)) {
+        if (hoveringOrDraggingAny(mc) ||
+            net.omori_sunny.create_waterparked.client.editor.SlideAttachmentEdit.pickHitsAttachment()) {
+            cir.setReturnValue(true);
+            return;
+        }
+        // Coasters' wrench listener runs at the same priority as ours. Its
+        // four native hover fields cannot represent a slide radius or a sector
+        // boundary. Report those hits before it consumes the click as a curve
+        // selection, including when pliers stand in for the wrench.
+        SlideHandle hit = WaterparkedToolArbiter.libraryPick(mc);
+        if (hit instanceof SlideHandle.Radius || hit instanceof SlideHandle.Sector) {
             cir.setReturnValue(true);
         }
     }

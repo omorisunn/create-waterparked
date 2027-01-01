@@ -23,14 +23,18 @@ object WetCoverage {
     }
 
     inline fun <R> clip(prefix: DoubleArray, runs: List<R>, start: (R) -> Double, end: (R) -> Double,
-                        emit: (Int, R, Double, Double) -> Unit) {
+                        emit: (Int, R, Double, Double) -> Unit) =
+        clipIndexed(prefix,runs,start,end) { frame,_,run,lo,hi -> emit(frame,run,lo,hi) }
+
+    inline fun <R> clipIndexed(prefix: DoubleArray, runs: List<R>, start: (R) -> Double, end: (R) -> Double,
+                               emit: (Int, Int, R, Double, Double) -> Unit) {
         var frame = 0
         var j = 0
         while (frame < prefix.lastIndex && j < runs.size) {
             val run = runs[j]
             val a = prefix[frame + 1]; val b = end(run)
             val lo = maxOf(prefix[frame], start(run)); val hi = minOf(a, b)
-            if (hi > lo) emit(frame, run, lo, hi)
+            if (hi > lo) emit(frame, j, run, lo, hi)
             if (a <= b) frame++
             if (b <= a) j++
         }

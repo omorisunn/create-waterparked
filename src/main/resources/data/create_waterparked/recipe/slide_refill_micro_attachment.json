@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    {
+      "item": "create_waterparked:waterslide_track"
+    },
+    {
+      "item": "create:fluid_pipe"
+    },
+    {
+      "item": "create:copper_sheet"
+    },
+    {
+      "item": "minecraft:iron_nugget"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:slide_refill_micro_attachment",
+    "count": 1
+  }
+}

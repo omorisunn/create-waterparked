@@ -2,11 +2,13 @@ package net.omori_sunny.create_waterparked.content.registry
 
 import com.mojang.serialization.Codec
 import net.omori_sunny.create_waterparked.CreateWaterparked
+import net.omori_sunny.create_waterparked.content.park.RaceCard
+import net.omori_sunny.create_waterparked.content.park.RaceStart
+import net.omori_sunny.create_waterparked.content.park.StopwatchTime
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.Registries
 import net.minecraft.core.component.DataComponentType
 import net.minecraft.network.codec.ByteBufCodecs
-import net.neoforged.neoforge.registries.DeferredHolder
 import net.neoforged.neoforge.registries.DeferredRegister
 import thedarkcolour.kotlinforforge.neoforge.forge.getValue
 
@@ -16,6 +18,19 @@ object ModDataComponents {
 
     val BLASTER_WATER: DataComponentType<Int> by REGISTRY.register("blaster_water") { ->
         DataComponentType.builder<Int>().persistent(Codec.intRange(0, 1000)).networkSynchronized(ByteBufCodecs.VAR_INT).build()
+    }
+
+    internal val STOPWATCH_TIME: DataComponentType<StopwatchTime> by REGISTRY.register("stopwatch_time") { ->
+        DataComponentType.builder<StopwatchTime>().persistent(StopwatchTime.CODEC)
+            .networkSynchronized(StopwatchTime.STREAM_CODEC).build()
+    }
+
+    internal val RACE_START: DataComponentType<RaceStart> by REGISTRY.register("race_start") { ->
+        DataComponentType.builder<RaceStart>().persistent(RaceStart.CODEC).build()
+    }
+
+    internal val RACE_CARD: DataComponentType<RaceCard> by REGISTRY.register("race_card") { ->
+        DataComponentType.builder<RaceCard>().persistent(RaceCard.CODEC).build()
     }
 
     val CONNECTING_FROM: DataComponentType<BlockPos> by

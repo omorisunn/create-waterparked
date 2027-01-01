@@ -7,16 +7,21 @@ import org.spongepowered.asm.mixin.MixinEnvironment;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
-import net.neoforged.fml.ModList;
-
 // gate optional platform mixins when Sodium or Iris are missing
 public class WaterparkedMixinPlugin implements IMixinConfigPlugin {
 
-    private static final String IRIS_PASS_MIXIN = "client.iris.IrisWaterPassMixin";
+    private static final String PORTAL_CULL_MIXIN = "client.PortalDepthPyramidMixin";
+    private static final String SODIUM_PORTAL_MIXIN = "client.SodiumPortalBatchMixin";
+    private static final String SODIUM_PORTAL_VIEWPORT = "client.SodiumPortalViewportMixin";
+    private static final String SODIUM_PORTAL_VISIBILITY = "client.SodiumPortalVisibilityMixin";
+    private static final String IRIS_PORTAL_EYE = "client.iris.IrisPortalEyeMixin";
+    private static final String IRIS_PORTAL_COLOR = "client.iris.IrisPortalColorMixin";
+    private static final String IRIS_PORTAL_TARGET = "client.iris.IrisPortalTargetMixin";
+    private static final String IRIS_PORTAL_PROJECTION = "client.iris.IrisPortalProjectionMixin";
     private static final String IRIS_PROBE_MIXIN = "client.iris.GlShaderSourceProbeMixin";
     private static final String COLORWHEEL_MIXIN = "client.colorwheel.ColorwheelWaterEntityMixin";
     private static final String COLORWHEEL_TARGET = "dev.djefrey.colorwheel.engine.ClrwlMeshPool";
-    private static final String PONDER_PACKAGE = "ponder.";
+    private static final String PONDER_PACKAGE = "net.omori_sunny.create_waterparked.mixin.ponder.";
     private static final String PONDER_LEVEL = "net.createmod.ponder.api.level.PonderLevel";
 
     @Override
@@ -30,7 +35,16 @@ public class WaterparkedMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        if (mixinClassName.endsWith(IRIS_PASS_MIXIN) || mixinClassName.endsWith(IRIS_PROBE_MIXIN)) {
+        // The target here belongs to Minecraft. Only install the hook when Iris is present.
+        if (mixinClassName.endsWith("client.iris.IrisPortalMainTargetMixin")) {
+            return classResourceExists("net.irisshaders.iris.pipeline.WorldRenderingPipeline");
+        }
+        if (mixinClassName.endsWith("client.RagdollNearCameraMixin")
+            || mixinClassName.endsWith(IRIS_PROBE_MIXIN)
+            || mixinClassName.endsWith(IRIS_PORTAL_EYE) || mixinClassName.endsWith(IRIS_PORTAL_PROJECTION)
+            || mixinClassName.endsWith(IRIS_PORTAL_TARGET) || mixinClassName.endsWith(IRIS_PORTAL_COLOR)
+            || mixinClassName.endsWith(PORTAL_CULL_MIXIN) || mixinClassName.endsWith(SODIUM_PORTAL_MIXIN)
+            || mixinClassName.endsWith(SODIUM_PORTAL_VISIBILITY) || mixinClassName.endsWith(SODIUM_PORTAL_VIEWPORT)) {
             // ModList is unavailable, decide by target class presence
             return classResourceExists(targetClassName);
         }

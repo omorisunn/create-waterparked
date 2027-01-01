@@ -1,0 +1,10 @@
+{
+  "parent": "create_waterparked:block/entry/brass_turnstile",
+  "display": {
+    "gui": {
+      "rotation": [16,208,0],
+      "translation": [0,0,0],
+      "scale": [0.88,0.88,0.88]
+    }
+  }
+}

@@ -15,15 +15,16 @@ import net.neoforged.neoforge.network.handling.IPayloadContext
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSupportInteraction
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSupportPart
+import net.omori_sunny.create_waterparked.game.TubePolygon
 import net.omori_sunny.create_waterparked.game.physics.SlideSpace
 import java.util.UUID
 import java.util.WeakHashMap
 
 /** Transport only the intended target and the revision held at press. The server re-picks. */
-class WaterslideSupportApplyPayload(
+class WaterslideSupportApplyPayload @JvmOverloads constructor(
     val anchor: BlockPos, val part: WaterslideSupportPart, val hand: InteractionHand, val face: Direction,
     val expectedRevision: Long, val dimension: ResourceLocation, val sub: UUID?,
-    val sequence: Long, val slot: Int, val stackId: Int
+    val sequence: Long, val slot: Int, val stackId: Int, val sides: Int = TubePolygon.DEFAULT_SIDES
 ) : CustomPacketPayload {
     override fun type() = TYPE
 
@@ -31,7 +32,7 @@ class WaterslideSupportApplyPayload(
         ctx.enqueueWork {
             val player = ctx.player() as? ServerPlayer ?: return@enqueueWork
             val level = player.serverLevel()
-            if (sequence <= (last[player] ?: 0L) || level.dimension().location() != dimension ||
+            if (sides !in TubePolygon.allowedSides || sequence <= (last[player] ?: 0L) || level.dimension().location() != dimension ||
                 player.inventory.selected != slot || player.isPassenger || player.isUsingItem ||
                 !level.hasChunkAt(anchor) || !level.worldBorder.isWithinBounds(anchor)) return@enqueueWork
             val space = SlideSpace.ofLevelAndSub(level,anchor)
@@ -39,7 +40,7 @@ class WaterslideSupportApplyPayload(
             val held = player.getItemInHand(hand)
             if (held.isEmpty || fingerprint(level,held) != stackId) return@enqueueWork
             last[player] = sequence
-            WaterslideSupportInteraction.applyFromPayload(player,anchor,part,hand,face,expectedRevision)
+            WaterslideSupportInteraction.applyFromPayload(player,anchor,part,hand,face,expectedRevision,sides)
         }
     }
 
@@ -57,15 +58,19 @@ class WaterslideSupportApplyPayload(
         }
         val STREAM_CODEC = object : StreamCodec<RegistryFriendlyByteBuf, WaterslideSupportApplyPayload> {
             override fun encode(buf: RegistryFriendlyByteBuf, p: WaterslideSupportApplyPayload) {
+                require(p.sides in TubePolygon.allowedSides)
                 buf.writeBlockPos(p.anchor); buf.writeEnum(p.part); buf.writeEnum(p.hand); buf.writeEnum(p.face)
                 buf.writeVarLong(p.expectedRevision); buf.writeResourceLocation(p.dimension)
                 buf.writeBoolean(p.sub != null); p.sub?.let(buf::writeUUID)
                 buf.writeVarLong(p.sequence); buf.writeByte(p.slot); buf.writeInt(p.stackId)
+                // With the default octagon the legacy wire encoding is unchanged.
+                if (p.sides != TubePolygon.DEFAULT_SIDES) buf.writeByte(p.sides)
             }
             override fun decode(buf: RegistryFriendlyByteBuf) = WaterslideSupportApplyPayload(
                 buf.readBlockPos(), buf.readEnum(WaterslideSupportPart::class.java), buf.readEnum(InteractionHand::class.java),
                 buf.readEnum(Direction::class.java), buf.readVarLong(), buf.readResourceLocation(),
-                if (buf.readBoolean()) buf.readUUID() else null, buf.readVarLong(), buf.readUnsignedByte().toInt(), buf.readInt())
+                if (buf.readBoolean()) buf.readUUID() else null, buf.readVarLong(), buf.readUnsignedByte().toInt(), buf.readInt(),
+                if (buf.isReadable) buf.readUnsignedByte().toInt() else TubePolygon.DEFAULT_SIDES)
         }
     }
 }

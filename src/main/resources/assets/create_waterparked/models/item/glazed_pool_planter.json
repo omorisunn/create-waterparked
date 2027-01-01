@@ -1,0 +1,11 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {"all":"create_waterparked:block/pool/garden/planter","particle":"#all"},
+  "elements": [
+    {"from":[0,0,0],"to":[16,16,16],"faces":{"north":{"texture":"#all","uv":[2,2,6,6],"cullface":"north"},"east":{"texture":"#all","uv":[2,2,6,6],"cullface":"east"},"south":{"texture":"#all","uv":[2,2,6,6],"cullface":"south"},"west":{"texture":"#all","uv":[2,2,6,6],"cullface":"west"},"down":{"texture":"#all","uv":[12,8,16,12],"cullface":"down"}}},
+    {"from":[0,15,0],"to":[8,16,8],"faces":{"up":{"texture":"#all","uv":[0,8,2,10],"cullface":"up"}}},
+    {"from":[8,15,0],"to":[16,16,8],"faces":{"up":{"texture":"#all","uv":[0,8,2,10],"rotation":90,"cullface":"up"}}},
+    {"from":[8,15,8],"to":[16,16,16],"faces":{"up":{"texture":"#all","uv":[0,8,2,10],"rotation":180,"cullface":"up"}}},
+    {"from":[0,15,8],"to":[8,16,16],"faces":{"up":{"texture":"#all","uv":[0,8,2,10],"rotation":270,"cullface":"up"}}}
+  ]
+}

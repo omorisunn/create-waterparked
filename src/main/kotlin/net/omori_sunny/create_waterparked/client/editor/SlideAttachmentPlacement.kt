@@ -14,6 +14,7 @@ import net.neoforged.api.distmarker.Dist
 import net.neoforged.api.distmarker.OnlyIn
 import net.neoforged.neoforge.client.event.ClientTickEvent
 import net.neoforged.neoforge.network.PacketDistributor
+import net.omori_sunny.create_waterparked.content.attachment.ModSlideAttachments
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentBlockItem
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentGeometry
 import net.omori_sunny.create_waterparked.client.attachment.SlideAttachmentRenderer
@@ -81,7 +82,7 @@ object SlideAttachmentPlacement {
     private fun commit(hand: InteractionHand, limit: Double?): Boolean {
         val mc = Minecraft.getInstance()
         val pick = pick(mc,hand,limit) ?: return false
-        if (!pick.valid) mc.player?.displayClientMessage(net.minecraft.network.chat.Component.translatable("create_waterparked.attachment.wrong_site"),true)
+        if (!pick.valid) WaterparkedToolArbiter.invalid(mc)
         else { sequence++; PacketDistributor.sendToServer(pick.packet) }
         return true
     }
@@ -126,30 +127,25 @@ object SlideAttachmentPlacement {
         }
         val (type, wall) = hover!!
         val valid = resolved?.valid == true
-        val ctx = SlideAttachmentGeometry.contextAt(
-            level, BlockPos.ZERO, wall.curve,
-            if (type.site == SlideAttachmentSite.ENDPOINT) (if (wall.t < 0.5f) 0f else 1f) else wall.t,
-            wall.angle,
-            CompoundTag(),
-            SlideAttachmentRenderer.renderTransform(level, wall.curve.bePositions.getFirst())
-        )
-        val provider = type.providerFactory()
-        val worldBox = SlideAttachmentGeometry.worldBounds(ctx, provider.boundingBox(ctx))
+        val pose = SlideAttachmentRenderer.renderTransform(level, wall.curve.bePositions.getFirst())
+        val portal = type === ModSlideAttachments.PORTAL
+        val hit = wall.surfacePlot
+        val worldBox = if (portal && hit != null) {
+            // The portal has no wall-mounted model. Mark the actual facet, even from inside.
+            AABB.ofSize(pose?.point?.invoke(hit) ?: hit, .125, .125, .125)
+        } else {
+            val ctx = SlideAttachmentGeometry.contextAt(
+                level, BlockPos.ZERO, wall.curve,
+                if (type.site == SlideAttachmentSite.ENDPOINT) (if (wall.t < 0.5f) 0f else 1f) else wall.t,
+                wall.angle, CompoundTag(), pose
+            )
+            SlideAttachmentGeometry.worldBounds(ctx, type.providerFactory().boundingBox(ctx))
+        }
         // frogport style: green when mountable, red when the site is wrong
         Outliner.getInstance()
             .showAABB(OUTLINE_KEY, worldBox.inflate(0.02))
             .colored(if (valid) GREEN else RED)
             .lineWidth(0.0625f)
         lastOutlineShown = true
-        if (valid && level.gameTime % 6L == 0L) {
-            val c = worldBox.center
-            level.addParticle(
-                net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER,
-                c.x + (Math.random() - 0.5) * worldBox.xsize,
-                c.y + (Math.random() - 0.5) * worldBox.ysize,
-                c.z + (Math.random() - 0.5) * worldBox.zsize,
-                0.0, 0.05, 0.0
-            )
-        }
     }
 }

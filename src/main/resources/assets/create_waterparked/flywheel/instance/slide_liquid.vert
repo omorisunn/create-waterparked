@@ -10,13 +10,6 @@ out vec4 slideLiquidDetail;
 float wpLiquidSpeed(float q, float last) {
     return q < .5 ? 0.0 : .1 * exp2(11.0 * (q - 1.0) / (last - 1.0));
 }
-float wpLiquidAtlasFold(float z) {
-    float m = 1.0 - abs(mod(z, 2.0) - 1.0);
-    float a = min(m, 1.0 - m);
-    float q = min(1.0, a * 25.0);
-    float y = a * q * (2.0 - q);
-    return m <= .5 ? y : 1.0 - y;
-}
 float wpLiquidWave(float z, float side, float bank) {
     const float tau = 6.28318530718;
     float h = sin(tau * (.125 * z + .25 * side));
@@ -66,33 +59,44 @@ void flw_instanceVertex(in FlwInstance i) {
         flw_vertexTexCoord = .5 * (i.sprite.xz + i.sprite.yw);
     }
     float activeFlow = smoothstep(.1, .35, speed) * step(.5, i.clockRate);
-    float l = log2(clamp(speed, .1, 204.8) * 10.0);
-    float j = floor(l + .5);
-    float f = .1 * exp2(j);
-    float w = smoothstep(-.25, .25, l - j);
-    float za = max(.1, .5 * f) * (T - t), zb = f * (T - t);
-    float crest = activeFlow * mix(wpLiquidWave(za, side, bank), wpLiquidWave(zb, side, bank), w);
+    bool atlasWater = i.directAtlas > .5 && water > .5;
+    bool atlasFoam = atlasWater && face != 2 && activeFlow > 0.0;
+    float fast = atlasFoam ? smoothstep(12.0, 30.0, speed) : 0.0;
+    // A pinned edge can still carry whitewater at high speed. Elsewhere,
+    // zero amplitude also zeros the crest highlight, including the underside.
+    float crest = 0.0;
+    if (activeFlow > 0.0 && (bytes.g > 0.0 || fast > 0.0)) {
+        float l = log2(clamp(speed, .1, 204.8) * 10.0);
+        float j = floor(l + .5);
+        float f = .1 * exp2(j);
+        float w = smoothstep(-.25, .25, l - j);
+        // Preserve mix's first operand even at w == 1. Drivers can lower it
+        // to low + w * (high - low), with rounding in the subtraction.
+        float low = wpLiquidWave(max(.1, .5 * f) * (T - t), side, bank);
+        float high = 0.0;
+        if (w > 0.0) high = wpLiquidWave(f * (T - t), side, bank);
+        crest = activeFlow * mix(low, high, w);
+    }
     flw_vertexPos.xyz += i.translation + flw_vertexNormal * (i.amplitude * bytes.g / 255.0 * crest);
     slideLiquidSurface = vec4(depth, xi, bank, float(code));
     float highlight = face == 3 ? .05 * slideLiquidCell.w : max(crest, 0.0) * bytes.g / 255.0;
     slideLiquidFlow = vec4(uv.x, T, t, highlight);
-    if (i.directAtlas > .5) {
-        // i.sprite is already inset. A convex combination remains safe even if the pack replaces the fragment stage.
+    if (atlasWater) {
+        // Keep the baked tile coordinates and Colorwheel's auxiliary mid-UVs.
+        // The pack uses these derivatives for its tangent basis. Water motion
+        // is carried by the waves, travelling foam and the pack itself.
         bool adapter = i.directAtlas > 1.5;
-        float fold = mix(wpLiquidAtlasFold(za), wpLiquidAtlasFold(zb), w);
-        float y = mix(uv.y, mix(i.sprite.z, i.sprite.w, fold), activeFlow * (adapter ? .48 : .78));
-        flw_vertexTexCoord = clamp(vec2(uv.x, y), i.sprite.xz, i.sprite.yw);
-        if (water > .5) {
-            float D = depth * (1.0 - .48 * abs(side));
-            vec3 tint = mix(vec3(1.07, 1.055, 1.025), vec3(.83, .94, 1.015), D);
+        float D = depth * (1.0 - .48 * abs(side));
+        vec3 tint = mix(vec3(1.07, 1.055, 1.025), vec3(.83, .94, 1.015), D);
+        float white = 0.0;
+        if (atlasFoam) {
             float edge = smoothstep(.74, .99, abs(side));
-            float fast = smoothstep(12.0, 30.0, speed);
-            float white = activeFlow * (edge * (.075 + .07 * fast) + .055 * fast * max(crest, 0.0));
-            if (face == 0 && activeFlow > 0.0) {
+            white = activeFlow * (edge * (.075 + .07 * fast) + .055 * fast * max(crest, 0.0));
+            if (face == 0) {
                 // Direct-atlas shader packs may replace the fragment hook. Leave their UVs intact.
                 white += activeFlow * (adapter ? .055 : .12) * wpWaterFlecks(2.0*xi, T-t, .28);
-            } else if (face != 0) white *= face == 2 ? 0.0 : .15;
-            flw_vertexColor.rgb = mix(i.color.rgb * mix(vec3(1.0), tint, adapter ? .28 : .68), i.foam, min(adapter ? .08 : .15, white));
+            } else white *= .15;
         }
+        flw_vertexColor.rgb = mix(i.color.rgb * mix(vec3(1.0), tint, adapter ? .28 : .68), i.foam, min(adapter ? .08 : .15, white));
     }
 }

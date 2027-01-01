@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "NIN",
+    "IBI",
+    "NIN"
+  ],
+  "key": {
+    "N": {
+      "item": "create:brass_nugget"
+    },
+    "I": {
+      "item": "minecraft:iron_bars"
+    },
+    "B": {
+      "item": "create:brass_sheet"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_walkway_grate",
+    "count": 4
+  }
+}

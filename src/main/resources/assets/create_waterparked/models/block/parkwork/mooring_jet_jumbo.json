@@ -1,0 +1,15 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "create_waterparked:models/block/parkwork/mooring_jet_jumbo.obj",
+  "automatic_culling": false,
+  "shade_quads": true,
+  "flip_v": false,
+  "emissive_ambient": false,
+  "textures": {
+    "particle": "create:block/copper_underside",
+    "panels": "create_waterparked:block/parkwork/mooring_jet",
+    "steel": "create:block/industrial_iron_block",
+    "copper": "create:block/copper_underside"
+  }
+}

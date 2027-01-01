@@ -9,13 +9,16 @@ import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.state.BlockState
 
-data class GhostBlockEntry(
+data class GhostBlockEntry @JvmOverloads constructor(
     val id: Int,
     val cell: BlockPos,
     val state: BlockState,
     val stack: ItemStack,
     val t: Float,
-    val angle: Float
+    val angle: Float,
+    /** A wall in the anchor's block grid. Normal wrench placements instead
+     * follow a point on the tube as the player edits its radius or curve. */
+    val fixedCell: Boolean = false
 ) {
     fun write(tag: CompoundTag, registries: HolderLookup.Provider) {
         tag.putInt("Id", id)
@@ -24,6 +27,7 @@ data class GhostBlockEntry(
         tag.put("Item", stack.saveOptional(registries))
         tag.putFloat("T", t)
         tag.putFloat("Angle", angle)
+        if (fixedCell) tag.putBoolean("FixedCell", true)
     }
 
     companion object {
@@ -37,7 +41,8 @@ data class GhostBlockEntry(
                 state = state,
                 stack = stack,
                 t = if (tag.contains("T", 5)) tag.getFloat("T") else 0f,
-                angle = if (tag.contains("Angle", 5)) tag.getFloat("Angle") else 0f
+                angle = if (tag.contains("Angle", 5)) tag.getFloat("Angle") else 0f,
+                fixedCell = tag.getBoolean("FixedCell")
             )
         }
 

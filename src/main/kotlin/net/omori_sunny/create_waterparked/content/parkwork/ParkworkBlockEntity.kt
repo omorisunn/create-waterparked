@@ -1,5 +1,6 @@
 package net.omori_sunny.create_waterparked.content.parkwork
 
+import com.simibubi.create.content.fluids.drain.ItemDrainBlockEntity
 import com.simibubi.create.content.fluids.tank.FluidTankBlockEntity
 import com.simibubi.create.api.contraption.transformable.TransformableBlockEntity
 import com.simibubi.create.api.equipment.goggles.IHaveGoggleInformation
@@ -49,6 +50,8 @@ class ParkworkBlockEntity(pos: BlockPos, state: BlockState) :
         val world=level as? ServerLevel
         val root=work.spill
         if (world!=null && root!=null && !root.readOnly) SpillwayRows.detach(world,root)
+        work.cycle.wave?.reset()
+        work.mooring?.reset()
         super.onChunkUnloaded()
     }
     override fun getModelData() = work.spill?.model() ?: ModelData.EMPTY
@@ -95,40 +98,89 @@ internal fun WorkCycle.afterClientTag(last: IntArray) = if (last.isNotEmpty() &&
 internal fun WorkCycle.spillwaySyncDue(time: Long, last: IntArray) =
     (water == 0 || time % 4L == 0L) && (last.isEmpty() || last[0] != water)
 
+/** Pipes remain pump-driven. Only a top inlet can draw down from an
+ * Item Drain. Its item processing and fluid storage stay with Create. */
+internal fun ServerLevel.passiveContainer(pos: BlockPos, port: Direction): IFluidHandler? {
+    val adjacent = pos.relative(port)
+    if (!isLoaded(adjacent)) return null
+    val container = getBlockEntity(adjacent) ?: return null
+    if (container.isRemoved) return null
+    if (container !is FluidTankBlockEntity && !(port == Direction.UP && container is ItemDrainBlockEntity)) return null
+    return getCapability(Capabilities.FluidHandler.BLOCK,adjacent,port.opposite)
+}
+
 class ParkworkMachine(private val be: BlockEntity) : IFluidHandler {
     private val block = be.blockState.block as ParkworkBlock
     val spec = block.spec
     val cycle = WorkCycle(spec).also { it.layout=it.layout?.oriented(facing.turn) }
     internal val spill = if (spec.expandable) SpillwayData(be as ParkworkBlockEntity) else null
-    val port = if (spec.kind == SHOWERHEAD) Direction.UP else Direction.DOWN
+    val port = if (spec.kind == SHOWERHEAD || spec.kind.fixture?.topInlet == true) Direction.UP else Direction.DOWN
     private val pos = be.blockPos
+    internal val mooring = if (spec.kind == MOORING_JET) MooringJet(pos,spec.size.span) else null
+    internal val bubble = if (spec.kind == BUBBLE_LIFT) BubbleLift(pos,spec.size.span) else null
+    internal val whirlpool = if (spec.kind == WHIRLPOOL_JET) WhirlpoolJet(pos,spec.size.span) else null
     private val outlet = spec.kind == RETURN_DRAIN
-    private val canCatch = outlet || spec.flume || spec.kind == TIPPING_BUCKET || spec.isWheel || spec.kind == FLUME_SPILLWAY
+    private val canCatch = outlet || spec.flume || spec.kind == TIPPING_BUCKET || spec.isWheel ||
+        spec.kind == FLUME_SPILLWAY || spec.kind.fixture?.catches == true
     internal val facing get() = be.blockState.getValue(HORIZONTAL_FACING)
     internal fun open(side: Direction?) = side == null || side == Direction.DOWN ||
         (side.axis.isHorizontal && !be.blockState.getValue(FlumeBlock.caps.getValue(side)))
     private var flowing = false
     var ends = IntArray(0); private set
+    internal var nozzleMotion: NozzleMotion? = null
+        private set
+    private fun nozzles() = nozzleMotion ?: if (NozzleMotion.supports(spec.kind))
+        NozzleMotion(spec.jets.size,ends).also { nozzleMotion = it } else null
+    internal fun displayEnds(partial: Float = 0f): IntArray {
+        // An already wet chunk can be decoded before setLevel(), bypassing receive().
+        val motion = if (ends.isEmpty()) nozzleMotion else nozzles()
+        return motion?.displayEnds(NozzleMotion.renderTime(partial),ends) ?: ends
+    }
     internal fun resetJetPaths() {
+        nozzleMotion = null
         // A wrench update may reach tracking players before the next discharge.
         ends = IntArray(0)
         sent = IntArray(0)
     }
     var clock = 0L; private set
+    internal var fixtureMotion: FixtureMotion? = null
+        private set
+    internal fun updateFixtureMotion(): FixtureMotion {
+        val motion = fixtureMotion ?: FixtureMotion(requireNotNull(spec.kind.fixture)).also { fixtureMotion = it }
+        val slot = when (spec.kind) {
+            SWEEPER_JET -> cycle.driveCode
+            SPRAY_RING -> SprayRing.lead(ends)
+            else -> ends.indexOfFirst { it != 0 }
+        }
+        motion.update(clock,slot,cycle.water.toDouble()/cycle.capacity,cycle.countdown,
+            if (spec.kind == LIFT_PLATFORM) cycle.lift else 0,displayRpm)
+        return motion
+    }
     private var angle = 0.0
-    private var displayRpm = 0f
+    internal var displayRpm = 0f
+        private set
     private var lastSignal = 0
     private var lastAnalog = 0
     private var sent = if (spec.spillway) IntArray(5) else IntArray(0)
     private var dirty = true
     private var transferring = false
-    private val speed get() = if (be is WheelEntity) be.speed else 0f
+    private val speed get() = when {
+        be is WheelEntity -> be.speed
+        flowing && bubble != null -> bubble.rpm
+        else -> 0f
+    }
     val signal get() = when (spec.kind) {
         SPLASH_WHEEL -> (abs(speed)*15/(8+8*spec.size.span)).roundToInt().coerceIn(0,15)
         RETURN_DRAIN -> if (cycle.water == cycle.capacity) 15 else 0
+        SWITCH_SPOUT, RAFT_ARCH, TIMED_CURTAIN, SPRAY_RING, WHIRLPOOL_JET, WAVE_MAKER, SWEEPER_JET, WATER_CANNON, BUBBLE_LIFT, MOORING_JET -> 0 // Avoid powering the dust that controls the outlet.
         else -> if (flowing) 15 else 0
     }
-    val analog get() = if (spec.isWheel) signal else if (cycle.water == 0) 0 else 1+cycle.water*14/cycle.capacity
+    val analog get() = when {
+        spec.isWheel -> signal
+        spec.kind == TIMED_CURTAIN -> CurtainControl.signal(cycle.countdown)
+        cycle.water == 0 -> 0
+        else -> 1+cycle.water*14/cycle.capacity
+    }
     private fun valid() = !transferring && !be.isRemoved && be.level?.isLoaded(pos) == true && (spill==null || spill.root()===spill)
     private fun water(stack: FluidStack) = !stack.isEmpty && stack.fluid === Fluids.WATER && stack.isComponentsPatchEmpty
     private fun stack(n: Int) = if (n>0) FluidStack(Fluids.WATER,n) else FluidStack.EMPTY
@@ -157,13 +209,10 @@ class ParkworkMachine(private val be: BlockEntity) : IFluidHandler {
         return cycle.fill(amount,true).also { if (it>0) changed() }
     }
 
-    /** Only a directly mounted passive Create tank needs active exchange. Pumps drive all pipe transfers. */
     private fun exchangeTank(world: ServerLevel) {
         val amount = minOf(250*spec.size.span,if (outlet) cycle.water else cycle.fill(cycle.capacity,false))
-        if (amount == 0) return
-        val p = pos.relative(port)
-        if (!world.isLoaded(p) || world.getBlockEntity(p) !is FluidTankBlockEntity) return
-        val handler = world.getCapability(Capabilities.FluidHandler.BLOCK,p,port.opposite) ?: return
+        if (amount == 0 || be.isRemoved || transferring) return
+        val handler = world.passiveContainer(pos,port) ?: return
         transferring = true
         try {
             val moved = if (outlet) {
@@ -201,32 +250,84 @@ class ParkworkMachine(private val be: BlockEntity) : IFluidHandler {
             if (!be.isRemoved && (dirty || now%4L == 0L)) FlumeNetwork.submit(world,pos)
             return
         }
-        if (!dirty && !flowing && cycle.phase == Phase.FILL && cycle.rpm == 0 &&
-            (cycle.water == 0 || outlet || spec.kind == TIPPING_BUCKET && !cycle.readyToTip) && signal == lastSignal) return
+        mooring?.trackDepartures(world)
+        val wave = cycle.wave
+        if (wave != null) {
+            val input = if (wave.pending == 0 && cycle.water >= wave.unit) FixtureFlow.power(world,pos,spec.size.span) else -1
+            wave.tick(world,pos,facing,-1,cycle.water,input)
+        }
+        val lift = if (spec.kind == LIFT_PLATFORM) cycle.lift else -1
+        if (lift >= 0 && cycle.advanceLift { from,to -> LiftPlatform.raise(world,pos,spec.size.span,-1,from,to) }) {
+            // Save the hold timer without sending stationary deck snapshots.
+            if (cycle.lift != lift || cycle.phase == Phase.DUMP) changed() else world.blockEntityChanged(pos)
+        }
+        val previouslyTimed = cycle.countdown > 0
+        if (cycle.needsTrigger) {
+            // A captured delay runs to completion, even for a one-tick pulse.
+            val input = if (previouslyTimed) -1 else FixtureFlow.power(world,pos,spec.size.span)
+            if (cycle.advanceCurtain(input)) {
+                if (previouslyTimed && cycle.countdown > 0) world.blockEntityChanged(pos) else changed()
+            }
+        }
+        val timerEdge = previouslyTimed != (cycle.countdown > 0)
+        if (!dirty && !flowing && !previouslyTimed && cycle.phase == Phase.FILL && cycle.rpm == 0 &&
+            (cycle.water == 0 || outlet || cycle.waitingForCharge || spec.kind == TIPPING_BUCKET && !cycle.readyToTip) && signal == lastSignal) return
         val phase = cycle.phase
         val rpm = cycle.rpm
         val wasFlowing = flowing
-        val amount = cycle.tick()
+        val amount = if (spec.kind.fixture == null) cycle.tick() else 0
         if (be is WheelEntity && rpm != cycle.rpm) {
             be.updateGeneratedRotation()
             if (be.isRemoved) return
         }
         val previousEnds = ends
-        flowing = amount>0
-        if (flowing) ends = ParkworkFlow.discharge(world,pos,be.blockState,spec,amount)
-        else if (wasFlowing) ends = IntArray(0)
-        if (spec.kind == TIPPING_BUCKET && !wasFlowing && flowing)
+        val charge = wave?.pending ?: 0
+        val output = when {
+            spec.kind.fixture != null -> FixtureFlow.discharge(world,pos,facing,cycle,bubble,mooring)
+            amount > 0 -> ParkworkFlow.discharge(world,pos,be.blockState,spec,amount)
+            else -> null
+        }
+        flowing = output != null
+        if (output != null) {
+            ends = output
+            if (!be.isRemoved) {
+                whirlpool?.pulse(world,facing,spec.jets,ends)
+                if (wave != null && ends[0] < 0) wave.paid(world,pos,facing,charge)
+            }
+        } else if (wasFlowing) ends = IntArray(0)
+        if ((spec.kind == TIPPING_BUCKET || spec.kind.fixture?.overhead == true || spec.kind == ROCKING_TROUGH) && !wasFlowing && flowing)
             world.playSound(null,pos,SoundEvents.GENERIC_SPLASH,SoundSource.BLOCKS,.5f+.2f*spec.size.span,1f-.1f*spec.size.span)
         if (wasFlowing != flowing || flowing || cycle.phase != Phase.FILL || phase != cycle.phase || rpm != cycle.rpm) changed()
         notifySignals(world)
-        val jetChanged = spec.kind == FOUNTAIN_NOZZLE && !ends.contentEquals(previousEnds)
-        if (jetChanged || flowing != wasFlowing || phase != cycle.phase || dirty && now%4L == 0L) {
+        val jetChanged = (spec.kind == FOUNTAIN_NOZZLE || spec.kind.fixture != null) && !ends.contentEquals(previousEnds)
+        val moved = cycle.sweep != null && flowing && now%2L == 0L
+        if (moved || lift >= 0 && cycle.lift != lift || timerEdge || jetChanged || flowing != wasFlowing ||
+            phase != cycle.phase || dirty && now%4L == 0L) {
             sendSnapshot(world)
         }
     }
+    // Use the existing per-mechanism control field only on the wire. World and
+    // schematic saves never carry a rider, an armed timer or a future release.
+    internal fun syncDive(world: ServerLevel) {
+        if (spec.kind != DIVING_PLATFORM || be.isRemoved) return
+        // This immediate visual packet must not swallow a pending comparator update
+        // when a pipe and a guest both interact before the block entity's next tick.
+        val wasDirty = dirty
+        sendSnapshot(world)
+        dirty = wasDirty
+    }
     private fun sendSnapshot(world: ServerLevel) {
-        val values = snapshot()
-        if (!sent.contentEquals(values)) {
+        // A filled supply and a fixed outlet can spend the same number of
+        // mB each tick. Compare in place before allocating a packet buffer.
+        val rotation = (speed*64).roundToInt()
+        val control = cycle.dive?.start?.let {
+            DiveAim.remaining(world.gameTime-it)
+        } ?: cycle.driveCode
+        if (sent.size != 5+ends.size || sent[0] != cycle.water || sent[1] != cycle.phase.ordinal ||
+            sent[2] != cycle.elapsed || sent[3] != control || sent[4] != rotation ||
+            ends.indices.any { sent[5+it] != ends[it] }) {
+            val values = snapshot(rotation)
+            values[3] = control
             PacketDistributor.sendToPlayersTrackingChunk(world,ChunkPos(pos),ParkworkPayloads(pos,world.gameTime,values))
             sent = values
         }
@@ -234,7 +335,7 @@ class ParkworkMachine(private val be: BlockEntity) : IFluidHandler {
     }
     internal fun observeClientTag() {
         if (be.level !is ServerLevel) return
-        sent = cycle.afterClientTag(sent)
+        sent = if (cycle.dive?.start != null) IntArray(0) else cycle.afterClientTag(sent)
         if (sent.isEmpty()) dirty = true
     }
     internal fun syncSpillway(world: ServerLevel) {
@@ -278,7 +379,15 @@ class ParkworkMachine(private val be: BlockEntity) : IFluidHandler {
             }
         }
     }
-    private fun snapshot() = intArrayOf(cycle.water,cycle.phase.ordinal,cycle.elapsed,cycle.rpm,(speed*64).roundToInt()) + ends
+    private fun snapshot(rotation: Int = (speed*64).roundToInt()): IntArray {
+        val values = IntArray(5+ends.size)
+        values[0] = cycle.water
+        values[1] = cycle.phase.ordinal
+        values[2] = cycle.elapsed
+        values[3] = cycle.driveCode
+        values[4] = rotation
+        return ends.copyInto(values,5)
+    }
     fun save(tag: CompoundTag) {
         spill?.save(tag)
         tag.putIntArray("Parkwork",snapshot()); tag.putLong("ParkClock",be.level?.gameTime ?: 0L)
@@ -299,18 +408,30 @@ class ParkworkMachine(private val be: BlockEntity) : IFluidHandler {
         if (be.level?.isClientSide == true) receive(tag.getLong("ParkClock"),data)
         else {
             cycle.restore(data[0],data[1],data[2],data[3]); dirty = true
+            mooring?.reset()
             if (spec.spillway) sent = data // The initial chunk tag already carries this root's volume.
             // A chunk's initial update tag can be decoded before setLevel().
             clock = tag.getLong("ParkClock"); displayRpm = (data[4]/64f).coerceIn(-256f,256f)
+            nozzleMotion = null
             ends = unpackEnds(data)
             flowing = ends.isNotEmpty()
         }
     }
     fun receive(time: Long, data: IntArray) {
         if (time < clock || data.size != 5 && data.size != 5+spec.jets.size) return
+        val previousLift = if (spec.kind == LIFT_PLATFORM) cycle.lift else -1
         angle = angleAt(time.toDouble()); clock = time
         cycle.restore(data[0],data[1],data[2],data[3]); displayRpm = (data[4]/64f).coerceIn(-256f,256f)
-        ends = unpackEnds(data); flowing = ends.isNotEmpty()
+        val next = unpackEnds(data)
+        if (ends.isNotEmpty() || next.isNotEmpty()) nozzles()?.receive(spec.jetsFor(be.blockState),next)
+        ends = next; flowing = ends.isNotEmpty()
+        if (spec.kind.fixture != null) {
+            val motion = updateFixtureMotion()
+            if (spec.kind == DIVING_PLATFORM) motion.aim(time,data[3])
+            if (previousLift >= 0 && cycle.lift > previousLift) be.level?.takeIf { it.isClientSide }?.let {
+                LiftPlatform.raise(it,pos,spec.size.span,-1,previousLift,cycle.lift)
+            }
+        }
     }
     fun angleAt(t: Double) = (angle-(t-clock)*.3*displayRpm)%360
 }

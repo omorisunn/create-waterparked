@@ -3,6 +3,9 @@ package net.omori_sunny.create_waterparked.content.attachment
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollOptionBehaviour
 import net.minecraft.network.chat.Component
 import net.omori_sunny.create_waterparked.config.ModConfig
+import net.omori_sunny.create_waterparked.content.attachment.portal.PortalAttachmentBlock
+import net.omori_sunny.create_waterparked.content.attachment.portal.PortalProvider
+import net.omori_sunny.create_waterparked.content.attachment.portal.SlidePortal
 import net.omori_sunny.create_waterparked.content.attachment.accelerator.AcceleratorAttachment
 import net.omori_sunny.create_waterparked.content.attachment.accelerator.AcceleratorProvider
 import net.omori_sunny.create_waterparked.content.attachment.cross_blade.CrossBladeAttachment
@@ -16,8 +19,21 @@ import net.omori_sunny.create_waterparked.content.attachment.door.MechanicalDoor
 import net.omori_sunny.create_waterparked.content.attachment.grab_bar.GrabBarAttachment
 import net.omori_sunny.create_waterparked.content.attachment.grab_bar.GrabBarProvider
 import net.omori_sunny.create_waterparked.content.attachment.logistics.*
+import net.omori_sunny.create_waterparked.content.attachment.refill.RefillSize
+import net.omori_sunny.create_waterparked.content.attachment.refill.RefillStation
+import net.omori_sunny.create_waterparked.content.attachment.station.Instrument
+import net.omori_sunny.create_waterparked.content.attachment.station.InstrumentBand
+import net.omori_sunny.create_waterparked.content.attachment.station.SlideInstrument
 
 object ModSlideAttachments {
+
+    val PORTAL: SlideAttachmentType by lazy {
+        SlideAttachmentRegistry.register("portal", SlideAttachmentSite.INTERIOR) {
+            blockFactory = ::PortalAttachmentBlock
+            attachment(::SlidePortal)
+            provider(::PortalProvider)
+        }
+    }
 
     val MECHANICAL_DOOR: SlideAttachmentType by lazy {
         SlideAttachmentRegistry.register(
@@ -98,6 +114,29 @@ object ModSlideAttachments {
         }.also { check(it.id == it.block.id && it.id == it.item.id && it.id == it.blockEntityType.id) }
     }
 
+    internal val instruments by lazy {
+        Instrument.entries.associateWith { kind ->
+            val band = InstrumentBand(kind)
+            SlideAttachmentRegistry.register(kind.id, SlideAttachmentSite.INTERIOR) {
+                attachment { type, entry -> SlideInstrument(type, entry, kind) }
+                provider { band }
+                trigger(SlideAttachmentTriggerSpec.Crossing(kind == Instrument.BRAKE))
+                if (kind == Instrument.BRAKE) stressImpact(2.0)
+            }
+        }
+    }
+
+    internal val refillHeads by lazy {
+        RefillSize.entries.associateWith { size ->
+            SlideAttachmentRegistry.register(size.id, SlideAttachmentSite.INTERIOR) {
+                attachment { type, entry -> RefillStation(type, entry, size) }
+                provider { PortProvider(size.id) }
+                trigger(SlideAttachmentTriggerSpec.Crossing(false))
+                maxHostDistance(8.0)
+            }
+        }
+    }
+
     fun init() {
         MECHANICAL_DOOR.toString()
         SLIDE_DETECTOR.toString()
@@ -106,5 +145,8 @@ object ModSlideAttachments {
         SLIDE_INJECTOR.toString()
         SLIDE_EXTRACTOR.toString()
         CROSS_BLADE.toString()
+        PORTAL.toString()
+        instruments
+        refillHeads
     }
 }

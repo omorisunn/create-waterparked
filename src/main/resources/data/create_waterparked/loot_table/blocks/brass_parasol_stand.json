@@ -1,0 +1,28 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "create_waterparked:brass_parasol_stand",
+          "functions": [
+            {
+              "function": "minecraft:copy_state",
+              "block": "create_waterparked:brass_parasol_stand",
+              "properties": [
+                "trim"
+              ]
+            }
+          ]
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "minecraft:survives_explosion"
+        }
+      ]
+    }
+  ]
+}

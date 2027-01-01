@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "create_waterparked:micro_showerhead"
+    },
+    {
+      "item": "minecraft:target"
+    },
+    {
+      "item": "create:copper_sheet"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:micro_drench_tank",
+    "count": 1
+  }
+}

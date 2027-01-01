@@ -1,0 +1,280 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "facing": "north"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/brass_ice_shaver",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "powered": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/brake_on",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "powered": "false"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/brake_off",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "tray": "loaded"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/loaded",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "tray": "berry"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/berry",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "tray": "glow"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/glow",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "tray": "melon"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/melon",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "east"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/brass_ice_shaver",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "powered": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/brake_on",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "powered": "false"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/brake_off",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "tray": "loaded"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/loaded",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "tray": "berry"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/berry",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "tray": "glow"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/glow",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "tray": "melon"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/melon",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/brass_ice_shaver",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "powered": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/brake_on",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "powered": "false"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/brake_off",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "tray": "loaded"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/loaded",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "tray": "berry"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/berry",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "tray": "glow"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/glow",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "tray": "melon"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/melon",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/brass_ice_shaver",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "powered": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/brake_on",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "powered": "false"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/brake_off",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "tray": "loaded"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/loaded",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "tray": "berry"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/berry",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "tray": "glow"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/glow",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "tray": "melon"
+      },
+      "apply": {
+        "model": "create_waterparked:block/ice/melon",
+        "y": 270
+      }
+    }
+  ]
+}

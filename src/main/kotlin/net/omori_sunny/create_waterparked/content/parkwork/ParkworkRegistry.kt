@@ -30,6 +30,9 @@ object ParkworkRegistry {
     val proxy: DeferredHolder<Block,ParkworkProxyBlock> = blocks.register("parkwork_proxy") { ->
         ParkworkProxyBlock(properties().noLootTable())
     }
+    internal val fixtureFrame: DeferredHolder<Block,ParkworkProxyBlock> = blocks.register("fixture_frame") { ->
+        FixtureFrame(properties().noLootTable())
+    }
     val cell: DeferredHolder<Block,SpillwayCell> = blocks.register("spillway_cell") { ->
         SpillwayCell(properties().dynamicShape().noLootTable())
     }
@@ -45,6 +48,8 @@ object ParkworkRegistry {
     val facilities = WorkSpec.all.associateWith { spec ->
         blocks.register(spec.id) { -> when {
             spec.isWheel -> WheelBlock(spec,properties())
+            spec.kind == WorkKind.LIFT_PLATFORM -> FixtureBlock(spec,properties().dynamicShape().forceSolidOn())
+            spec.kind.fixture != null -> FixtureBlock(spec,properties())
             spec.kind == WorkKind.FOUNTAIN_NOZZLE -> FountainBlock(spec,properties())
             spec.flume -> FlumeBlock(spec,properties().dynamicShape().noLootTable())
             spec.basin -> BasinBlock(spec,properties().dynamicShape().noLootTable())
@@ -68,6 +73,9 @@ object ParkworkRegistry {
         blocks.register(modBus); items.register(modBus); types.register(modBus)
         modBus.addListener(::capabilities)
         gameBus.addListener(EventPriority.LOWEST,FlumeNetwork::tick)
+        gameBus.addListener(DivingPlatform::tick)
+        gameBus.addListener(DivingPlatform::logout)
+        gameBus.addListener(DivingPlatform::beginTracking)
     }
     private fun capabilities(event: RegisterCapabilitiesEvent) {
         fun port(host: WorkHost, side: Direction?) = host.work.let {

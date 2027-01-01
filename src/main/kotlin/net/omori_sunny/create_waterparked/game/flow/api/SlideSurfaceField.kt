@@ -33,7 +33,7 @@ class WetSpan(
     /** Interpolate only between this run's own samples. Never extrapolate from another wet cell. */
     fun signedSpeedAt(s: Double): Double? {
         if (!arc.contains(s, true)) return null
-        val i = sections.binarySearchBy(s) { it.s }
+        val i = sections.sectionIndex(s)
         if (i >= 0) return flowSign * sections[i].speed
         val right = -i - 1
         if (right == 0 || right == sections.size) return signedV
@@ -41,6 +41,23 @@ class WetSpan(
         val b = sections[right]
         return flowSign * (a.speed + (b.speed - a.speed) * ((s - a.s) / (b.s - a.s)))
     }
+}
+
+/** Same insertion points and duplicate choices as binarySearchBy. A direct
+ * Double comparison avoids boxing the key and creating a selector per probe. */
+internal fun List<SurfaceCrossSection>.sectionIndex(s: Double): Int {
+    var low = 0
+    var high = lastIndex
+    while (low <= high) {
+        val mid = (low+high) ushr 1
+        val order = this[mid].s.compareTo(s)
+        when {
+            order < 0 -> low = mid+1
+            order > 0 -> high = mid-1
+            else -> return mid
+        }
+    }
+    return -(low+1)
 }
 
 /** Angles in radians from L towards U=T×L. Center is unwrapped. Bank is signed; slope is downhill-positive. */

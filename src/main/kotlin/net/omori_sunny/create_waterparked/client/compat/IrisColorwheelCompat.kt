@@ -18,18 +18,35 @@ object IrisColorwheelCompat {
     @JvmStatic
     fun colorwheelPresent(): Boolean = runCatching { ModList.get().isLoaded("colorwheel") }.getOrDefault(false)
 
-    // reflected call into Iris public API, nothing on its classpath is touched
-    @JvmStatic
-    fun shadersInUse(): Boolean {
-        if (!irisPresent()) return false
-        return try {
-            val apiClass = Class.forName("net.irisshaders.iris.api.v0.IrisApi")
-            val instance = apiClass.getMethod("getInstance").invoke(null)
-            instance.javaClass.getMethod("isShaderPackInUse").invoke(instance) as Boolean
-        } catch (t: Throwable) {
-            false
-        }
+    // Resolve Iris's public API once. The answer itself can change on any
+    // shader reload and must be queried for both main and secondary views.
+    private fun flag(method: String): (() -> Boolean)? {
+        if (!irisPresent()) return null
+        return runCatching {
+            val api = Class.forName("net.irisshaders.iris.api.v0.IrisApi")
+            val instance = api.getMethod("getInstance").invoke(null)
+            val active = api.getMethod(method)
+            val query = { active.invoke(instance) as Boolean }
+            query
+        }.getOrNull()
     }
+
+    private val packActive by lazy { flag("isShaderPackInUse") }
+    private val shadowPass by lazy { flag("isRenderingShadowPass") }
+
+    private fun query(flag: (() -> Boolean)?): Boolean? = try {
+        flag?.invoke()
+    } catch (_: ReflectiveOperationException) {
+        null
+    } catch (_: LinkageError) {
+        null
+    }
+
+    @JvmStatic
+    fun shadersInUse() = query(packActive) == true
+
+    // If we cannot identify the pass, keep distant shadow casters.
+    fun canCullAgainstCamera() = query(shadowPass) == false
 
     // true when the full shader water stack is active for mounted slides
     @JvmStatic

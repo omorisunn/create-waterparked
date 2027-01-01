@@ -20,6 +20,9 @@ sealed interface SlideAttachmentTriggerSpec {
     // the attachment; reverse = watch the approach direction behind the rider
     data class Path(val distanceBlocks: Double, val reverse: Boolean = false) : SlideAttachmentTriggerSpec
 
+    // Cross a station on the committed path. Only brake shoes also participate in planning.
+    data class Crossing(val brakes: Boolean = false) : SlideAttachmentTriggerSpec
+
     // the attachment subclass decides entirely on its own
     data object Custom : SlideAttachmentTriggerSpec
 }

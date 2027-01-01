@@ -24,10 +24,8 @@ object ContraptionWaterSimulation {
     fun fieldsFor(level: ServerLevel,entity: AbstractContraptionEntity): Map<Pair<Long,Long>,ServerWaterSimulation.CurveField> {
         val access = ContraptionSlideSpaceAccess(level,entity)
         val key = ServerWaterSimulation.spaceKey(access)
-        return ServerWaterSimulation.fields(level).filter { it.edge.space == key }.mapNotNull {
-            val a = BlockPos.of(it.edge.primaryStart); val b = BlockPos.of(it.edge.primaryEnd)
-            val value = ServerWaterSimulation.field(access,a,b) ?: return@mapNotNull null
-            edgeKey(a,b) to value
-        }.toMap()
+        return ServerWaterSimulation.fields(key).associate {
+            (it.edge.minPacked to it.edge.maxPacked) to ServerWaterSimulation.curveField(it)
+        }
     }
 }

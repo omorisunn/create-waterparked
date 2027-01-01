@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "group": "create_waterparked:dye_sun_loungers",
+  "ingredients": [
+    {
+      "tag": "create_waterparked:sun_loungers"
+    },
+    {
+      "tag": "c:dyes/cyan"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:cyan_sun_lounger",
+    "count": 1
+  }
+}

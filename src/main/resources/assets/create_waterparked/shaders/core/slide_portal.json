@@ -1,0 +1,11 @@
+{
+  "vertex": "create_waterparked:slide_portal",
+  "fragment": "create_waterparked:slide_portal",
+  "samplers": [ { "name": "Sampler0" } ],
+  "uniforms": [
+    { "name": "ParentExit", "type": "float", "count": 4, "values": [0,0,0,1] },
+    { "name": "PortalCrop", "type": "float", "count": 4, "values": [1,1,0,0] },
+    { "name": "PortalViewProjection", "type": "matrix4x4", "count": 16,
+      "values": [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1] }
+  ]
+}

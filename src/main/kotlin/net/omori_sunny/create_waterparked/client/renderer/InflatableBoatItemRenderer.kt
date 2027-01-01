@@ -17,7 +17,7 @@ internal object TransportedBoatPose {
     private const val UNDO_PACKAGE_SCALE = 1f / 1.5f
 
     // Mirror the 4/16 between the deck and the pivot, not the world-space item origin.
-    fun rollerOffset(face: RollerDeckFace, origin: Double) = face.surface + face.lift * (4.0 / 16.0) - origin
+    fun rollerOffset(face: RollerDeckFace, origin: Double) = face.cargoHeight - origin
 
     // Both package origins are 6/16 above the surface: rollers (7 + 2 - 3), belts (15 + 4 - 13).
     @JvmStatic fun applyToPackage(ms: PoseStack): ItemDisplayContext {

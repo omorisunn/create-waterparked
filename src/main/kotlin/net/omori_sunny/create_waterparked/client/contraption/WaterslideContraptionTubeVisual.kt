@@ -2,208 +2,82 @@ package net.omori_sunny.create_waterparked.client.contraption
 
 import com.simibubi.create.content.contraptions.behaviour.MovementContext
 import com.simibubi.create.content.contraptions.render.ActorVisual
+import com.simibubi.create.content.trains.track.BezierConnection
 import com.simibubi.create.foundation.virtualWorld.VirtualRenderWorld
 import dev.engine_room.flywheel.api.visualization.VisualizationContext
-import com.simibubi.create.content.trains.track.BezierConnection
 import net.minecraft.client.renderer.LightTexture
-import net.omori_sunny.create_waterparked.client.water.render.LiquidMesh
-import net.omori_sunny.create_waterparked.client.water.render.LiquidInstance
-import net.omori_sunny.create_waterparked.client.water.WaterFlowSimulation
-import net.omori_sunny.create_waterparked.game.physics.SlideSpace
 import net.minecraft.core.BlockPos
-import net.minecraft.nbt.CompoundTag
-import net.minecraft.nbt.Tag
 import net.minecraft.world.level.LightLayer
 import net.minecraft.world.phys.Vec3
-import net.omori_sunny.create_waterparked.client.compat.IrisColorwheelCompat
-import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeInstance
-import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeInstanceType
-import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeMesh
-import net.omori_sunny.create_waterparked.config.ModClientConfig
-import net.omori_sunny.create_waterparked.game.SlideProfile
-import net.omori_sunny.create_waterparked.config.ModConfig
-import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorConfig
+import net.omori_sunny.create_waterparked.client.water.WaterFlowSimulation
+import net.omori_sunny.create_waterparked.client.water.render.LiquidInstance
+import net.omori_sunny.create_waterparked.client.water.render.LiquidMesh
+import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideTrackMaterials
+import net.omori_sunny.create_waterparked.game.physics.SlideSpace
 
-// contraption local clone of the tube visual, decoded from captured anchor NBT
+/**
+ * Create already instantiates WaterslideTubeVisual for each BE in its virtual
+ * world. That visual knows both endpoint radii, profiles, supports and rims.
+ * Drawing another copy from the upstream tag caused flicker and a second,
+ * constant-radius wall across tapering connections. Only the water needs
+ * this actor, since the simulation identifies moving fields by entity UUID.
+ */
 class WaterslideContraptionTubeVisual(
     visualizationContext: VisualizationContext,
     simulationWorld: VirtualRenderWorld,
-    movementContext: MovementContext
-) : ActorVisual(visualizationContext, simulationWorld, movementContext) {
-
-    private companion object {
-        const val WALL_THICKNESS = 0.1f
-    }
-
-    private val moveCtx: MovementContext = movementContext
-    private val curves: List<MountedTubeCurve> = decodeCurves(movementContext)
-
-    init {
-        net.omori_sunny.create_waterparked.CreateWaterparked.LOGGER.debug(
-            "[ContraptionWaterVisual] created curves={}",
-            curves.size
-        )
-    }
-
-    private fun decodeCurves(movementContext: MovementContext): List<MountedTubeCurve> {
-        val tag = movementContext.blockEntityData ?: return emptyList()
-
-        val radius = if (tag.contains("Radius", Tag.TAG_FLOAT.toInt())) {
-            ModConfig.clampSlideRadius(tag.getFloat("Radius"))
-        } else {
-            ModConfig.defaultSlideRadius()
-        }
-
-        val sectorConfigs = HashMap<BlockPos, WaterslideSectorConfig>()
-        if (tag.contains("SectorConfigs", Tag.TAG_LIST.toInt())) {
-            for (entry in tag.getList("SectorConfigs", Tag.TAG_COMPOUND.toInt())) {
-                if (entry !is CompoundTag) continue
-                if (!entry.contains("Peer", Tag.TAG_LONG.toInt()) || !entry.contains("Config", Tag.TAG_COMPOUND.toInt())) continue
-                sectorConfigs[BlockPos.of(entry.getLong("Peer"))] =
-                    WaterslideSectorConfig.read(entry.getCompound("Config"))
-            }
-        }
-
-        val out = ArrayList<MountedTubeCurve>()
-        if (!tag.contains("AnchorPeerCurves", Tag.TAG_LIST.toInt())) return out
-        for (entry in tag.getList("AnchorPeerCurves", Tag.TAG_COMPOUND.toInt())) {
-            if (entry !is CompoundTag) continue
-            if (!entry.contains("Peer", Tag.TAG_LONG.toInt()) || !entry.contains("Bezier", Tag.TAG_COMPOUND.toInt())) continue
-            val peer = BlockPos.of(entry.getLong("Peer"))
-            val bezierTag = entry.getCompound("Bezier")
-            val raw = try {
-                BezierConnection(bezierTag, movementContext.localPos)
-            } catch (e: Throwable) {
-                continue
-            }
-            if (!raw.isPrimary) continue
-            if (!WaterslideTrackMaterials.isWaterslide(raw)) continue
-            val config = sectorConfigs[peer] ?: WaterslideSectorConfig.defaultConfig()
-            out += MountedTubeCurve(peer, raw, config, radius)
-        }
-        return out
-    }
+    private val moveCtx: MovementContext
+) : ActorVisual(visualizationContext, simulationWorld, moveCtx) {
+    private val curves = (simulationWorld.getBlockEntity(moveCtx.localPos) as? WaterslideAnchorBlockEntity)
+        ?.anchorPeerCurvesView?.values.orEmpty()
+        .filter { it != null && it.isPrimary && WaterslideTrackMaterials.isWaterslide(it) }
+        .map { MountedWater(it) }
+    private var applied = -1
+    private var resources = -1
 
     private fun packedLight(pos: Vec3): Int {
         val bp = BlockPos.containing(pos)
-        val block = simulationWorld.getBrightness(LightLayer.BLOCK, bp).coerceIn(0, 15)
-        val sky = simulationWorld.getBrightness(LightLayer.SKY, bp).coerceIn(0, 15)
-        return LightTexture.pack(block, sky)
+        return LightTexture.pack(
+            simulationWorld.getBrightness(LightLayer.BLOCK, bp),
+            simulationWorld.getBrightness(LightLayer.SKY, bp)
+        )
     }
 
-    private var applied = -1
-    private var resources = -1
     override fun beginFrame() {
-        val v = WaterFlowSimulation.version()
-        val r = LiquidMesh.generation
-        if (applied == v && resources == r) return
-        for (i in curves.indices) {
-            if (resources >= 0 && resources != r) curves[i].reloadWall()
-            curves[i].rebuildWaterIfNeeded(r != resources)
+        val version = WaterFlowSimulation.version()
+        val generation = LiquidMesh.generation
+        if (applied == version && resources == generation) return
+        val entity = moveCtx.contraption.entity ?: return
+        val space = SlideSpace.Contraption(entity.id)
+        for (curve in curves) {
+            val next = WaterFlowSimulation.resultFor(entity.level(), space, curve.curve)
+            curve.update(next, resources != generation)
         }
-        applied = v; resources = r
+        applied = version
+        resources = generation
     }
-    override fun update(partialTicks: Float) { beginFrame() }
+
+    override fun update(partialTicks: Float) = beginFrame()
 
     override fun _delete() {
-        for (curve in curves) {
-            curve.delete()
-        }
+        for (curve in curves) curve.delete()
     }
 
-    private inner class MountedTubeCurve(
-        val peer: BlockPos,
-        val curve: BezierConnection,
-        val config: WaterslideSectorConfig,
-        val radius: Float
-    ) {
-        private val frames: List<WaterslideTubeMesh.TubeSegmentFrame> =
-            WaterslideTubeMesh.sampleSegments(
-                this@WaterslideContraptionTubeVisual.moveCtx.world, curve, radius, radius, Vec3.ZERO
-            )
+    private inner class MountedWater(val curve: BezierConnection) {
+        private var field: WaterFlowSimulation.CurveWater? = null
+        private var instances = emptyList<LiquidInstance>()
 
-        private var models = WaterslideTubeMesh.modelsFor(config, radius)
-
-        private var waterField: WaterFlowSimulation.CurveWater? = null
-
-        private val prefixArcs: FloatArray = FloatArray(frames.size + 1).also { arcs ->
-            for (i in frames.indices) {
-                arcs[i + 1] = arcs[i] + WaterslideTubeMesh.arcLength(frames[i])
+        fun update(next: WaterFlowSimulation.CurveWater?, reload: Boolean) {
+            if (reload || field?.shape !== next?.shape) {
+                val built = LiquidMesh.instantiate(next, Vec3.ZERO, instancerProvider, ::packedLight)
+                delete()
+                instances = built
             }
-        }
-
-        private val lights: IntArray = IntArray(frames.size) { i ->
-            val f = frames[i]
-            packedLight(f.prevSpine.add(f.currSpine).scale(0.5))
-        }
-
-        private val wallInstances = ArrayList<WaterslideTubeInstance>()
-        private var waterInstances = emptyList<LiquidInstance>()
-
-        init {
-            buildWall()
-            rebuildWaterIfNeeded()
-        }
-
-        fun rebuildWaterIfNeeded(force: Boolean = false) {
-            val entity = moveCtx.contraption.entity ?: return
-            val next = WaterFlowSimulation.resultFor(entity.level(), SlideSpace.Contraption(entity.id), curve)
-            if (!force && next?.shape === waterField?.shape) { waterField = next; return }
-            val built = LiquidMesh.instantiate(next, Vec3.ZERO, instancerProvider, ::packedLight)
-            for (old in waterInstances) old.delete()
-            waterInstances = built
-            waterField = next
-        }
-        fun reloadWall() {
-            models = WaterslideTubeMesh.modelsFor(config,radius)
-            for (w in wallInstances) w.delete()
-            wallInstances.clear()
-            buildWall()
-        }
-        private fun buildWall() {
-            val connected = net.omori_sunny.create_waterparked.client.fusion.SlideWallGrid.build(simulationWorld as? net.minecraft.world.level.Level,curve,config,frames,prefixArcs)
-            net.omori_sunny.create_waterparked.client.fusion.SlideWallGrid.instantiate(connected,frames,instancerProvider,wallInstances,false) { lights[it] }
-            val groups = LinkedHashMap<String, MutableList<Int>>()
-            for (i in frames.indices) {
-                val p = frames[i].midProfile
-                groups.getOrPut(if (p == null) "circle" else SlideProfile.contentSignature(p)) { mutableListOf() }.add(i)
-            }
-            for (idxs in groups.values) {
-                val shape = frames[idxs[0]].midProfile
-                val groupModels = if (shape == null) models
-                else WaterslideTubeMesh.modelsFor(config, radius, shape)
-                for (sector in groupModels.sectorWalls) {
-                val spr = WaterslideTubeMesh.spriteInfoFor(sector.blockId) ?: continue
-                val wallInstancer = instancerProvider.instancer(WaterslideTubeInstanceType.INSTANCE,sector.model)
-                for (i in idxs) {
-                    val f = frames[i]
-                    val wall = wallInstancer.createInstance()
-                    wall.setSegment(
-                        f.prevSpine, f.currSpine,
-                        f.prevTangent, f.currTangent,
-                        f.prevLateral, f.currLateral,
-                        f.prevRadius, f.currRadius
-                    )
-                    wall.light(lights[i])
-                    wall.setChanged()
-                    wall.spriteU0 = spr[0]; wall.spriteU1 = spr[1]; wall.spriteV0 = spr[2]; wall.spriteV1 = spr[3]
-                    wall.texW = spr[4]; wall.texH = spr[5]; wall.borderPx = spr[6]
-                    wall.arcBase = prefixArcs[i]; wall.downstreamMix = prefixArcs.last()
-                    wall.sectorU0 = sector.u0; wall.sectorU1 = sector.u1
-                    wall.waterAtlasUV = if (net.omori_sunny.create_waterparked.client.compat.IrisColorwheelCompat.shadersInUse()) 1f else 0f
-                    wall.wallThickness = ModConfig.wallThickness()
-                    wall.mirror = 1f
-                    wallInstances += wall
-                }
-                }
-            }
+            field = next
         }
 
         fun delete() {
-            for (w in wallInstances) w.delete()
-            for (w in waterInstances) w.delete()
-            wallInstances.clear()
+            for (instance in instances) instance.delete()
         }
     }
 }

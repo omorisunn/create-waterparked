@@ -1,0 +1,6 @@
+{
+  "parent": "create_waterparked:block/queue/stanchion_red",
+  "textures": {
+    "fabric": "create_waterparked:block/pool/queue/yellow"
+  }
+}

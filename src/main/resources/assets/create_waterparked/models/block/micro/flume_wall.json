@@ -1,59 +1,19 @@
 {
+  "parent": "minecraft:block/block",
   "textures": {
-    "copper": "create_waterparked:block/micro/copper",
-    "flume": "create_waterparked:block/micro/flume",
-    "particle": "create_waterparked:block/micro/flume"
+    "particle": "create:block/copper_underside",
+    "cast": "create_waterparked:block/micro/flume"
   },
   "elements": [
     {
-      "name": "channel side",
-      "from": [
-        2,
-        0,
-        0
-      ],
-      "to": [
-        14,
-        8,
-        2
-      ],
+      "name": "Stop",
+      "from": [2,0,0],
+      "to": [14,8,2],
       "faces": {
-        "north": {
-          "texture": "#flume",
-          "uv": [
-            9.0,
-            0.0,
-            15.0,
-            4.0
-          ]
-        },
-        "south": {
-          "texture": "#flume",
-          "uv": [
-            9.0,
-            4.0,
-            15.0,
-            8.0
-          ]
-        },
-        "up": {
-          "texture": "#flume",
-          "uv": [
-            1.0,
-            12.0,
-            7.0,
-            13.0
-          ]
-        },
-        "down": {
-          "texture": "#copper",
-          "uv": [
-            8.0,
-            0.0,
-            14.0,
-            1.0
-          ]
-        }
+        "north": {"uv": [12, 0.25, 14, 1.583333333], "texture": "#cast"},
+        "south": {"uv": [12, 2.25, 14, 3.583333333], "texture": "#cast"},
+        "up": {"uv": [8.75, 4.25, 10.75, 4.583333333], "texture": "#cast"},
+        "down": {"uv": [11.25, 4.25, 13.25, 4.583333333], "texture": "#cast"}
       }
     }
   ]

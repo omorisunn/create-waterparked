@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "create_waterparked:lane_line_tiles"
+  },
+  "result": {
+    "id": "create_waterparked:lane_end_tiles",
+    "count": 1
+  }
+}

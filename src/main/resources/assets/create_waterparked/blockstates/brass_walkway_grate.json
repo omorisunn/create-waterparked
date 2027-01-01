@@ -1,0 +1,24 @@
+{
+  "variants": {
+    "axis=x,half=top": {
+      "model": "create_waterparked:block/terrace/grate",
+      "x": 180,
+      "y": 0
+    },
+    "axis=x,half=bottom": {
+      "model": "create_waterparked:block/terrace/grate",
+      "x": 0,
+      "y": 0
+    },
+    "axis=z,half=top": {
+      "model": "create_waterparked:block/terrace/grate",
+      "x": 180,
+      "y": 90
+    },
+    "axis=z,half=bottom": {
+      "model": "create_waterparked:block/terrace/grate",
+      "x": 0,
+      "y": 90
+    }
+  }
+}

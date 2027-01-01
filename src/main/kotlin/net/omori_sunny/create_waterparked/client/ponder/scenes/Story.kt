@@ -14,6 +14,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.world.entity.decoration.ArmorStand
+import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.ItemLike
@@ -41,7 +42,7 @@ internal class Story(val lesson: Lesson, val component: String, builder: SceneBu
         scene.configureBasePlate(0,0,set.width)
         scene.scaleSceneView(set.scale)
         scene.setSceneOffsetY(set.yOffset)
-        scene.showBasePlate()
+        if (set == SetPiece.V && lesson.name.first() == 'H') microFixturePlate() else scene.showBasePlate()
         if (lesson.rotation != 0f) scene.rotateCameraY(lesson.rotation)
         at(WaterslidePonderRestore::begin)
         waitFor(12)
@@ -52,6 +53,8 @@ internal class Story(val lesson: Lesson, val component: String, builder: SceneBu
             'L' -> cargo()
             'R' -> RollerPonderScene.rollers(this)
             'M' -> micro()
+            'H' -> if (lesson.set == SetPiece.V) microFixtures() else waterFixtures()
+            'D' -> poolside()
         }
         check(caption == lesson.captions.size) { "Incomplete ${lesson.key}: $caption" }
         waitFor(12)
@@ -72,10 +75,11 @@ internal class Story(val lesson: Lesson, val component: String, builder: SceneBu
         if (tool != null) input.withItem(ItemStack(tool))
         if (sneak) input.whileSneaking()
     }
-    fun beat(p: Vec3, ticks: Int = 78, action: Story.() -> Unit = {}) {
+    fun beat(p: Vec3? = null, ticks: Int = 78, action: Story.() -> Unit = {}) {
         val text = lesson.captions[caption++]
         val duration = maxOf(ticks, if (text.length > 74) 105 else if (text.length > 54) 88 else 72)
-        overlay.showText(duration).text(text).attachKeyFrame().placeNearTarget().pointAt(p)
+        val window = overlay.showText(duration).text(text).attachKeyFrame()
+        if (p == null) window.independent() else window.placeNearTarget().pointAt(p)
         action()
         waitFor(duration+10)
     }
@@ -88,8 +92,13 @@ internal class Story(val lesson: Lesson, val component: String, builder: SceneBu
             }
         })
     }
-    fun rider(p: Vec3): Actor = world.createEntity { level ->
-        ArmorStand(level,p.x,p.y,p.z).apply { setNoGravity(true); isSilent = true; setShowArms(true) }
+    fun rider(p: Vec3, offhand: ItemLike? = null): Actor = world.createEntity { level ->
+        ArmorStand(level,p.x,p.y,p.z).apply {
+            setNoGravity(true)
+            isSilent = true
+            setShowArms(true)
+            if (offhand != null) setItemSlot(EquipmentSlot.OFFHAND, ItemStack(offhand))
+        }
     }
     fun boat(p: Vec3,wide: Boolean = false): Actor = world.createEntity { level ->
         val vessel = if (wide) ModEntityTypes.INFLATABLE_BOAT_2X2.create(level) else ModEntityTypes.INFLATABLE_BOAT_1X2.create(level)
@@ -106,7 +115,7 @@ internal class Story(val lesson: Lesson, val component: String, builder: SceneBu
         }
     }
     fun remove(actor: Actor, delay: Int = 0) = animate(1,delay) { s,_ -> s.resolve(actor)?.ifPresent { it.discard() } }
-    fun ride(actor: Actor, a: BlockPos, b: BlockPos, from: Double = 0.0, to: Double = 1.0, ticks: Int = 45, delay: Int = 0, depth: Double = .75) {
-        scene.addInstruction(PonderSlideRideInstruction(actor,a,b,from,to,ticks,delay,depth))
+    fun ride(actor: Actor, a: BlockPos, b: BlockPos, from: Double = 0.0, to: Double = 1.0, ticks: Int = 45, delay: Int = 0, depth: Double = .75, snapStart: Boolean = false) {
+        scene.addInstruction(PonderSlideRideInstruction(actor,a,b,from,to,ticks,delay,depth,snapStart))
     }
 }

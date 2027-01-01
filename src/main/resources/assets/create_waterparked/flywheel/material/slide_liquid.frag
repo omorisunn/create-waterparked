@@ -96,8 +96,16 @@ vec4 wpLiquidKernel(vec2 p, vec2 dx, vec2 dy, vec4 rect, float width, float amou
 
 void flw_materialFragment() {
     int code = int(floor(slideLiquidSurface.w + .5));
-    int style = code % 8, face = code / 8;
+    int face = code / 8;
+    // Face and atlas mode are constant across the entire primitive. Reject
+    // the hidden skin and finish pack shading before evaluating local flow.
+    if (face == 2 && !gl_FrontFacing) discard;
     float transmission = gl_FrontFacing ? 1.0 : (face == 0 ? .68 : .80);
+    if (slideLiquidFoam.w > .5) {
+        flw_fragColor.a *= transmission;
+        return;
+    }
+    int style = code % 8;
     float U = slideLiquidFlow.x, T = slideLiquidFlow.y, clock = slideLiquidFlow.z;
     float side = 2.0 * slideLiquidSurface.y - 1.0;
     float bank = slideLiquidSurface.z;
@@ -113,23 +121,9 @@ void flw_materialFragment() {
     if (abs(r) >= .001) ratio = log(max(.0001, 1.0 + r * x)) / log(max(.0001, 1.0 + r));
     T += (ratio - x) * slideLiquidCell.z;
     float v = mix(v0, v1, smoothstep(0.0, 1.0, x));
-    float motion = smoothstep(.1, .35, v);
-    float l = log2(clamp(v, .1, 204.8) * 10.0);
-    float j = floor(l + .5);
-    float fB = .1 * exp2(j), fA = max(.1, .5 * fB);
-    float w = smoothstep(-.25, .25, l - j);
-    // Never differentiate a point across a frequency switch. A distance estimate remains valid on both sides.
+    // Evaluate derivatives before branching on the interpolated speed.
     vec2 dx = dFdx(vec2(U, T)), dy = dFdy(vec2(U, T));
     float aa = clamp(fwidth(side), .004, .055);
-    vec2 extent = abs(dx) + abs(dy);
-    float fleckFootprint = max(7.0 * extent.x, 8.0 * extent.y);
-    vec2 footprint = extent * vec2(1.0, mix(fA, fB, w));
-    float size = max(footprint.x, footprint.y);
-    if (face == 2 && !gl_FrontFacing) discard;
-    if (slideLiquidFoam.w > .5) {
-        flw_fragColor.a *= transmission;
-        return;
-    }
     vec2 lo = slideLiquidSprite.xz, span = slideLiquidSprite.yw - lo;
     vec2 pixels = max(abs(span) * vec2(textureSize(flw_diffuseTex, 0)), vec2(1.0));
     vec2 pad = min(vec2(.49), .5 / pixels);
@@ -142,6 +136,15 @@ void flw_materialFragment() {
         flw_fragColor.a *= transmission;
         return;
     }
+    float motion = smoothstep(.1, .35, v);
+    float l = log2(clamp(v, .1, 204.8) * 10.0);
+    float j = floor(l + .5);
+    float fB = .1 * exp2(j), fA = max(.1, .5 * fB);
+    float w = smoothstep(-.25, .25, l - j);
+    vec2 extent = abs(dx) + abs(dy);
+    float fleckFootprint = max(7.0 * extent.x, 8.0 * extent.y);
+    vec2 footprint = extent * vec2(1.0, mix(fA, fB, w));
+    float size = max(footprint.x, footprint.y);
     float mid = smoothstep(4.0, 12.0, v), fast = smoothstep(12.0, 30.0, v);
     float outer = max(0.0, side * bank);
     float down = max(0.0, slope);

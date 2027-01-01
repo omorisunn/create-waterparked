@@ -15,8 +15,15 @@ object MicroHydraulicsTest {
     @JvmStatic fun main(args: Array<String>) {
         coordinates()
         fountain()
+        pathChanges()
+        pathRecycling()
+        fountainMeters()
+        emitterRotation()
+        portRoutes()
+        slideReturn()
         creative()
         arbitraryFluidFalls()
+        stepLedgers()
         storage()
         pressure()
         branchAndBlockage()
@@ -26,6 +33,7 @@ object MicroHydraulicsTest {
         bucketCycle(1)
         bucketCycle(25)
         bucketAtFloor()
+        waterContacts()
         gravity()
         bucketSurface()
         bench()
@@ -82,6 +90,221 @@ object MicroHydraulicsTest {
         check(cell.flowMask and U.bit != 0) { "A jet reaching a micro receiver should splash" }
     }
 
+    /** A warm tracer must perform exactly the same live probes as a fresh one. */
+    private fun pathChanges() {
+        val random = Random(2815)
+        val origin = MicroCoord.of(-31,9,42)
+        for (part in listOf(FOUNTAIN_NOZZLE,SHOWERHEAD,FLUME,FLUME_SPILLWAY,TIPPING_BUCKET,SPLASH_WHEEL)) {
+            val source = MicroCell(part.word(E))
+            val cells = mutableMapOf(origin to source)
+            val probes = ArrayList<Pair<MicroPoint,MicroPoint>>()
+            var blocked = 0
+            var unloaded = false
+            val probe = MicroFallTracer.Probe { a,b ->
+                probes.add(a to b)
+                if (probes.size != blocked) b else if (unloaded) null else a.lerp(b,.4)
+            }
+            val tracer = MicroFallTracer(cells,MicroFallTracer.CellProbe { a,b,cell ->
+                check(cell == b.cell())
+                probe.clip(a,b)
+            })
+            repeat(80) { step ->
+                if (step%8 == 0) {
+                    val direction = MicroFace.entries[random.nextInt(if (part == FOUNTAIN_NOZZLE) 5 else 4)]
+                    source.word = part.word(direction) or if (part == SHOWERHEAD && step%16 == 0) MicroPartDef.SLANT else 0
+                }
+                val receiver = origin.next(source.face)
+                if (step%3 == 0) cells[receiver] = MicroCell(RETURN_DRAIN.word(S)) else cells.remove(receiver)
+                blocked = random.nextInt(0,40)
+                unloaded = step%2 == 0
+                val pressure = step/4
+                probes.clear()
+                val expected = MicroFallTracer(cells,probe).traceFall(origin,source,pressure)
+                val visits = probes.toList()
+                probes.clear()
+                check(tracer.traceFall(origin,source,pressure) == expected && probes == visits)
+            }
+        }
+    }
+
+    /** A rotation can defer a paid fountain by one step. Keep its immutable path for
+     * that turn, but release old paths after two missed turns or a dry step. */
+    private fun pathRecycling() {
+        val cells = buildMap {
+            for (z in listOf(-12,12)) {
+                put(MicroCoord.of(-1,0,z),MicroCell(CREATIVE_PUMP.word(U)).apply { selected = PlainWater })
+                put(MicroCoord.of(-1,1,z),MicroCell(FOUNTAIN_NOZZLE.word(E)))
+            }
+        }
+        val nozzles = cells.values.filter { it.part == FOUNTAIN_NOZZLE }
+        val solver = MicroNetworkSolver(cells)
+        var step = 0L
+        fun advance(budget: Int): Int {
+            val before = cells.values.sumOf { it.water }
+            val result = solver.step(step++,budget)
+            check(cells.values.sumOf { it.water } == before + result.generated - result.loss)
+            return result.sprayed
+        }
+        fun rotate(): List<MicroPoint> {
+            check(advance(1) == 10)
+            return nozzles.single { it.flow > 0 }.path
+        }
+        check(advance(1) == 0)
+        val first = rotate()
+        val second = rotate()
+        check(first != second && rotate() === first && rotate() === second)
+        repeat(2) { check(advance(0) == 0) }
+        val fresh = rotate()
+        check(fresh == first && fresh !== first)
+        for (c in nozzles) c.water = 0
+        check(advance(4) == 0) // pumps refill their nozzles for the next step
+        check(advance(4) == 20)
+        val resumed = nozzles.single { it.path == first }.path
+        check(resumed !== fresh)
+    }
+
+    /** Skipping pipes must preserve the cursor through a mode change, a missed
+     * budget, an unloaded probe and the wrap from the last emitter to the first. */
+    private fun emitterRotation() {
+        val cells = linkedMapOf<MicroCoord,MicroCell>()
+        fun add(x: Int,part: MicroPartDef,amount: Int) = MicroCell(part.word(E)).also {
+            cells[MicroCoord.of(x,12,0)] = it
+            it.water = amount
+        }
+        val right = add(54,SHOWERHEAD,60)
+        val bucket = add(36,TIPPING_BUCKET,400).apply { phase = BucketPhase.DUMP; remaining = phase.duration }
+        val wheel = add(18,SPLASH_WHEEL,400)
+        val flume = add(0,FLUME,100)
+        val left = add(-18,SHOWERHEAD,60)
+        for (x in -24..60 step 3) cells[MicroCoord.of(x,2,22)] = MicroCell(GLASS_PIPE.word(E))
+        var loaded = true
+        val solver = MicroNetworkSolver(cells) { _,b -> if (loaded) b else null }
+        var step = 0L
+        fun advance(paid: MicroCell?, amount: Int, budget: Int = 1) {
+            val before = cells.values.sumOf { it.water }
+            val result = solver.step(step++,budget)
+            check(result.deferred && result.loss == amount && result.sprayed == amount)
+            check(cells.values.sumOf { it.water } + amount == before)
+            check(cells.values.all { it.flow == if (it === paid) amount else 0 })
+        }
+        advance(left,10)
+        flume.word = flume.word or MicroPartDef.MODE
+        advance(wheel,100)
+        advance(null,0,0)
+        loaded = false
+        advance(null,0)
+        loaded = true
+        advance(right,10)
+        advance(left,10)
+        advance(flume,50)
+        advance(wheel,100)
+        check(bucket.remaining == BucketPhase.DUMP.duration)
+        advance(bucket,100)
+        check(bucket.firstBucketDrain)
+
+        val single = MicroCell(FLUME.word(E)).apply { water = 100 }
+        val line = MicroNetworkSolver(mapOf(MicroCoord.of(0,4,0) to single))
+        for (open in listOf(false,true,false,true)) {
+            single.word = FLUME.word(E) or (if (open) MicroPartDef.MODE else 0)
+            val result = line.step(step++)
+            check(result.loss == (if (open) 50 else 0) && single.path.isNotEmpty() == open)
+        }
+    }
+
+    private fun fountainMeters() {
+        val origin = MicroCoord.of(1,0,1)
+        val pump = MicroCell(CREATIVE_PUMP.word(U)).apply { selected = PlainWater }
+        val nozzle = MicroCell(FOUNTAIN_NOZZLE.word(U))
+        val cells = mapOf(origin to pump,origin.next(U) to nozzle)
+        var blocked = false
+        val solver = MicroNetworkSolver(cells) { a,b -> if (blocked && b.y >= 3) a else b }
+        for (step in 0L..3L) {
+            solver.step(step)
+            check(cells.values.all { it.persistedChange })
+            check(cells.values.all { it.meterOnly } == (step == 3L))
+        }
+        val volume = nozzle.water
+        val sent = pump.throughput
+        blocked = true
+        solver.step(4)
+        check(!nozzle.meterOnly && nozzle.urgentFlowChange)
+        blocked = false
+        solver.step(5)
+        check(!nozzle.meterOnly && nozzle.urgentFlowChange)
+        solver.step(6)
+        check(cells.values.all { it.meterOnly } && nozzle.water == volume)
+        check(pump.throughput == sent+30 && pump.throughput == nozzle.spilled+volume)
+        check(solver.step(7,0).deferred && !nozzle.meterOnly)
+    }
+
+    /** The micro_port GameTest circuit, translated across signed chunk
+     * boundaries and stepped on both sides of the pump's power transition. */
+    private fun slideReturn() {
+        for (ox in listOf(-29_999_968,-17,-16,-15,-1,0,15,16,17,8_983_766)) for (parity in 0..1) {
+            val oz = if (ox == 8_983_766) -2_374_378 else -ox-9
+            val cells = mutableMapOf<MicroCoord,MicroCell>()
+            fun put(x: Int, y: Int, z: Int, word: Int) = MicroCell(word).also {
+                cells[MicroCoord.of(3*ox+x,y-180,3*oz+z)] = it
+            }
+            val drain = put(28,3,28,RETURN_DRAIN.word(N)).also { it.water = 371 }
+            val port = put(5,10,28,FLUID_PORT.word(E) or MicroPartDef.MODE)
+            put(28,3,27,COPPER_PIPE.word(W))
+            for (x in 28 downTo 4) put(x,3,26,(if (x == 15) BRASS_PUMP else COPPER_PIPE).word(W))
+            for (y in 4..10) put(4,y,26,COPPER_PIPE.word(W))
+            for (z in 27..28) put(4,10,z,COPPER_PIPE.word(W))
+            val pump = cells.values.single { it.part == BRASS_PUMP }
+            val solver = MicroNetworkSolver(cells)
+            var tank = 0
+            var returned = 0
+            var start = 0
+            var stopped = 0L
+            for (tick in 1..280) {
+                pump.power = if (tick in 128..<156) 0 else 15
+                // Allow for a startup 6 ticks longer than a 10-tick grace
+                // period. The slide uses 2.5 mB per tick while running.
+                if (tank > 0 && start == 0) start = tick+17
+                if (start in 1..tick) {
+                    val n = minOf(tank,2+(tick-start)%2)
+                    tank -= n
+                    returned += n
+                    drain.water += n
+                }
+                if (tick%2 == parity) {
+                    val out = minOf(50,port.water)
+                    port.water -= out
+                    tank += out
+                    val step = solver.step(tick/2L)
+                    check(step.loss == 0 && step.generated == 0)
+                }
+                check(tank+cells.values.sumOf { it.water } == 371)
+                if (tick == 128) stopped = pump.throughput
+                if (tick in 129..<156) check(pump.throughput == stopped)
+            }
+            check(returned > 371 && pump.throughput > stopped && tank > 0)
+        }
+    }
+
+    private fun portRoutes() {
+        val pump = MicroCell(CREATIVE_PUMP.word(E)).apply { selected = PlainWater }
+        val valve = MicroCell(COPPER_VALVE.word(E))
+        val outlet = MicroCell(FLUID_PORT.word(E) or MicroPartDef.MODE)
+        val cells = listOf(pump,valve,outlet).mapIndexed { i,c -> MicroCoord.of(i+1,0,0) to c }.toMap()
+        val solver = MicroNetworkSolver(cells)
+        val hosts = cells.keys.map { it.host }.toSet()
+        check(hosts.size == 2)
+        repeat(4) { solver.step(it.toLong()) }
+        check(outlet.creativeFeed && outlet.feedHosts == hosts)
+        valve.power = 1
+        solver.step(4)
+        check(!outlet.creativeFeed && outlet.feedHosts.isEmpty())
+        valve.power = 0
+        solver.step(5)
+        check(outlet.creativeFeed && outlet.feedHosts == hosts)
+        pump.selected = object : FluidKey {}
+        solver.step(6)
+        check(!outlet.creativeFeed && outlet.feedHosts.isEmpty())
+    }
+
     private fun creative() {
         data class Potion(val component: Int): FluidKey
         val red = Potion(1); val blue = Potion(2)
@@ -118,6 +341,34 @@ object MicroHydraulicsTest {
             for ((key,q) in r.generatedByFluid) ledger.merge(key,q,Int::plus)
             sink.content?.let { ledger.merge(it,-sink.export(it,25,true),Int::plus) }
             for ((key,q) in ledger) check(graph.values.filter { it.content == key }.sumOf { it.water } == q)
+        }
+    }
+
+    private fun stepLedgers() {
+        data class Dye(val tint: Int) : FluidKey
+        val order = listOf(Dye(2),Dye(2),Dye(1),Dye(2),Dye(3),Dye(1))
+        for (size in listOf(2,4,6)) {
+            val colors = order.take(size)
+            val counts = colors.groupingBy { it }.eachCount()
+            val cells = buildMap {
+                for ((i,key) in colors.withIndex()) {
+                    val p = MicroCoord.of(3*i,9,0)
+                    put(p,MicroCell(CREATIVE_PUMP.word(U)).apply { selected = key })
+                    put(p.next(U),MicroCell(FOUNTAIN_NOZZLE.word(U)))
+                }
+            }
+            val solver = MicroNetworkSolver(cells)
+            val first = solver.step(0)
+            check(first.lostByFluid.isEmpty() && first.generated == 50*size)
+            check(first.generatedByFluid.keys.toList() == colors.distinct())
+            check(first.generatedByFluid.keys.first() === colors.first())
+            val second = solver.step(1)
+            check(second.lostByFluid == counts.mapValues { it.value*10 })
+            for (c in cells.values) if (c.part == CREATIVE_PUMP) c.selected = null
+            check(solver.step(2).generatedByFluid.isEmpty())
+            // A result returned to a caller must not change as later steps run.
+            check(first.generatedByFluid == counts.mapValues { it.value*50 })
+            check(second.lostByFluid.values.sum() == second.loss)
         }
     }
 
@@ -165,7 +416,10 @@ object MicroHydraulicsTest {
 
     private fun storage() {
         val g = MicroGrid()
+        check(g.parts().isEmpty() && g.water().isEmpty() && g.aux().isEmpty())
         repeat(27) { check(g.put(it, COPPER_PIPE.word(N))) }
+        check(g.parts().contentEquals(IntArray(27) { COPPER_PIPE.word(N) }))
+        check(g.water().contentEquals(IntArray(27)) && g.aux().contentEquals(IntArray(108)))
         check(!g.put(26, FLUME.word(E)) && g.occupied.countOneBits() == 27)
         val random = Random(33)
         repeat(2000) {
@@ -174,6 +428,25 @@ object MicroHydraulicsTest {
             val loaded = MicroGrid.restore(g.occupied, g.parts(), g.water(), g.aux())!!
             check(g.parts().contentEquals(loaded.parts()))
         }
+        // The arrays describe occupied slots, regardless of insertion order.
+        val mixed = MicroGrid()
+        check(mixed.put(26,SPLASH_WHEEL.word(E)))
+        check(mixed.put(5,TIPPING_BUCKET.word(S)))
+        check(mixed.put(0,BRASS_PUMP.word(N)))
+        mixed[26]!!.apply { water = 12; speed = -35672 }
+        mixed[5]!!.apply { water = 357; phase = BucketPhase.DUMP; remaining = 8 }
+        mixed[0]!!.apply { water = 90; manual = 173 }
+        val parts = mixed.parts()
+        val water = mixed.water()
+        val aux = mixed.aux()
+        check(parts.contentEquals(intArrayOf(BRASS_PUMP.word(N),TIPPING_BUCKET.word(S),SPLASH_WHEEL.word(E))))
+        check(water.contentEquals(intArrayOf(90,357,12)))
+        check(aux.contentEquals(intArrayOf(0,0,0,173, BucketPhase.DUMP.ordinal,8,0,0, 0,0,-35672,0)))
+        val restored = checkNotNull(MicroGrid.restore(mixed.occupied,parts,water,aux))
+        parts.fill(0); water.fill(0); aux.fill(0)
+        check(restored[5]!!.water == 357 && restored[26]!!.speed == -35672)
+        check(mixed[0]!!.manual == 173 && mixed[26]!!.word == SPLASH_WHEEL.word(E))
+
         check(MicroGrid.restore(1, intArrayOf(255), intArrayOf(5), IntArray(4)) == null)
         check(MicroGrid.restore(1, intArrayOf(1), intArrayOf(51), IntArray(4)) == null)
         check(MicroGrid.restore(-1, IntArray(0), IntArray(0), IntArray(0)) == null)
@@ -308,6 +581,35 @@ object MicroHydraulicsTest {
         }
     }
 
+    private fun waterContacts() {
+        val cell = MicroCoord.at(0,0,0,0)
+        val b = MicroPoint(.01,2.5,.5)
+        val side = MicroPoint(-.1,2.7,.5)
+        val submerged = b.copy(y=2.4)
+        // An earlier water surface in a neighbouring host is not a hit here.
+        check(MicroFallTracer.stopAtWater(side,b,cell,2.6) === side)
+        check(MicroFallTracer.stopAtWater(submerged,b,cell,2.6) === submerged)
+        val edge = MicroFallTracer.stopAtWater(b.copy(y=2.7),b,cell,b.y)
+        check(edge != b && edge.y-b.y in .0..1e-9)
+        var count = 0
+        for (site in listOf(-29999980,0,29999980)) for (y in listOf(-60,0,64,319)) {
+            val level = (y-1+(8f/9f).toDouble())*3
+            for (i in 0..26) for (face in listOf(N,E,S,W)) {
+                val origin = MicroCoord.at(site,y,-site,i)
+                val source = MicroCell(BALL_SPOUT.word(face))
+                val tracer = MicroFallTracer(mapOf(origin to source)) { from,to ->
+                    val at = to.cell()
+                    if (at.by == y-1 && to.y <= level) MicroFallTracer.stopAtWater(from,to,at,level) else to
+                }
+                val hit = checkNotNull(tracer.traceFall(origin,source,0)).path.last()
+                check(abs(hit.y-level) < 1e-9)
+                check(hit.cell().bx == site+face.dx && hit.cell().bz == -site+face.dz)
+                count++
+            }
+        }
+        println("PASS: $count water surface contacts including negative heights and border coordinates")
+    }
+
     private fun gravity() {
         val bucket = MicroGrid.restore(1,intArrayOf(TIPPING_BUCKET.word(S)),intArrayOf(500),IntArray(4))!![0]!!
         val wheel = MicroCell(SPLASH_WHEEL.word(E))
@@ -349,11 +651,20 @@ object MicroHydraulicsTest {
     }
 
     private fun bucketSurface() {
-        for (angle in -110..0) for (amount in 1..10) {
-            val (a,b) = MicroBucketSurface.chord(angle.toDouble(),amount*.1)!!
-            val rad = Math.toRadians(angle.toDouble())
-            check(abs((a.y-b.y)*cos(rad)-(a.z-b.z)*sin(rad)) < 1e-8)
-            check(listOf(a,b).all { it.y in 4.279..12.721 && it.z in 4.279..11.721 })
+        val amounts = intArrayOf(1,50,100,150,200,250,300,350,400,450,499,500)
+        for (angle in -110..0) {
+            val degrees = angle.toDouble()
+            check(MicroBucketSurface.chord(degrees,0.0) == null)
+            val rad = Math.toRadians(degrees)
+            var previous = Double.NEGATIVE_INFINITY
+            for (amount in amounts) {
+                val (a,b) = MicroBucketSurface.chord(degrees,amount/500.0)!!
+                check(a != b && listOf(a,b).all { it.y in 4.279..12.721 && it.z in 4.279..11.721 })
+                val height = a.y*cos(rad)-a.z*sin(rad)
+                check(abs(height-(b.y*cos(rad)-b.z*sin(rad))) < 1e-8)
+                check(height > previous)
+                previous = height
+            }
         }
     }
 

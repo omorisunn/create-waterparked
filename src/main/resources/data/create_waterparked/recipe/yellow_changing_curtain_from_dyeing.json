@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "group": "create_waterparked:dye_changing_curtains",
+  "ingredients": [
+    {
+      "tag": "create_waterparked:changing_curtains"
+    },
+    {
+      "tag": "c:dyes/yellow"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:yellow_changing_curtain",
+    "count": 1
+  }
+}

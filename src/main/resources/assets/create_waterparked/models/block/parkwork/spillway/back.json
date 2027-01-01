@@ -1,11 +1,22 @@
 {
+  "parent": "minecraft:block/block",
   "textures": {
-    "particle": "create_waterparked:block/parkwork/spillway/copper",
-    "copper": "create_waterparked:block/parkwork/spillway/copper",
-    "brass": "create_waterparked:block/parkwork/spillway/brass"
+    "particle": "create:block/copper_underside",
+    "cast": "create_waterparked:block/parkwork/spillway/tray"
   },
   "elements": [
-    {"name":"copper","from":[0,6,13],"to":[8,15,16],"faces":{"west":{"texture":"#copper","uv":[13.0,1.0,16.0,10.0]},"down":{"texture":"#copper","uv":[0.0,0.0,8.0,3.0]},"north":{"texture":"#copper","uv":[8.0,1.0,16.0,10.0]},"east":{"texture":"#copper","uv":[0.0,1.0,3.0,10.0]},"south":{"texture":"#copper","uv":[0.0,1.0,8.0,10.0]}}},
-    {"name":"brass","from":[0,15,13],"to":[8,16,16],"faces":{"west":{"texture":"#brass","uv":[13.0,0.0,16.0,1.0]},"north":{"texture":"#brass","uv":[8.0,0.0,16.0,1.0]},"east":{"texture":"#brass","uv":[0.0,0.0,3.0,1.0]},"up":{"texture":"#brass","uv":[0.0,13.0,8.0,16.0]},"south":{"texture":"#brass","uv":[0.0,0.0,8.0,1.0]}}}
+    {
+      "name": "Standpipe housing",
+      "from": [0,9,13],
+      "to": [16,16,16],
+      "faces": {
+        "north": {"uv": [11.75, 6.25, 15.75, 8], "texture": "#cast"},
+        "east": {"uv": [0.25, 7.25, 1, 9], "texture": "#cast"},
+        "south": {"uv": [2.75, 7, 6.75, 8.75], "texture": "#cast"},
+        "west": {"uv": [0.25, 7.25, 1, 9], "texture": "#cast"},
+        "up": {"uv": [7, 10, 11, 10.75], "texture": "#cast"},
+        "down": {"uv": [11.5, 10, 15.5, 10.75], "texture": "#cast"}
+      }
+    }
   ]
 }

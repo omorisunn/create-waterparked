@@ -1,0 +1,120 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "hardware": "create_waterparked:block/pool/terrace/hardware",
+    "timber": "create_waterparked:block/pool/furniture/slats",
+    "particle": "#timber",
+    "board": "create_waterparked:block/pool/furniture/tabletop"
+  },
+  "elements": [
+    {
+      "name": "brass foot",
+      "from": [2,0,5],
+      "to": [14,1.5,11],
+      "faces": {
+        "north": {"uv": [7,7.5,13,8.25], "texture": "#hardware"},
+        "east": {"uv": [8.5,7.5,11.5,8.25], "texture": "#hardware"},
+        "south": {"uv": [7,7.5,13,8.25], "texture": "#hardware"},
+        "west": {"uv": [8.5,7.5,11.5,8.25], "texture": "#hardware"},
+        "up": {"uv": [7,11.5,13,14.5], "texture": "#hardware"},
+        "down": {"uv": [10,0.5,16,3.5], "texture": "#hardware", "cullface": "down"}
+      }
+    },
+    {
+      "name": "front foot",
+      "from": [5,0,2],
+      "to": [11,1.5,5],
+      "faces": {
+        "north": {"uv": [8.5,7.5,11.5,8.25], "texture": "#hardware"},
+        "east": {"uv": [9.5,7.5,11,8.25], "texture": "#hardware"},
+        "west": {"uv": [9.5,7.5,11,8.25], "texture": "#hardware"},
+        "up": {"uv": [5.5,2.5,8.5,4], "texture": "#hardware"},
+        "down": {"uv": [11.5,1.5,14.5,3], "texture": "#hardware", "cullface": "down"}
+      }
+    },
+    {
+      "name": "back foot",
+      "from": [5,0,11],
+      "to": [11,1.5,14],
+      "faces": {
+        "east": {"uv": [9.5,7.5,11,8.25], "texture": "#hardware"},
+        "south": {"uv": [8.5,7.5,11.5,8.25], "texture": "#hardware"},
+        "west": {"uv": [9.5,7.5,11,8.25], "texture": "#hardware"},
+        "up": {"uv": [5.5,2.5,8.5,4], "texture": "#hardware"},
+        "down": {"uv": [11.5,1.5,14.5,3], "texture": "#hardware", "cullface": "down"}
+      }
+    },
+    {
+      "name": "ferrule",
+      "from": [5,1.5,5],
+      "to": [11,3,11],
+      "faces": {
+        "north": {"uv": [11.5,1.5,14.5,2.25], "texture": "#hardware"},
+        "east": {"uv": [11.5,1.5,14.5,2.25], "texture": "#hardware"},
+        "south": {"uv": [11.5,1.5,14.5,2.25], "texture": "#hardware"},
+        "west": {"uv": [11.5,1.5,14.5,2.25], "texture": "#hardware"},
+        "up": {"uv": [5.5,1.5,8.5,4.5], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "stem",
+      "from": [6,3,6],
+      "to": [10,12,10],
+      "faces": {
+        "north": {"uv": [1,6,3,10.5], "texture": "#hardware"},
+        "east": {"uv": [1,6,3,10.5], "texture": "#hardware"},
+        "south": {"uv": [1,6,3,10.5], "texture": "#hardware"},
+        "west": {"uv": [1,6,3,10.5], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "collar",
+      "from": [5,12,5],
+      "to": [11,14,11],
+      "faces": {
+        "north": {"uv": [11.5,1.5,14.5,2.5], "texture": "#hardware"},
+        "east": {"uv": [11.5,1.5,14.5,2.5], "texture": "#hardware"},
+        "south": {"uv": [11.5,1.5,14.5,2.5], "texture": "#hardware"},
+        "west": {"uv": [11.5,1.5,14.5,2.5], "texture": "#hardware"},
+        "down": {"uv": [5.5,1.5,8.5,4.5], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "slatted tabletop",
+      "from": [1,14,2],
+      "to": [15,16,14],
+      "faces": {
+        "north": {"uv": [6.5,7.5,13.5,8.5], "texture": "#hardware"},
+        "east": {"uv": [7,7.5,13,8.5], "texture": "#hardware"},
+        "south": {"uv": [6.5,7.5,13.5,8.5], "texture": "#hardware"},
+        "west": {"uv": [7,7.5,13,8.5], "texture": "#hardware"},
+        "up": {"uv": [4.5,5,11.5,11], "texture": "#board"},
+        "down": {"uv": [4.5,0,11.5,6], "texture": "#timber"}
+      }
+    },
+    {
+      "name": "slatted tabletop",
+      "from": [2,14,1],
+      "to": [14,16,2],
+      "faces": {
+        "north": {"uv": [7,7.5,13,8.5], "texture": "#hardware"},
+        "east": {"uv": [10,7.5,10.5,8.5], "texture": "#hardware"},
+        "west": {"uv": [10,7.5,10.5,8.5], "texture": "#hardware"},
+        "up": {"uv": [5,4.5,11,5], "texture": "#board"},
+        "down": {"uv": [5,3,11,3.5], "texture": "#timber"}
+      }
+    },
+    {
+      "name": "slatted tabletop",
+      "from": [2,14,14],
+      "to": [14,16,15],
+      "faces": {
+        "east": {"uv": [10,7.5,10.5,8.5], "texture": "#hardware"},
+        "south": {"uv": [7,7.5,13,8.5], "texture": "#hardware"},
+        "west": {"uv": [10,7.5,10.5,8.5], "texture": "#hardware"},
+        "up": {"uv": [5,11,11,11.5], "texture": "#board"},
+        "down": {"uv": [5,3,11,3.5], "texture": "#timber"}
+      }
+    }
+  ]
+}

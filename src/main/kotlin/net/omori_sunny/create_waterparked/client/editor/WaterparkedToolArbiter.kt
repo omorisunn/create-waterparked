@@ -11,7 +11,6 @@ import net.minecraft.client.gui.screens.Screen
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.network.chat.Component
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.item.*
@@ -37,7 +36,6 @@ import net.omori_sunny.create_waterparked.game.SlideEditFailure
 import net.omori_sunny.create_waterparked.game.flow.api.ClientToolArbiter
 import net.omori_sunny.create_waterparked.game.flow.api.ClientToolArbiter.*
 import net.omori_sunny.create_waterparked.game.flow.api.FlowSpaceKey
-import net.omori_sunny.create_waterparked.game.physics.SlideSpace
 import net.omori_sunny.create_waterparked.network.SlideEditStamp
 import net.omori_sunny.create_waterparked.network.WaterslideHandleEditPayload
 import net.omori_sunny.create_waterparked.network.WaterslideSectorEditPayload
@@ -94,7 +92,7 @@ object WaterparkedToolArbiter : ClientToolArbiter {
 
     internal fun handleDepth(mc: Minecraft, tip: Vec3, radius: Double): Double? {
         val ray = WaterparkedToolRay.current(mc) ?: return null
-        return ToolDepthRules.handleDepth(ray.eye, ray.end, tip, radius, ray.limit)
+        return ToolDepthRules.handleDepth(ray.eye, ray.end, tip, radius, ray.attachmentHandleLimit)
     }
 
     @JvmStatic fun slideSession(mc: Minecraft): Boolean = BezierHandleEditMode.getActiveAnchor()?.let {
@@ -124,8 +122,7 @@ object WaterparkedToolArbiter : ClientToolArbiter {
     }
 
     @JvmStatic @JvmOverloads fun invalid(mc: Minecraft, reason: SlideEditFailure = SlideEditFailure.INVALID) {
-        mc.player?.displayClientMessage(Component.translatable(reason.key)
-            .withStyle(net.minecraft.ChatFormatting.RED), true)
+        reason.reject(mc.player ?: return)
     }
 
     private data class Pick(val ray: WaterparkedToolRay, val gesture: Gesture, val winner: Candidate)
@@ -188,9 +185,15 @@ object WaterparkedToolArbiter : ClientToolArbiter {
                 }
             }
         }
-        choices.removeAll { !ray.visible(it.depth) }
+        choices.removeAll {
+            // Attachment handles were already checked against their own tube, supports and solids.
+            !(it.owner == "attachment_edit" && it.decision is Decision.Drag) && !ray.visible(it.depth)
+        }
         if (handle != null) choices += Candidate("slide_handle", Priority.CAPTURED_HANDLE, handle.depth, Decision.Drag(g.seq))
-        val winner = resolve(g,choices) ?: return null
+        // Non-handle choices have already been clipped to ordinary reach.
+        // Only an active, unobstructed handle can extend the final comparison.
+        val pickRay = if (handle != null && ray.traceEnd !== ray.end) g.copy(rayEnd = ray.traceEnd) else g
+        val winner = resolve(pickRay, choices) ?: return null
         return Pick(ray,g,winner)
     }
 
@@ -229,7 +232,7 @@ object WaterparkedToolArbiter : ClientToolArbiter {
         }
         val decision = winner.decision
         val committed = if (decision is Decision.Reject) {
-            mc.player?.displayClientMessage(Component.translatable(decision.reason),true)
+            invalid(mc)
             true
         } else when (winner.owner) {
             "attachment_place" -> SlideAttachmentPlacement.commit(g)
@@ -273,7 +276,7 @@ object WaterparkedToolArbiter : ClientToolArbiter {
         val stamp = stampAt(ray.level, handle, endpoint)
         if (stamp == null) {
             use.rejectPress()
-            invalid(mc, missingOrSpace(ray.level, endpoint))
+            invalid(mc)
             return true
         }
         val pliers = BrassPliersEditor.holdsPlier(mc)
@@ -292,13 +295,6 @@ object WaterparkedToolArbiter : ClientToolArbiter {
             invalid(mc)
         }
         return true
-    }
-
-    private fun missingOrSpace(level: Level, anchor: BlockPos): SlideEditFailure {
-        val be = level.getBlockEntity(anchor) as? WaterslideAnchorBlockEntity ?: return SlideEditFailure.MISSING
-        val space = SlideSpace.ofLevelAndSub(level, anchor)
-        return if (be.anchorPeerCurvesView.keys.any { level.getBlockEntity(it) is WaterslideAnchorBlockEntity &&
-                SlideSpace.ofLevelAndSub(level, it) != space }) SlideEditFailure.SPACE else SlideEditFailure.MISSING
     }
 
     /** Called at the head of Coasters.clientTick, after edit mode has processed focus changes. */
@@ -320,14 +316,13 @@ object WaterparkedToolArbiter : ClientToolArbiter {
         if (level != null && player != null && canEdit(mc) && !PliersRadialOverlay.active(mc)) {
             val anchor = SubLevelEditFocus.activeAnchor(level)
             if (anchor == drag.anchor || drag.library && anchor == drag.endpoint) {
-                val stamp = stampAt(level, drag.handle, drag.endpoint)
-                if (stamp == null) invalid(mc, missingOrSpace(level, drag.endpoint)) else {
+                // Another editor, a tool switch or an unloading chunk can invalidate a drag.
+                // Cancel the capture silently; no action has been submitted.
+                stampAt(level, drag.handle, drag.endpoint)?.let { stamp ->
                     current = HandleSession(player.inventory.selected, System.identityHashCode(player.mainHandItem).toLong(),
                         WaterFlowSimulation.currentEpoch(), stamp.space, stamp.revision)
-                    if (stamp.space != drag.session.space) invalid(mc, SlideEditFailure.SPACE)
-                    else if (stamp.revision != drag.session.revision) invalid(mc, SlideEditFailure.STALE)
                 }
-            } else if (level.getBlockEntity(drag.anchor) !is WaterslideAnchorBlockEntity) invalid(mc, SlideEditFailure.MISSING)
+            }
         }
         if (use.tick(down, current == drag.session) == HandleUse.Edge.CANCEL) {
             cancelCapture()

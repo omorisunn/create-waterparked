@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    "create_waterparked:brass_pool_railing",
+    "#create_waterparked:queue_posts"
+  ]
+}

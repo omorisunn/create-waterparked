@@ -1,0 +1,19 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "create_waterparked:models/block/instrument/slide_brake.obj",
+  "automatic_culling": false,
+  "shade_quads": true,
+  "flip_v": false,
+  "emissive_ambient": false,
+  "textures": {
+    "face": "create_waterparked:block/instrument/slide_brake_on",
+    "gear": "create:block/gearbox_top",
+    "iron": "create:block/industrial_iron_block",
+    "socket": "create_waterparked:block/instrument/socket",
+    "timber": "create:block/andesite_casing",
+    "wood": "create:block/brass_casing",
+    "zinc": "create:block/andesite_block",
+    "particle": "#iron"
+  }
+}

@@ -1,10 +1,10 @@
 package net.omori_sunny.create_waterparked.client
 
+import com.simibubi.create.content.contraptions.AbstractContraptionEntity
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer
 import dev.ryanhcode.sable.companion.math.JOMLConversion
 import dev.ryanhcode.sable.sublevel.ClientSubLevel
 import net.minecraft.client.Minecraft
-import net.minecraft.util.Mth
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
@@ -61,15 +61,16 @@ object EntitySlideClientSessions {
     @JvmStatic
     @JvmOverloads
     fun sync(sessionId: Long, elapsedTicks: Int, timeScale: Float = 1f) {
+        if (!timeScale.isFinite() || elapsedTicks < 0) return
         val active = sessions.values.firstOrNull { it.sessionId == sessionId } ?: return
         advanceClock(Minecraft.getInstance().level ?: return, active)
-        active.targetScale = timeScale.toDouble()
-        val drift = elapsedTicks - active.scaledTicks
+        active.targetScale = timeScale.toDouble().coerceIn(.0, 1.0)
+        val drift = slideClockError(elapsedTicks, active.scaledTicks)
         if (kotlin.math.abs(drift) > 5 || timeScale == 0f) {
             active.scaledTicks = elapsedTicks.toDouble()
             active.scale = active.targetScale
             active.correction = 0.0
-        } else active.correction = if (kotlin.math.abs(drift) > 1) drift else 0.0
+        } else active.correction = drift
     }
 
     @JvmStatic
@@ -83,33 +84,45 @@ object EntitySlideClientSessions {
     @JvmStatic
     fun active(): Map<Int, Active> = sessions
 
+    internal fun hasPortals(entity: Entity): Boolean {
+        if (entity is net.minecraft.client.player.LocalPlayer && SlideClientSession.hasPortals()) return true
+        return sessions[entity.id]?.trajectory?.passages?.isNotEmpty() == true
+    }
+
     // The renderer may skip an entire stretch of ticks (offscreen/late tracking).
     private fun advanceClock(level: Level, active: Active) {
         val ticks = (level.gameTime - active.lastGameTime).coerceAtLeast(0L)
         active.lastGameTime = level.gameTime
         if (ticks == 0L) return
-        val correction = active.correction.coerceIn(-.25 * ticks, .25 * ticks)
+        active.scale = active.nextScale(ticks)
+        val correction = slideCorrection(active.correction, active.scale, ticks)
         active.correction -= correction
-        if (active.targetScale < active.scale) active.scale = active.targetScale
-        else active.scale += (active.targetScale - active.scale) * (1.0 - Math.pow(.75, ticks.toDouble()))
         active.scaledTicks += active.scale * ticks + correction
+    }
+
+    private fun Active.nextScale(ticks: Long): Double = when {
+        targetScale <= scale -> targetScale
+        ticks == 1L -> scale + (targetScale - scale) * .25
+        else -> scale + (targetScale - scale) * (1.0 - Math.pow(.75, ticks.toDouble()))
     }
 
     // null when there is no active ride or the entity is out of viewer range
     fun poseFor(entity: Entity, partialTick: Float): Pose? {
+        if (entity is net.minecraft.client.player.LocalPlayer) SlideClientSession.riderPose(entity, partialTick)?.let { return it }
         val active = sessions[entity.id] ?: return null
         val player = Minecraft.getInstance().player
         if (player != null && player.distanceToSqr(entity) > VIEWER_RANGE_SQ) return null
         val level = entity.level()
         advanceClock(level, active)
-        val elapsed = (active.scaledTicks + active.scale * partialTick) / 20.0
+        val scale = active.nextScale(1L)
+        val elapsed = (active.scaledTicks + (scale + slideCorrection(active.correction, scale)) * partialTick) / 20.0
         if (elapsed < 0.0) return null
         val clamped = elapsed.coerceAtMost(active.trajectory.duration)
         val at = active.trajectory.sampleAt(clamped)
         return Pose(
-            toWorldPos(level, active, at.sample.position) ?: return null,
-            toWorldNormal(level, active, at.sample.tangent).normalize(),
-            toWorldNormal(level, active, at.sample.up).normalize()
+            toWorldPos(level, active, at.sample.position, partialTick) ?: return null,
+            toWorldNormal(level, active, at.sample.tangent, partialTick).normalize(),
+            toWorldNormal(level, active, at.sample.up, partialTick).normalize()
         )
     }
 
@@ -117,29 +130,26 @@ object EntitySlideClientSessions {
 
     // Tracking packets can arrive before the structure. Keep wire coordinates
     // relative until it exists; meanwhile render the ordinary entity position.
-    private fun toWorldPos(level: Level, session: Active, local: Vec3): Vec3? {
+    private fun toWorldPos(level: Level, session: Active, local: Vec3, partialTick: Float): Vec3? {
         if (session.subLevelId != null) {
             val sub = subLevel(level, session) ?: return null
             val plotPos = local.add(Vec3.atLowerCornerOf(sub.getPlot().getCenterBlock()))
-            val out = sub.logicalPose().transformPosition(JOMLConversion.toJOML(plotPos), Vector3d())
+            val out = sub.renderPose(partialTick).transformPosition(JOMLConversion.toJOML(plotPos), Vector3d())
             return JOMLConversion.toMojang(out)
         }
-        if (session.contraptionEntityId != null) return contraption(level, session)?.toGlobalVector(local, 1.0f)
+        if (session.contraptionEntityId != null) return contraption(level, session)?.slideRenderPoint(local, partialTick)
         return local
     }
 
-    private fun toWorldNormal(level: Level, session: Active, local: Vec3): Vec3 {
+    private fun toWorldNormal(level: Level, session: Active, local: Vec3, partialTick: Float): Vec3 {
         val sub = subLevel(level, session)
         if (sub != null) {
-            val out = sub.logicalPose().transformNormal(JOMLConversion.toJOML(local), Vector3d())
+            val out = sub.renderPose(partialTick).transformNormal(JOMLConversion.toJOML(local), Vector3d())
             return JOMLConversion.toMojang(out).normalize()
         }
         val cp = contraption(level, session)
         if (cp != null) {
-            val p = cp.toGlobalVector(local, 1.0f)
-            val q = cp.toGlobalVector(Vec3.ZERO, 1.0f)
-            val n = p.subtract(q).normalize()
-            return if (n.lengthSqr() < 1.0E-12) local.normalize() else n
+            return cp.applyRotation(local, partialTick).normalize()
         }
         return local.normalize()
     }
@@ -150,9 +160,9 @@ object EntitySlideClientSessions {
         return container.getSubLevel(session.subLevelId) as? ClientSubLevel
     }
 
-    private fun contraption(level: Level, session: Active): com.simibubi.create.content.contraptions.AbstractContraptionEntity? {
+    private fun contraption(level: Level, session: Active): AbstractContraptionEntity? {
         val id = session.contraptionEntityId ?: return null
-        return level.getEntity(id) as? com.simibubi.create.content.contraptions.AbstractContraptionEntity
+        return level.getEntity(id) as? AbstractContraptionEntity
     }
 
     // sample positions are entity box centres; the render anchor needs the feet
@@ -181,3 +191,35 @@ object EntitySlideClientSessions {
         ).toFloat()
     }
 }
+
+// The wire contains floor(elapsed * 20), not the exact phase. At slow
+// speed several successive packets can all describe the same tick. Keep
+// the fractional phase whenever it already lies inside that tick.
+internal fun slideClockError(wireTick: Int, localTicks: Double): Double {
+    val first = wireTick.toDouble()
+    return localTicks.coerceIn(first, first + 1.0) - localTicks
+}
+
+// Never let a negative clock correction run a slowing ride backwards.
+internal fun slideCorrection(error: Double, scale: Double, ticks: Long = 1L) =
+    error.coerceIn(-minOf(scale, .25) * ticks, .25 * ticks)
+
+// A rider renders from this clock. At a gate, correcting a quarter of a
+// nominal tick in one step can consume several ticks of actual travel.
+// Pay down drift over several steps and leave the hard stop to clampToStop.
+internal fun riderClockCorrection(error: Double, scale: Double): Double {
+    if (scale <= .0) return .0
+    val limit = .12 * scale
+    return (error * .125).coerceIn(-limit, limit)
+}
+
+// Create's partial tick interpolates rotation only. Its world/local helpers
+// always use the current anchor, so also account for the translating frame.
+private fun AbstractContraptionEntity.slideAnchorDelta(pt: Float): Vec3 =
+    prevAnchorVec.subtract(anchorVec).scale(1.0 - pt)
+
+internal fun AbstractContraptionEntity.slideRenderPoint(local: Vec3, pt: Float): Vec3 =
+    toGlobalVector(local, pt).add(slideAnchorDelta(pt))
+
+internal fun AbstractContraptionEntity.slideLocalPoint(world: Vec3, pt: Float): Vec3 =
+    toLocalVector(world.subtract(slideAnchorDelta(pt)), pt)

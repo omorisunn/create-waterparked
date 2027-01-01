@@ -33,14 +33,17 @@ class SlideProfile private constructor(
         arcFractions = FloatArray(SAMPLES)
         var bottom = Float.MAX_VALUE
         val binStep = Math.toRadians(360.0 / SAMPLES).toFloat()
+        // Each bin ends on the next bin's ray. Evaluate the final seam at
+        // (SAMPLES + .5f) * binStep to keep its original floating-point angle.
+        val first = .5f * binStep
+        var radius = rayDistance(polygon, cos(first), sin(first))
+        val cosStep = cos(binStep)
         for (j in 0 until SAMPLES) {
-            val angle = (j + 0.5f) * binStep
-            radii[j] = rayDistance(polygon, cos(angle), sin(angle))
+            radii[j] = radius
             val next = (j + 1.5f) * binStep
             val rNext = rayDistance(polygon, cos(next), sin(next))
-            arcFractions[j] = Mth.sqrt(
-                radii[j] * radii[j] + rNext * rNext - 2f * radii[j] * rNext * cos(binStep)
-            )
+            arcFractions[j] = Mth.sqrt(radius * radius + rNext * rNext - 2f * radius * rNext * cosStep)
+            radius = rNext
         }
         for (p in polygon) bottom = min(bottom, p[1])
         bottomY = bottom
@@ -132,8 +135,11 @@ class SlideProfile private constructor(
             inHandles.contentEquals(other.inHandles) && modes.contentEquals(other.modes)
     }
 
+    // Transition equality treats the two signed zeros as equal.
+    private val transitionBits get() = if (transition == 0f) 0 else transition.toRawBits()
+
     override fun hashCode(): Int {
-        var h = transition.toRawBits()
+        var h = transitionBits
         h = 31 * h + anchors.contentHashCode()
         h = 31 * h + handles.contentHashCode()
         h = 31 * h + inHandles.contentHashCode()
@@ -143,12 +149,14 @@ class SlideProfile private constructor(
 
     fun signature(): String {
         val sb = StringBuilder(16 + anchors.size * 2)
-        sb.append(transition.toRawBits()).append('|')
+        sb.append(transitionBits).append('|')
         for (v in anchors) sb.append(v.toRawBits()).append(',')
         sb.append('|')
         for (v in handles) sb.append(v.toRawBits()).append(',')
         sb.append('|')
-        for (v in inHandles ?: return sb.toString()) sb.append(v.toRawBits()).append(',')
+        // Sketches may specify corner modes with implicit mirrored handles.
+        if (inHandles == null && modes == null) return sb.toString()
+        if (inHandles != null) for (v in inHandles) sb.append(v.toRawBits()).append(',')
         sb.append('|')
         for (v in modes ?: return sb.toString()) sb.append(v.toInt()).append(',')
         return sb.toString()
@@ -244,12 +252,23 @@ class SlideProfile private constructor(
             else -> blend(a, b, f)
         }
 
-        fun multiplierAt(radii: FloatArray, angleDeg: Float): Float {
+        private inline fun sampleAt(angleDeg: Float, radius: (Int) -> Float): Float {
             val a = ((angleDeg % 360f) + 360f) % 360f
             val x = a * SAMPLES / 360f
             val j = x.toInt().mod(SAMPLES)
             val k = (j + 1).mod(SAMPLES)
-            return Mth.lerp(x - x.toInt(), radii[j], radii[k])
+            return Mth.lerp(x - x.toInt(), radius(j), radius(k))
+        }
+
+        fun multiplierAt(radii: FloatArray, angleDeg: Float): Float = sampleAt(angleDeg) { radii[it] }
+
+        /** Same rounding as blendShared followed by multiplierAt. Blend the
+         * two neighboring radii along the slide before interpolating the angle. */
+        internal fun blendedMultiplierAt(a: FloatArray?, b: FloatArray?, f: Float, angleDeg: Float): Float = when {
+            a == null -> if (b == null) 1f else multiplierAt(b,angleDeg)
+            b == null || f <= 0f -> multiplierAt(a,angleDeg)
+            f >= 1f -> multiplierAt(b,angleDeg)
+            else -> sampleAt(angleDeg) { Mth.lerp(f,a[it],b[it]) }
         }
 
         fun smoothstep(x: Float): Float = x * x * (3f - 2f * x)

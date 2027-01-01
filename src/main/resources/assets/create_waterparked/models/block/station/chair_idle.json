@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#plank",
+    "plank": "create:block/signal_box_top",
+    "signal": "create_waterparked:block/pool/station/signal"
+  },
+  "elements": [
+    {"from": [0, 10, 2], "to": [2, 12, 13], "faces": {"north": {"texture": "#signal", "uv": [11, 1, 13, 3]}, "east": {"texture": "#plank", "uv": [2, 1, 13, 3]}, "west": {"texture": "#plank", "uv": [2, 13, 13, 15]}, "up": {"texture": "#plank", "uv": [2, 2, 4, 13]}, "down": {"texture": "#plank", "uv": [4, 2, 6, 13]}}, "name": "armrest"},
+    {"from": [14, 10, 2], "to": [16, 12, 13], "faces": {"north": {"texture": "#signal", "uv": [11, 1, 13, 3]}, "east": {"texture": "#plank", "uv": [2, 1, 13, 3]}, "west": {"texture": "#plank", "uv": [2, 13, 13, 15]}, "up": {"texture": "#plank", "uv": [12, 2, 14, 13]}, "down": {"texture": "#plank", "uv": [4, 2, 6, 13]}}, "name": "armrest"}
+  ]
+}

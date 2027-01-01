@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "group": "create_waterparked:dye_pool_awnings",
+  "ingredients": [
+    {
+      "tag": "create_waterparked:pool_awnings"
+    },
+    {
+      "tag": "c:dyes/red"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:red_pool_awning",
+    "count": 1
+  }
+}

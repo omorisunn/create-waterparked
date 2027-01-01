@@ -1,0 +1,124 @@
+{
+  "variants": {
+    "facing=north,phase=idle": {
+      "model": "create_waterparked:block/river/idle"
+    },
+    "facing=east,phase=idle": {
+      "model": "create_waterparked:block/river/idle",
+      "y": 90
+    },
+    "facing=south,phase=idle": {
+      "model": "create_waterparked:block/river/idle",
+      "y": 180
+    },
+    "facing=west,phase=idle": {
+      "model": "create_waterparked:block/river/idle",
+      "y": 270
+    },
+    "facing=north,phase=to_left": {
+      "model": "create_waterparked:block/river/to_left"
+    },
+    "facing=east,phase=to_left": {
+      "model": "create_waterparked:block/river/to_left",
+      "y": 90
+    },
+    "facing=south,phase=to_left": {
+      "model": "create_waterparked:block/river/to_left",
+      "y": 180
+    },
+    "facing=west,phase=to_left": {
+      "model": "create_waterparked:block/river/to_left",
+      "y": 270
+    },
+    "facing=north,phase=to_right": {
+      "model": "create_waterparked:block/river/to_right"
+    },
+    "facing=east,phase=to_right": {
+      "model": "create_waterparked:block/river/to_right",
+      "y": 90
+    },
+    "facing=south,phase=to_right": {
+      "model": "create_waterparked:block/river/to_right",
+      "y": 180
+    },
+    "facing=west,phase=to_right": {
+      "model": "create_waterparked:block/river/to_right",
+      "y": 270
+    },
+    "facing=north,phase=hit_left": {
+      "model": "create_waterparked:block/river/hit_left"
+    },
+    "facing=east,phase=hit_left": {
+      "model": "create_waterparked:block/river/hit_left",
+      "y": 90
+    },
+    "facing=south,phase=hit_left": {
+      "model": "create_waterparked:block/river/hit_left",
+      "y": 180
+    },
+    "facing=west,phase=hit_left": {
+      "model": "create_waterparked:block/river/hit_left",
+      "y": 270
+    },
+    "facing=north,phase=hit_right": {
+      "model": "create_waterparked:block/river/hit_right"
+    },
+    "facing=east,phase=hit_right": {
+      "model": "create_waterparked:block/river/hit_right",
+      "y": 90
+    },
+    "facing=south,phase=hit_right": {
+      "model": "create_waterparked:block/river/hit_right",
+      "y": 180
+    },
+    "facing=west,phase=hit_right": {
+      "model": "create_waterparked:block/river/hit_right",
+      "y": 270
+    },
+    "facing=north,phase=bronze": {
+      "model": "create_waterparked:block/river/bronze"
+    },
+    "facing=east,phase=bronze": {
+      "model": "create_waterparked:block/river/bronze",
+      "y": 90
+    },
+    "facing=south,phase=bronze": {
+      "model": "create_waterparked:block/river/bronze",
+      "y": 180
+    },
+    "facing=west,phase=bronze": {
+      "model": "create_waterparked:block/river/bronze",
+      "y": 270
+    },
+    "facing=north,phase=silver": {
+      "model": "create_waterparked:block/river/silver"
+    },
+    "facing=east,phase=silver": {
+      "model": "create_waterparked:block/river/silver",
+      "y": 90
+    },
+    "facing=south,phase=silver": {
+      "model": "create_waterparked:block/river/silver",
+      "y": 180
+    },
+    "facing=west,phase=silver": {
+      "model": "create_waterparked:block/river/silver",
+      "y": 270
+    },
+    "facing=north,phase=gold": {
+      "model": "create_waterparked:block/river/gold"
+    },
+    "facing=east,phase=gold": {
+      "model": "create_waterparked:block/river/gold",
+      "y": 90
+    },
+    "facing=south,phase=gold": {
+      "model": "create_waterparked:block/river/gold",
+      "y": 180
+    },
+    "facing=west,phase=gold": {
+      "model": "create_waterparked:block/river/gold",
+      "y": 270
+    }
+  }
+}

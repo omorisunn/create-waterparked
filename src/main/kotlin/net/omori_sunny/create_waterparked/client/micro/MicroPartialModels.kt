@@ -6,16 +6,17 @@ import net.minecraft.client.resources.model.BakedModel
 import net.minecraft.resources.ResourceLocation
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.content.micro.MicroFace
+import net.omori_sunny.create_waterparked.content.parkwork.WaterFixture
 import org.joml.Quaternionf
 import java.util.concurrent.ConcurrentHashMap
 
 object MicroPartialModels {
-    private val models = listOf("pipe_core","pipe_arm","pipe_flange","glass_pipe","pump_body","pump_rotor",
+    private val models = (WaterFixture.entries.map { it.model } + listOf("pipe_core","pipe_arm","pipe_flange","glass_pipe","pump_body","pump_rotor",
         "valve_body","valve_handle","port","flume_core","flume_arm","flume_wall","spillway","bucket_frame",
         "bucket_drum","showerhead","nozzle","nozzle_rim","wheel_frame","wheel_rotor","drain","creative_pump_body","creative_pump_rotor",
         "spillway_left_wall","spillway_left_join","spillway_left_flume","spillway_left_pipe",
         "spillway_right_wall","spillway_right_join","spillway_right_flume","spillway_right_pipe",
-        "spillway_back_wall","spillway_back_flume","spillway_back_pipe","spillway_up_pipe","spillway_down_pipe").associateWith {
+        "spillway_back_wall","spillway_back_flume","spillway_back_pipe","spillway_up_pipe","spillway_down_pipe")).associateWith {
         PartialModel.of(ResourceLocation.fromNamespaceAndPath(CreateWaterparked.ID,"block/micro/$it"))
     }
     private val missing = ConcurrentHashMap.newKeySet<String>()

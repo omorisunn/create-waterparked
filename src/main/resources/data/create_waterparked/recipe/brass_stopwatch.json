@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "equipment",
+  "ingredients": [
+    {"item": "minecraft:clock"},
+    {"item": "create:brass_sheet"},
+    {"item": "create:cogwheel"},
+    {"item": "minecraft:stone_button"}
+  ],
+  "result": {"id": "create_waterparked:brass_stopwatch", "count": 1}
+}

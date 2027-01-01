@@ -1,0 +1,112 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "hardware": "create_waterparked:block/pool/terrace/hardware",
+    "particle": "#enamel",
+    "enamel": "create_waterparked:block/pool/cabana/porcelain"
+  },
+  "elements": [
+    {
+      "name": "brass stile",
+      "from": [6, 0, 6],
+      "to": [10, 16, 10],
+      "faces": {
+        "north": {"uv": [1, 4, 3, 12], "texture": "#hardware"},
+        "east": {"uv": [1, 4, 3, 12], "texture": "#hardware"},
+        "south": {"uv": [1, 4, 3, 12], "texture": "#hardware"},
+        "west": {"uv": [1, 4, 3, 12], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "brass shoe",
+      "from": [5.7, 0, 5.7],
+      "to": [10.3, 2, 10.3],
+      "faces": {
+        "north": {"uv": [9, 7.5, 11.3, 8.5], "texture": "#hardware"},
+        "east": {"uv": [9, 7.5, 11.3, 8.5], "texture": "#hardware"},
+        "south": {"uv": [9, 7.5, 11.3, 8.5], "texture": "#hardware"},
+        "west": {"uv": [9, 7.5, 11.3, 8.5], "texture": "#hardware"},
+        "down": {"uv": [6, 2, 8.3, 4.3], "texture": "#hardware", "cullface": "down"}
+      }
+    },
+    {
+      "name": "teal bezel",
+      "from": [5.6, 0.55, 5.6],
+      "to": [10.4, 1.45, 10.4],
+      "faces": {
+        "north": {"uv": [9, 11, 11.4, 11.45], "texture": "#hardware"},
+        "east": {"uv": [9, 11, 11.4, 11.45], "texture": "#hardware"},
+        "south": {"uv": [9, 11, 11.4, 11.45], "texture": "#hardware"},
+        "west": {"uv": [9, 11, 11.4, 11.45], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "brass crown",
+      "from": [5.7, 14, 5.7],
+      "to": [10.3, 16, 10.3],
+      "faces": {
+        "north": {"uv": [9, 7.5, 11.3, 8.5], "texture": "#hardware"},
+        "east": {"uv": [9, 7.5, 11.3, 8.5], "texture": "#hardware"},
+        "south": {"uv": [9, 7.5, 11.3, 8.5], "texture": "#hardware"},
+        "west": {"uv": [9, 7.5, 11.3, 8.5], "texture": "#hardware"},
+        "up": {"uv": [6, 2, 8.3, 4.3], "texture": "#hardware", "cullface": "up"}
+      }
+    },
+    {
+      "name": "teal bezel",
+      "from": [5.6, 14.55, 5.6],
+      "to": [10.4, 15.45, 10.4],
+      "faces": {
+        "north": {"uv": [9, 11, 11.4, 11.45], "texture": "#hardware"},
+        "east": {"uv": [9, 11, 11.4, 11.45], "texture": "#hardware"},
+        "south": {"uv": [9, 11, 11.4, 11.45], "texture": "#hardware"},
+        "west": {"uv": [9, 11, 11.4, 11.45], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "left panel",
+      "from": [0, 0, 7],
+      "to": [6, 16, 9],
+      "faces": {
+        "north": {"uv": [4.5, 4, 1.5, 12], "texture": "#enamel"},
+        "south": {"uv": [1.5, 4, 4.5, 12], "texture": "#enamel"},
+        "west": {"uv": [1.5, 4, 2.5, 12], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "right panel",
+      "from": [10, 0, 7],
+      "to": [16, 16, 9],
+      "faces": {
+        "north": {"uv": [1.5, 4, 4.5, 12], "texture": "#enamel"},
+        "east": {"uv": [1.5, 4, 2.5, 12], "texture": "#hardware"},
+        "south": {"uv": [4.5, 4, 1.5, 12], "texture": "#enamel"}
+      }
+    },
+    {
+      "name": "panel edging",
+      "from": [0, 0, 7],
+      "to": [5.7, 16, 9],
+      "faces": {
+        "up": {"uv": [11.5, 1.5, 14.35, 2.5], "texture": "#hardware"},
+        "down": {"uv": [11.5, 1.5, 14.35, 2.5], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "panel edging",
+      "from": [10.3, 0, 7],
+      "to": [16, 16, 9],
+      "faces": {
+        "up": {"uv": [11.5, 1.5, 14.35, 2.5], "texture": "#hardware"},
+        "down": {"uv": [11.5, 1.5, 14.35, 2.5], "texture": "#hardware"}
+      }
+    }
+  ],
+  "display": {
+    "gui": {
+      "rotation": [22,211,0],
+      "translation": [0,0,0],
+      "scale": [0.76,0.76,0.76]
+    }
+  }
+}

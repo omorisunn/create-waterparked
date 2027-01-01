@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    " R ",
+    "BLB",
+    " G "
+  ],
+  "key": {
+    "B": {
+      "item": "create:brass_nugget"
+    },
+    "L": {
+      "item": "minecraft:redstone_lamp"
+    },
+    "R": {
+      "tag": "c:dyes/red"
+    },
+    "G": {
+      "tag": "c:dyes/lime"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_signal_lamp",
+    "count": 1
+  }
+}

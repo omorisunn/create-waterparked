@@ -1,0 +1,19 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_shaft": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          { "items": "create:shaft" }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    ["has_shaft"]
+  ],
+  "rewards": {
+    "recipes": ["create_waterparked:roller_conveyor"]
+  }
+}

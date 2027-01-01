@@ -1,0 +1,429 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "crest": "create_waterparked:block/pool/queue/sunrise",
+    "foot": "create:block/industrial_iron_block",
+    "metal": "create:block/brass_block",
+    "post": "create_waterparked:block/pool/queue/post",
+    "signal": "create_waterparked:block/pool/queue/signals",
+    "particle": "#metal"
+  },
+  "elements": [
+    {
+      "name": "gate post",
+      "from": [
+        0,
+        0,
+        5.5
+      ],
+      "to": [
+        3,
+        16,
+        10.5
+      ],
+      "faces": {
+        "east": {
+          "texture": "#post",
+          "uv": [
+            5,
+            0,
+            10.0,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#post",
+          "uv": [
+            5,
+            0,
+            10.0,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#metal",
+          "uv": [
+            6.5,
+            5.5,
+            9.5,
+            10.5
+          ]
+        },
+        "down": {
+          "texture": "#foot",
+          "uv": [
+            6.5,
+            5.5,
+            9.5,
+            10.5
+          ],
+          "cullface": "down"
+        }
+      }
+    },
+    {
+      "name": "gate face",
+      "from": [
+        0,
+        0,
+        5.5
+      ],
+      "to": [
+        3,
+        12,
+        10.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#post",
+          "uv": [
+            0,
+            0,
+            3,
+            12
+          ]
+        },
+        "south": {
+          "texture": "#post",
+          "uv": [
+            0,
+            0,
+            3,
+            12
+          ]
+        }
+      }
+    },
+    {
+      "name": "cap",
+      "from": [
+        0,
+        15,
+        5.5
+      ],
+      "to": [
+        3,
+        16,
+        10.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#metal",
+          "uv": [
+            6.5,
+            7.5,
+            9.5,
+            8.5
+          ]
+        },
+        "south": {
+          "texture": "#metal",
+          "uv": [
+            6.5,
+            7.5,
+            9.5,
+            8.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "swing leaf",
+      "from": [
+        3,
+        4,
+        7
+      ],
+      "to": [
+        8,
+        13,
+        9
+      ],
+      "faces": {
+        "north": {
+          "texture": "#crest",
+          "uv": [
+            8,
+            0,
+            13,
+            9
+          ]
+        },
+        "south": {
+          "texture": "#crest",
+          "uv": [
+            3,
+            0,
+            8,
+            9
+          ]
+        },
+        "up": {
+          "texture": "#foot",
+          "uv": [
+            5.5,
+            7.0,
+            10.5,
+            9.0
+          ]
+        },
+        "down": {
+          "texture": "#foot",
+          "uv": [
+            5.5,
+            7.0,
+            10.5,
+            9.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "gate post",
+      "from": [
+        13,
+        0,
+        5.5
+      ],
+      "to": [
+        16,
+        16,
+        10.5
+      ],
+      "faces": {
+        "east": {
+          "texture": "#post",
+          "uv": [
+            5,
+            0,
+            10.0,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#post",
+          "uv": [
+            5,
+            0,
+            10.0,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#metal",
+          "uv": [
+            6.5,
+            5.5,
+            9.5,
+            10.5
+          ]
+        },
+        "down": {
+          "texture": "#foot",
+          "uv": [
+            6.5,
+            5.5,
+            9.5,
+            10.5
+          ],
+          "cullface": "down"
+        }
+      }
+    },
+    {
+      "name": "gate face",
+      "from": [
+        13,
+        0,
+        5.5
+      ],
+      "to": [
+        16,
+        12,
+        10.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#post",
+          "uv": [
+            0,
+            0,
+            3,
+            12
+          ]
+        },
+        "south": {
+          "texture": "#post",
+          "uv": [
+            0,
+            0,
+            3,
+            12
+          ]
+        }
+      }
+    },
+    {
+      "name": "cap",
+      "from": [
+        13,
+        15,
+        5.5
+      ],
+      "to": [
+        16,
+        16,
+        10.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#metal",
+          "uv": [
+            6.5,
+            7.5,
+            9.5,
+            8.5
+          ]
+        },
+        "south": {
+          "texture": "#metal",
+          "uv": [
+            6.5,
+            7.5,
+            9.5,
+            8.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "swing leaf",
+      "from": [
+        8,
+        4,
+        7
+      ],
+      "to": [
+        13,
+        13,
+        9
+      ],
+      "faces": {
+        "north": {
+          "texture": "#crest",
+          "uv": [
+            3,
+            0,
+            8,
+            9
+          ]
+        },
+        "south": {
+          "texture": "#crest",
+          "uv": [
+            8,
+            0,
+            13,
+            9
+          ]
+        },
+        "up": {
+          "texture": "#foot",
+          "uv": [
+            5.5,
+            7.0,
+            10.5,
+            9.0
+          ]
+        },
+        "down": {
+          "texture": "#foot",
+          "uv": [
+            5.5,
+            7.0,
+            10.5,
+            9.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "lane status",
+      "from": [
+        0,
+        12,
+        5.5
+      ],
+      "to": [
+        3,
+        15,
+        10.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#signal",
+          "uv": [
+            0,
+            12,
+            3,
+            15
+          ],
+          "neoforge_data": {
+            "block_light": 13
+          }
+        },
+        "south": {
+          "texture": "#signal",
+          "uv": [
+            0,
+            12,
+            3,
+            15
+          ],
+          "neoforge_data": {
+            "block_light": 13
+          }
+        }
+      }
+    },
+    {
+      "name": "lane status",
+      "from": [
+        13,
+        12,
+        5.5
+      ],
+      "to": [
+        16,
+        15,
+        10.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#signal",
+          "uv": [
+            0,
+            12,
+            3,
+            15
+          ],
+          "neoforge_data": {
+            "block_light": 13
+          }
+        },
+        "south": {
+          "texture": "#signal",
+          "uv": [
+            0,
+            12,
+            3,
+            15
+          ],
+          "neoforge_data": {
+            "block_light": 13
+          }
+        }
+      }
+    }
+  ]
+}

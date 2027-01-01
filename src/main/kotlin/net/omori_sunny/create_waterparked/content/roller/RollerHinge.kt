@@ -2,10 +2,9 @@ package net.omori_sunny.create_waterparked.content.roller
 
 import com.simibubi.create.AllBlocks
 import com.simibubi.create.content.kinetics.base.IRotate
-import net.minecraft.ChatFormatting
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
-import net.minecraft.network.chat.Component
+import net.minecraft.server.level.ServerLevel
 import net.minecraft.util.StringRepresentable
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
@@ -13,9 +12,14 @@ import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import net.omori_sunny.create_waterparked.config.ModConfig
+import net.omori_sunny.create_waterparked.feedback.ParkFeedback
 
 // the shaft a run turns about once it leaves the world: pushed into a side rail, taken back out by sneaking
 object RollerHinge {
+
+    // Legacy records can use an enum name. Only a horizontal direction has left and right rails.
+    internal fun savedFacing(name: String): Direction? =
+        (Direction.byName(name) ?: Direction.byName(name.lowercase()))?.takeIf { it.axis.isHorizontal }
 
     // which of the deck's two side rails holds the shaft
     enum class Side(private val serializedName: String) : StringRepresentable {
@@ -56,27 +60,18 @@ object RollerHinge {
         if (level.isClientSide) return true
         val controller = controllerAt(level, pos) ?: return false
         if (controller.hingeSide != Side.NONE) return false
-        val limit = ModConfig.rollerDeckMaxLength()
-        if (controller.deckLength > limit) {
-            player.displayClientMessage(
-                Component.translatable("create_waterparked.roller.hinge_too_long", controller.deckLength, limit)
-                    .withStyle(ChatFormatting.RED),
-                true
-            )
-            return false
-        }
+        if (!canHinge(level, controller, player)) return false
         val shaftPos = pos.relative(side.face(facing) ?: return false)
+        if (!level.isLoaded(shaftPos)) return false
         val there = level.getBlockState(shaftPos)
         val drive = there.block
         if (drive is IRotate && drive.getRotationAxis(there) != RollerConveyorBlock.rotationAxisOf(state)) {
-            player.displayClientMessage(
-                Component.translatable("create_waterparked.roller.hinge_wrong_axis").withStyle(ChatFormatting.RED),
-                true
-            )
+            ParkFeedback.error(player)
             return false
         }
-        if (!mark(level, pos, state, controller, side, true)) return false
-        if (!player.isCreative) stack.shrink(1)
+        val paid = !player.isCreative
+        if (!mark(level, pos, state, controller, side, paid)) return false
+        if (paid) stack.shrink(1)
         return true
     }
 
@@ -88,16 +83,42 @@ object RollerHinge {
         val axis = RollerConveyorBlock.rotationAxisOf(state)
         for (side in listOf(Side.LEFT, Side.RIGHT)) {
             val face = side.face(facing) ?: continue
-            val there = level.getBlockState(pos.relative(face))
+            val shaftPos = pos.relative(face)
+            if (!level.isLoaded(shaftPos)) continue
+            val there = level.getBlockState(shaftPos)
             if (!isShaftBlock(there)) continue
             val drive = there.block as? IRotate ?: continue
             if (drive.getRotationAxis(there) != axis) continue
             if (level.isClientSide) return true
             val controller = controllerAt(level, pos) ?: return false
             if (controller.hingeSide != Side.NONE) return false
-            if (controller.deckLength > ModConfig.rollerDeckMaxLength()) return false
+            if (!canHinge(level, controller)) return false
             return mark(level, pos, state, controller, side, false)
         }
+        return false
+    }
+
+    // A hinge moves the entire physical run. A short section of a longer conveyor
+    // still cannot be detached. Only check the ends along the assembly axis.
+    internal fun canHinge(
+        level: Level, controller: RollerConveyorBlockEntity, player: Player? = null,
+        limit: Int = minOf(ModConfig.rollerHingeMaxLength(), ModConfig.rollerDeckMaxLength())
+    ): Boolean {
+        val size = controller.deckLength
+        if (!controller.isController || size <= 0) return false
+        // A hinge needs a world shaft. Refuse the offer before taking a shaft on another plot.
+        if (level is ServerLevel && RollerHingeTilt.plotCoordinate(level, controller.blockPos)) return false
+        val before = controller.positionForOffset(-1)
+        val after = controller.positionForOffset(size)
+        if (!level.isLoaded(before) || !level.isLoaded(after)) return false
+        fun continues(pos: BlockPos): Boolean {
+            val state = level.getBlockState(pos)
+            return state.block is RollerConveyorBlock &&
+                state.getValue(RollerConveyorBlock.HORIZONTAL_FACING) == controller.deckFacing
+        }
+        val split = continues(before) || continues(after)
+        if (!split && size <= limit) return true
+        if (player != null) ParkFeedback.error(player)
         return false
     }
 
@@ -134,7 +155,9 @@ object RollerHinge {
 
     private fun controllerAt(level: Level, pos: BlockPos): RollerConveyorBlockEntity? {
         val segment = level.getBlockEntity(pos) as? RollerConveyorBlockEntity ?: return null
-        val controller = segment.controllerPosition() ?: return segment
+        if (segment.isController) return segment
+        val controller = segment.controllerPosition() ?: return null
+        if (!level.isLoaded(controller)) return null
         return level.getBlockEntity(controller) as? RollerConveyorBlockEntity
     }
 }

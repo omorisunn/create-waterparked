@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    "create_waterparked:brass_pool_ladder",
+    "create_waterparked:brass_vine_trellis"
+  ]
+}

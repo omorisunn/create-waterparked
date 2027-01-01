@@ -1,0 +1,6 @@
+{
+  "parent": "create_waterparked:block/entry/brass_turnstile_open",
+  "textures": {
+    "dial": "create_waterparked:block/pool/entry/bypass"
+  }
+}

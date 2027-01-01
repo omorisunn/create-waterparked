@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    " B ",
+    "TTT",
+    " C "
+  ],
+  "key": {
+    "T": {
+      "tag": "create_waterparked:pool_tiles"
+    },
+    "B": {
+      "tag": "c:dyes/blue"
+    },
+    "C": {
+      "tag": "c:dyes/cyan"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:wave_border_tiles",
+    "count": 3
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {"all":"create_waterparked:block/pool/garden/trellis","particle":"#all"},
+  "elements": [
+    {"from":[0,0,6.7],"to":[1.5,16,9.3],"faces":{"north":{"texture":"#all","uv":[9.75,0,10.125,4]},"east":{"texture":"#all","uv":[13.75,0,14.4,4]},"south":{"texture":"#all","uv":[9.75,0,10.125,4]},"west":{"texture":"#all","uv":[13.75,0,14.4,4]},"up":{"texture":"#all","uv":[13.75,9.75,14.125,10.4]},"down":{"texture":"#all","uv":[13.75,9.75,14.125,10.4]}}},
+    {"from":[14.5,0,6.7],"to":[16,16,9.3],"faces":{"north":{"texture":"#all","uv":[9.75,0,10.125,4]},"east":{"texture":"#all","uv":[13.75,0,14.4,4]},"south":{"texture":"#all","uv":[9.75,0,10.125,4]},"west":{"texture":"#all","uv":[13.75,0,14.4,4]},"up":{"texture":"#all","uv":[13.75,9.75,14.125,10.4]},"down":{"texture":"#all","uv":[13.75,9.75,14.125,10.4]}}},
+    {"from":[1.4,0,7.65],"to":[14.6,16,8.35],"faces":{"north":{"texture":"#all","uv":[2.25,2,5.55,6]},"south":{"texture":"#all","uv":[2.25,2,5.55,6]}}},
+    {"from":[1.5,0,6.95],"to":[14.5,1.375,9.05],"faces":{"north":{"texture":"#all","uv":[4.5,9.75,7.75,10.09375]},"south":{"texture":"#all","uv":[4.5,9.75,7.75,10.09375]},"up":{"texture":"#all","uv":[0.5,9.75,3.75,10.275]},"down":{"texture":"#all","uv":[0.5,9.75,3.75,10.275]}}},
+    {"from":[1.5,14.625,6.95],"to":[14.5,16,9.05],"faces":{"north":{"texture":"#all","uv":[4.5,9.75,7.75,10.09375]},"south":{"texture":"#all","uv":[4.5,9.75,7.75,10.09375]},"up":{"texture":"#all","uv":[0.5,9.75,3.75,10.275]},"down":{"texture":"#all","uv":[0.5,9.75,3.75,10.275]}}}
+  ],
+  "render_type": "minecraft:cutout",
+  "display": {"gui":{"rotation":[17,206,0],"translation":[0,0,0],"scale":[0.8,0.8,0.8]}}
+}

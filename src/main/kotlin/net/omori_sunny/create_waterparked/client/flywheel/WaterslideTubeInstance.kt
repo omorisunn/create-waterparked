@@ -122,6 +122,17 @@ class WaterslideTubeInstance(
     @JvmField
     var waterAtlasUV = 0f
 
+    // Only the second packed light needs to be sent to the GPU. Rims and
+    // editor rings have no frame index and keep their single fixed light.
+    internal var lightingFrame = -1
+    internal var endLight = 0
+
+    internal fun lightSegment(index: Int, strip: TubeLighting) {
+        lightingFrame = index
+        light(strip.start(index))
+        endLight = strip.end(index)
+    }
+
     fun setSegment(
         prevSpineV: Vec3,
         currSpineV: Vec3,
@@ -144,6 +155,7 @@ class WaterslideTubeInstance(
     }
 
     fun setZeroTransform(): WaterslideTubeInstance {
+        lightingFrame = -1
         prevSpine.zero()
         currSpine.zero()
         prevTangent.zero()

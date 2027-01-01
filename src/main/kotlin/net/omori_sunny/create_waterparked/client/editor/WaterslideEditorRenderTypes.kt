@@ -193,19 +193,15 @@ object WaterslideEditorRenderTypes {
         halfW: Float,
         halfH: Float
     ) {
-        var up = upWorld
-        var view = cameraPos.subtract(centerWorld)
-        val vlen = Math.sqrt(view.lengthSqr())
-        if (vlen < 1.0E-9) return
-        view = view.scale(1.0 / vlen)
-        var right = view.cross(up)
-        if (right.lengthSqr() < 1.0E-10) {
-            val ref = if (abs(up.y) < 0.9) Vec3(0.0, 1.0, 0.0) else Vec3(1.0, 0.0, 0.0)
-            right = ref.cross(up)
-            if (right.lengthSqr() < 1.0E-12) return
-        }
-        right = right.normalize()
-        up = up.normalize()
+        val view = cameraPos.subtract(centerWorld).normalize()
+        if (view == Vec3.ZERO) return
+        val projection = view.cross(upWorld.normalize())
+        // The axis points at the eye when a radius is grabbed from the
+        // side. Keep the button upright and at full size in that view.
+        if (projection.lengthSqr() < .09 && halfW == halfH)
+            return billboardTexturedQuad(poseStack, consumer, cameraPos, cameraRotation, centerWorld, halfW)
+        val right = projection.normalize()
+        val up = right.cross(view).normalize()
         val mat = poseStack.last().pose()
         val hw = halfW.toDouble()
         val hh = halfH.toDouble()

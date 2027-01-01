@@ -142,6 +142,15 @@ internal class FxSources(private val fx: FxEmitter) {
         val incident = -(p.vx*p.nx+p.vy*p.ny+p.vz*p.nz)
         if ((pool || jet) && incident > .0) p.deflect(incident)
         val power = src.strength.coerceIn(.5, 1.6)
+        if (event.kind == SplashKind.WAKE) {
+            // A single committed contact. Keep the ellipse at the hit even
+            // when the limb has already crossed a dry section on the client.
+            p.skim(incident)
+            fx.request(p,id,id,WAKE,seed,power=power,priority=true,scale=.64,maxTicks=8)
+            if (!fx.minimal && src.strength >= .5 && fx.distance(p) < if (fx.detail > 0) 10.0 else 16.0)
+                fx.request(p,id,id,DROP,seed+1,power=.68*power,scale=.78,maxTicks=7)
+            return
+        }
         if (pool || event.kind == SplashKind.ENTRY || event.kind == SplashKind.INJECT) {
             impact(id,id,seed,max(power,SplashMotion.impactPower(incident,.0)),
                 if (pool) 1.22 else if (event.kind == SplashKind.INJECT) .54 else .84,true,pool)

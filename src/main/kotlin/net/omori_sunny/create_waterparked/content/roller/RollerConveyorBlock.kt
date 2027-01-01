@@ -8,10 +8,8 @@ import com.simibubi.create.foundation.block.IBE
 import com.simibubi.create.foundation.block.ProperWaterloggedBlock
 import com.simibubi.create.content.logistics.box.PackageEntity
 import com.simibubi.create.foundation.item.ItemHelper
-import dev.ryanhcode.sable.Sable
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer
 import dev.ryanhcode.sable.companion.math.Pose3d
-import net.createmod.catnip.math.VecHelper
 import net.createmod.catnip.placement.PlacementHelpers
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
@@ -78,8 +76,9 @@ class RollerConveyorBlock(properties: BlockBehaviour.Properties) :
     // a segment dropped beside a run takes that run's direction, so a deck is never built travelling two ways
     override fun getStateForPlacement(context: BlockPlaceContext): BlockState? {
         val placed = super.getStateForPlacement(context) ?: return null
-        val landingPos = context.clickedPos.relative(context.clickedFace)
-        val neighbour = runFacingAt(context.level, landingPos) ?: runFacingAt(context.level, context.clickedPos)
+        // BlockPlaceContext already resolved the target. Looking one cell further
+        // lets a conveyor upstairs or across a gap turn this row.
+        val neighbour = runFacingAt(context.level, context.clickedPos)
         val faced = if (neighbour == null) placed else placed.setValue(HORIZONTAL_FACING, neighbour)
         return withWater(faced, context)
     }
@@ -108,12 +107,13 @@ class RollerConveyorBlock(properties: BlockBehaviour.Properties) :
         RollerHinge.adoptShaft(level, pos, state)
     }
 
-    // temporary: which gate a placed kinetic neighbour fails on, logged once per pair
+    // Retain only recent neighbour pairs for debug logging.
     private fun logConnection(state: BlockState, level: Level, pos: BlockPos, fromPos: BlockPos) {
-        if (level.isClientSide) return
+        if (level.isClientSide || !CreateWaterparked.LOGGER.isDebugEnabled) return
         val there = level.getBlockState(fromPos)
         val other = there.block as? IRotate ?: return
         if (!loggedPairs.add("$pos|$fromPos")) return
+        if (loggedPairs.size > MAX_LOGGED_PAIRS) loggedPairs.remove(loggedPairs.first())
         val dir = Direction.getNearest(
             (fromPos.x - pos.x).toDouble(), (fromPos.y - pos.y).toDouble(), (fromPos.z - pos.z).toDouble()
         )
@@ -208,29 +208,42 @@ class RollerConveyorBlock(properties: BlockBehaviour.Properties) :
     }
 
     override fun onRemove(state: BlockState, level: Level, pos: BlockPos, newState: BlockState, isMoving: Boolean) {
-        if (!level.isClientSide && !isMoving && state.block != newState.block) {
-            val deck = level.getBlockEntity(pos) as? RollerConveyorBlockEntity
-            if (deck != null && deck.isController) deck.inventory?.ejectAll()
-        }
+        val sameBlock = state.block == newState.block
+        val turning = sameBlock && state.getValue(HORIZONTAL_FACING).axis != newState.getValue(HORIZONTAL_FACING).axis
+        val rebuild = !level.isClientSide && !isMoving && (!sameBlock || turning)
+        val removed = if (rebuild) level.getBlockEntity(pos) as? RollerConveyorBlockEntity else null
+        val inventory = removed?.inventory
+        if (!turning && removed?.isController == true) inventory?.ejectAll()
         super.onRemove(state, level, pos, newState, isMoving)
-        if (level.isClientSide || isMoving || state.block == newState.block) return
+        if (!rebuild) return
+
+        // Rebuild the far side first. Its new controller can already own a neighbouring
+        // capped deck by the time we transfer the original run's loads to it.
         val facing = state.getValue(HORIZONTAL_FACING)
-        for (side in arrayOf(facing, facing.opposite)) {
-            val neighbour = pos.relative(side)
-            if (RollerDeck.isSegment(level, neighbour)) RollerDeck.init(level, neighbour)
+        val next = pos.relative(facing)
+        if (RollerDeck.isSegment(level, next)) RollerDeck.init(level, next)
+        if (removed != null && inventory != null && (turning || (!removed.isController && removed.index > 0))) {
+            val index = removed.index
+            val remaining = removed.deckLength - index - 1
+            val successor = if (remaining > 0 && level.isLoaded(next))
+                level.getBlockEntity(next) as? RollerConveyorBlockEntity else null
+            val target = successor?.takeIf {
+                it.isController && it.index == 0 && it.deckFacing == facing && it.deckLength >= remaining
+            }?.inventory
+            // A quarter turn leaves a roller under its load. Give it its own inventory
+            // before onPlace can join it to a perpendicular row.
+            val pivot = if (turning) {
+                removed.setDeck(pos, 0, 1)
+                removed.inventory
+            } else null
+            inventory.cutAt(index, target, pivot)
         }
+        val previous = pos.relative(facing.opposite)
+        if (RollerDeck.isSegment(level, previous)) RollerDeck.init(level, previous)
     }
 
     override fun entityInside(state: BlockState, level: Level, pos: BlockPos, entity: Entity) {
-        if (entity is Player || entity is InflatableBoat1x2Entity) {
-            RollerMotion.contact(entity, pos)
-            return
-        }
-        val speed = if (level.isClientSide) 0f
-        else RollerEntry.speedFor(entity, landingSpeed(level, pos, entity), level.gameTime)
-        RollerMomentum.hold(speed)
-        handleEntity(level, pos, entity)
-        RollerMomentum.clear()
+        takeIn(level, pos, entity, null)
     }
 
     override fun updateEntityAfterFallOn(blockGetter: BlockGetter, entity: Entity) {
@@ -309,38 +322,26 @@ class RollerConveyorBlock(properties: BlockBehaviour.Properties) :
         return fallback
     }
 
-    // every route into a deck ends here, so both faces and both discovery paths share one body
-    private fun handleEntity(level: Level, pos: BlockPos, entity: Entity) {
-        if (level.isClientSide) return
-        takeIn(level, pos, entity, contactFace(Sable.HELPER.getContaining(level, pos)?.logicalPose(), pos, entity))
-    }
-
-    // the part of the incoming velocity that points along the deck travels with the load, either way
-    private fun landingSpeed(level: Level, pos: BlockPos, entity: Entity): Float {
-        if (level.isClientSide) return 0f
-        val segment = level.getBlockEntity(pos) as? RollerConveyorBlockEntity ?: return 0f
-        val sub = Sable.HELPER.getContaining(level, pos)
-        if (sub == null && entity.deltaMovement.y > 0.0) return 0f
-        val here = segment.deckFacing.normal
-        var along = Vec3(here.x.toDouble(), 0.0, here.z.toDouble())
-        if (sub != null) along = sub.logicalPose().transformNormal(along)
-        return entity.deltaMovement.dot(along).toFloat()
-    }
-
     companion object {
         private val ROLLER_TOP: VoxelShape = Shapes.box(0.0, 0.0, 0.0, 1.0, 3.0 / 16.0, 1.0)
-        private val loggedPairs = HashSet<String>()
+        private const val MAX_LOGGED_PAIRS = 512
+        private val loggedPairs = LinkedHashSet<String>()
 
         private val PIN_X_A: VoxelShape = Shapes.box(0.0, 6.0 / 16.0, 6.0 / 16.0, 2.0 / 16.0, 10.0 / 16.0, 10.0 / 16.0)
         private val PIN_X_B: VoxelShape = Shapes.box(14.0 / 16.0, 6.0 / 16.0, 6.0 / 16.0, 1.0, 10.0 / 16.0, 10.0 / 16.0)
         private val PIN_Z_A: VoxelShape = Shapes.box(6.0 / 16.0, 6.0 / 16.0, 0.0, 10.0 / 16.0, 10.0 / 16.0, 2.0 / 16.0)
         private val PIN_Z_B: VoxelShape = Shapes.box(6.0 / 16.0, 6.0 / 16.0, 14.0 / 16.0, 10.0 / 16.0, 10.0 / 16.0, 1.0)
 
-    // the inserted shaft leaves two solid pins on the deck's width faces, on top of the usual deck top
-    private fun deckShape(state: BlockState): VoxelShape =
-        if (state.getValue(HINGE) == RollerHinge.Side.NONE) ROLLER_TOP
-        else if (rotationAxisOf(state) == Direction.Axis.X) Shapes.or(ROLLER_TOP, PIN_X_A, PIN_X_B)
-        else Shapes.or(ROLLER_TOP, PIN_Z_A, PIN_Z_B)
+        // Entity collision queries carry a context and can bypass the block-state
+        // cache. Both hinge sides expose the same two pins on the shaft axis.
+        private val HINGED_X = Shapes.or(ROLLER_TOP, PIN_X_A, PIN_X_B)
+        private val HINGED_Z = Shapes.or(ROLLER_TOP, PIN_Z_A, PIN_Z_B)
+
+        private fun deckShape(state: BlockState): VoxelShape = when {
+            state.getValue(HINGE) == RollerHinge.Side.NONE -> ROLLER_TOP
+            rotationAxisOf(state) == Direction.Axis.X -> HINGED_X
+            else -> HINGED_Z
+        }
 
         // the facing a deck reads is the horizontal kinetic block's own property, exposed under our name
         @JvmField
@@ -352,35 +353,58 @@ class RollerConveyorBlock(properties: BlockBehaviour.Properties) :
         // the same helper draws the ghost and places the segment that ghost points at
         private val PLACEMENT_HELPER_ID: Int = RollerConveyorPlacementHelper.register()
 
-        // a load that touches a deck is taken in on the face it touched, and it stops moving under its own steam
-        fun takeIn(level: Level, pos: BlockPos, entity: Entity, face: RollerDeckFace) {
-            // The lower-face sweep enters directly, without going through entityInside.
+        // A collision samples landing motion. The lower-face sweep supplies its
+        // own contact face and keeps the existing slope-driven intake.
+        fun takeIn(level: Level, pos: BlockPos, entity: Entity, face: RollerDeckFace?) {
             if (entity is Player || entity is InflatableBoat1x2Entity) {
                 RollerMotion.contact(entity, pos)
                 return
             }
+            if (level.isClientSide || !entity.isAlive || entity.isPassenger) return
             val segment = level.getBlockEntity(pos) as? RollerConveyorBlockEntity ?: return
+            val pose = segment.plotPose()
+            val motion = entity.deltaMovement
+            if (pose == null && face == null) {
+                // A broad box can touch several rows. Its centre takes precedence over
+                // callback order, even if that row cannot accept another load right now.
+                val centre = entity.blockPosition()
+                if (motion.y > 0.0 || centre != pos && RollerDeck.isSegment(level, centre)) return
+            }
             val stack = ItemHelper.fromItemEntity(entity)
             if (stack.isEmpty) {
-                val motion = entity.deltaMovement
+                // entityInside starts at the cell boundary, 13/16 above the real plate.
+                if (entity.noPhysics || entity.isSpectator || segment.exemptFromCarry(entity)) return
+                if (pose == null && face == null &&
+                    kotlin.math.abs(entity.boundingBox.minY - pos.y - RollerDeckFace.UPPER.surface) > 1.0 / 16) return
                 if (motion.y < 0.0) entity.setDeltaMovement(motion.x, 0.0, motion.z)
-                segment.addPassenger(entity, pos, level.getBlockState(pos))
+                segment.addPassenger(entity, pos, segment.blockState)
                 return
             }
-            val pose = Sable.HELPER.getContaining(level, pos)?.logicalPose()
-            if (pose == null && entity.deltaMovement.y > 0) return
-            // Packages keep Create's centering. Long hulls take the exact-contact path above.
-            val target = VecHelper.getCenterOf(pos).add(0.0, 5 / 16.0 - face.drop, 0.0)
-            val worldTarget = if (pose == null) target else pose.transformPosition(target)
-            if (!PackageEntity.centerPackage(entity, worldTarget)) return
-            val remainder = segment.absorb(stack, face)
-            if (remainder.isEmpty) {
-                entity.setDeltaMovement(Vec3.ZERO)
+
+            // Only loose items can keep a partial stack. A package is one physical parcel.
+            if (entity is PackageEntity && stack.count > stack.maxStackSize) return
+            val deckFace = face ?: contactFace(pose, pos, entity)
+            fun offer(speed: Float): Boolean {
+                if (entity is PackageEntity) {
+                    val target = Vec3(pos.x + .5, pos.y + deckFace.surface, pos.z + .5)
+                    if (!PackageEntity.centerPackage(entity, pose?.transformPosition(target) ?: target)) return false
+                }
+                val remainder = segment.absorb(stack, deckFace, speed)
+                if (remainder.isEmpty) return true
+                if (entity is ItemEntity && remainder.count != entity.item.count) entity.item = remainder
+                return false
+            }
+            if (face == null) {
+                val facing = segment.deckFacing
+                val owner = segment.controllerPosition() ?: segment.blockPos
+                if (!RollerEntry.tryTake(entity, level.gameTime, owner, facing,
+                        { RollerMotion.landingSpeed(facing, motion, pose) }, ::offer)) return
+            } else {
+                if (!offer(RollerMomentum.NO_LANDING)) return
                 RollerEntry.forget(entity)
-                entity.discard()
-                return
             }
-            if (entity is ItemEntity && remainder.count != entity.item.count) entity.item = remainder
+            entity.setDeltaMovement(Vec3.ZERO)
+            entity.discard()
         }
 
         // the face an entity touches is read from its feet in the deck's frame, so a load under the deck reads lower

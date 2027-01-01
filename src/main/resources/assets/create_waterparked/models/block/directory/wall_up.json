@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {"particle":"#brass","brass":"create_waterparked:block/pool/directory/brass","symbols":"create_waterparked:block/pool/directory/symbols"},
+  "render_type": "minecraft:cutout",
+  "elements": [
+    {"from":[0.5,4.5,12.5],"to":[7.5,11.5,12.625],"faces":{"north":{"uv":[0.25,8.25,3.75,11.75],"texture":"#symbols","tintindex":1,"neoforge_data":{"block_light":14,"sky_light":14,"ambient_occlusion":false}}},"shade":false}
+  ]
+}

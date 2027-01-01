@@ -1,0 +1,30 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_source": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "create:brass_ingot"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_source"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "create_waterparked:brass_pool_lamp",
+      "create_waterparked:brass_signal_lamp",
+      "create_waterparked:brass_pool_ladder",
+      "create_waterparked:brass_pool_railing",
+      "create_waterparked:brass_starting_block",
+      "create_waterparked:brass_finish_pad"
+    ]
+  }
+}

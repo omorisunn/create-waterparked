@@ -1,0 +1,25 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "NWN",
+    "P P",
+    "N N"
+  ],
+  "key": {
+    "N": {
+      "item": "create:brass_nugget"
+    },
+    "W": {
+      "item": "minecraft:cyan_wool"
+    },
+    "P": {
+      "item": "create_waterparked:brass_awning_post"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:cyan_queue_post",
+    "count": 4
+  },
+  "group": "create_waterparked:queue_posts"
+}

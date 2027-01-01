@@ -1,0 +1,7 @@
+{
+  "parent": "create_waterparked:item/stopwatch/base",
+  "textures": {
+    "0": "create_waterparked:block/brass_stopwatch_running",
+    "particle": "create_waterparked:block/brass_stopwatch_running"
+  }
+}

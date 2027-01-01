@@ -1,0 +1,6 @@
+{
+  "parent": "create_waterparked:block/parasol/post",
+  "textures": {
+    "fabric": "create_waterparked:block/pool/parasol/yellow"
+  }
+}

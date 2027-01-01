@@ -1,0 +1,64 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#hardware",
+    "hardware": "create_waterparked:block/pool/terrace/hardware"
+  },
+  "render_type": "minecraft:cutout",
+  "elements": [
+    {
+      "name": "wall bracket",
+      "from": [0.125,7,13],
+      "to": [15.875,10,16],
+      "faces": {
+        "north": {"uv": [6,7.5,13.875,9], "texture": "#hardware"},
+        "east": {"uv": [9.5,7.5,11,9], "texture": "#hardware", "cullface": "east"},
+        "south": {"uv": [6,7.5,13.875,9], "texture": "#hardware", "cullface": "south"},
+        "west": {"uv": [9.5,7.5,11,9], "texture": "#hardware", "cullface": "west"},
+        "up": {"uv": [6,7.5,13.875,9], "texture": "#hardware"},
+        "down": {"uv": [6,7.5,13.875,9], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "striped canvas",
+      "from": [0,7,1],
+      "to": [16,8,15],
+      "faces": {
+        "north": {"uv": [4,2,12,2.5], "texture": "#cloth"},
+        "east": {"uv": [4.5,2,11.5,2.5], "texture": "#cloth", "cullface": "east"},
+        "south": {"uv": [4,2,12,2.5], "texture": "#cloth"},
+        "west": {"uv": [4.5,2,11.5,2.5], "texture": "#cloth", "cullface": "west"},
+        "up": {"uv": [4,1.5,12,8.5], "texture": "#cloth"},
+        "down": {"uv": [4,1.5,12,8.5], "texture": "#cloth"}
+      },
+      "rotation": {
+        "origin": [8,7.5,8],
+        "axis": "x",
+        "angle": -22.5,
+        "rescale": false
+      }
+    },
+    {
+      "name": "front roller",
+      "from": [0.125,4,1],
+      "to": [15.875,6,3],
+      "faces": {
+        "north": {"uv": [6,7.5,13.875,8.5], "texture": "#hardware"},
+        "east": {"uv": [9.5,7.5,10.5,8.5], "texture": "#hardware", "cullface": "east"},
+        "south": {"uv": [6,7.5,13.875,8.5], "texture": "#hardware"},
+        "west": {"uv": [9.5,7.5,10.5,8.5], "texture": "#hardware", "cullface": "west"},
+        "up": {"uv": [6,7.5,13.875,8.5], "texture": "#hardware"},
+        "down": {"uv": [6,7.5,13.875,8.5], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "scalloped valance",
+      "from": [0,1,1.5],
+      "to": [16,4,1.75],
+      "faces": {
+        "north": {"uv": [4,12.5,12,14], "texture": "#cloth"},
+        "south": {"uv": [4,12.5,12,14], "texture": "#cloth"}
+      }
+    }
+  ]
+}

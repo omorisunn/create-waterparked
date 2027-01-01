@@ -1,0 +1,114 @@
+import java.nio.file.Files
+
+// Compile checks use class directories. Also check the actual artifact installed by players.
+def packagedMod = tasks.named('jar', Jar).flatMap { it.archiveFile }
+tasks.named('test', Test) {
+    useJUnitPlatform()
+    inputs.file(packagedMod).withPathSensitivity(PathSensitivity.NONE)
+    systemProperty 'waterparked.archive', packagedMod.get().asFile.absolutePath
+}
+
+def structurePath = "data/${project.mod_id}/structure"
+def testStructures = fileTree("src/gametest/resources/${structurePath}") { include '*.nbt' }.files
+def testPaths = (testStructures + project.exampleStructures).collect { file -> "${structurePath}/${file.name}".toString() }
+if (testPaths.size() != testPaths.toSet().size()) {
+    throw new GradleException('Duplicate structure names in examples and GameTest resources')
+}
+
+def verifyModJar = tasks.register('verifyModJar') {
+    group = 'verification'
+    description = 'Verifies all mixins, metadata and generated pool resources in the distributable jar.'
+    inputs.file(packagedMod)
+    inputs.property('testStructures', testPaths.sort())
+    doLast {
+        new java.util.zip.ZipFile(inputs.files.singleFile).withCloseable { jar ->
+            def requireFile = { String path ->
+                def entry = jar.getEntry(path)
+                if (entry == null || entry.size == 0) throw new GradleException("Missing from mod jar: $path")
+                entry
+            }
+            requireFile('META-INF/neoforge.mods.toml')
+            requireFile('net/omori_sunny/create_waterparked/CreateWaterparked.class')
+            def config = requireFile('create_waterparked.mixins.json')
+            def mixins = jar.getInputStream(config).withCloseable { new groovy.json.JsonSlurper().parse(it) }
+            def names = ['mixins', 'client', 'server'].collectMany { mixins[it] ?: [] }
+            if (names.size() != names.toSet().size()) throw new GradleException('Duplicate mixin entries')
+            names.each { requireFile((mixins.package + '.' + it).replace('.', '/') + '.class') }
+            requireFile(mixins.plugin.replace('.', '/') + '.class')
+            def tiles = jar.entries().findAll { it.name ==~ /assets\/create_waterparked\/textures\/block\/pool\/tiles\/\w+\.png/ }
+            if (tiles.size() != 16) throw new GradleException("Expected 16 tile textures in jar, found ${tiles.size()}")
+            tiles.each { tile ->
+                def color = tile.name.tokenize('/').last() - '.png'
+                ['tiles', 'tile_slab', 'tile_stairs'].each { shape ->
+                    def id = "${color}_pool_${shape}"
+                    requireFile("assets/create_waterparked/blockstates/${id}.json")
+                    requireFile("assets/create_waterparked/models/item/${id}.json")
+                    requireFile("data/create_waterparked/recipe/${id}.json")
+                    requireFile("data/create_waterparked/loot_table/blocks/${id}.json")
+                }
+            }
+            def fixture = jar.entries().find { entry ->
+                entry.name.contains('/gametest/') || entry.name.contains('/idleprofile/') ||
+                    entry.name.startsWith('qa/') || entry.name in testPaths
+            }
+            if (fixture) throw new GradleException("GameTest fixture in mod jar: ${fixture.name}")
+            logger.lifecycle("Verified ${names.size()} mixins and ${tiles.size()} pool tile families in ${jar.name}")
+        }
+    }
+}
+tasks.named('check') { dependsOn verifyModJar }
+
+// LevelChunk catches save exceptions and omits the affected block entity, even
+// when the test that placed it has already passed. Check through server shutdown.
+def idleProfile = sourceSets.findByName('idleProfile') != null
+def coldRun = providers.gradleProperty('poolColdRestart').orNull
+if (coldRun != null || idleProfile || sourceSets.findByName('gametest') != null) {
+    def directory = coldRun != null ? "run-cold-${coldRun}" : (idleProfile ? 'run-idle-profile' : 'run-gametest')
+    def root = layout.buildDirectory.dir(directory).get().asFile
+    def ids = new File(root, 'cold-restart.ids')
+    def verified = new File(root, 'cold-restart.verified')
+    def gameTestLog = layout.buildDirectory.file("${directory}/logs/latest.log")
+    tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+        if (coldRun != null) {
+            doFirst {
+                def world = new File(root, 'world')
+                if (Files.isSymbolicLink(root.toPath()) || Files.isSymbolicLink(world.toPath()) ||
+                    Files.isSymbolicLink(ids.toPath()) || verified.exists() || world.exists() != ids.isFile()) {
+                    throw new GradleException("Use a fresh poolColdRestart name. Test folder unavailable or completed: $root")
+                }
+            }
+        }
+        doLast {
+            def log = gameTestLog.get().asFile
+            if (!log.isFile()) throw new GradleException("Missing GameTest log: $log")
+            def completed = false
+            def failures = []
+            def passedColdBatch = false
+            def stopped = false
+            log.eachLine('UTF-8') { line ->
+                if (line.contains('GAME TESTS COMPLETE')) completed = true
+                if (coldRun != null) {
+                    if (line.contains('All 1 required tests passed')) passedColdBatch = true
+                    if (line.contains('Game test server shutting down')) stopped = true
+                }
+                if (line.contains('/ERROR]') || line.contains('/FATAL]')) {
+                    if (line.contains('net.omori_sunny.create_waterparked.') ||
+                        line.contains('[create_waterparked/') || line.contains('It will not persist') ||
+                        line.contains('Failed to save chunk')) failures.add(line)
+                }
+            }
+            if (!completed) throw new GradleException("No completed GameTest batch in $log")
+            if (failures) throw new GradleException("GameTest runtime errors in $log\n" + failures.take(8).join('\n'))
+            if (coldRun != null) {
+                if (!passedColdBatch || !stopped) throw new GradleException("Incomplete cold restart log: $log")
+                if (!ids.isFile() || !new File(root, 'world/level.dat').isFile()) {
+                    throw new GradleException("Cold restart files missing from $root")
+                }
+                def phase = verified.isFile() ? 'VERIFY' : 'WRITE'
+                logger.lifecycle("Waterparked cold restart $phase passed ($coldRun)")
+            } else {
+                logger.lifecycle('Checked GameTest log for mod errors and skipped block entity saves')
+            }
+        }
+    }
+}

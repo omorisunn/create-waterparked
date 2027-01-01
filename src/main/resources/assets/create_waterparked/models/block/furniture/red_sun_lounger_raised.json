@@ -1,0 +1,6 @@
+{
+  "parent": "create_waterparked:block/furniture/lounger_raised",
+  "textures": {
+    "canvas": "create_waterparked:block/pool/furniture/canvas_red"
+  }
+}

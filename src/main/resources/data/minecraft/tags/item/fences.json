@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "create_waterparked:brass_pool_railing",
+    "create_waterparked:red_queue_post",
+    "create_waterparked:cyan_queue_post",
+    "create_waterparked:yellow_queue_post"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {"all":"create_waterparked:block/pool/garden/lotus","particle":"#all"},
+  "elements": [
+    {"from":[7,2.35,5.83],"to":[9,3.5,6.55],"faces":{"north":{"texture":"#all","uv":[9.75,13.75,10.25,14.0375]},"east":{"texture":"#all","uv":[6,9.75,6.18,10.0375]},"south":{"texture":"#all","uv":[5.75,9.75,6.25,10.0375]},"west":{"texture":"#all","uv":[6,9.75,6.18,10.0375]},"up":{"texture":"#all","uv":[9.75,10,10.25,10.18]},"down":{"texture":"#all","uv":[5.75,10,6.25,10.18]}}},
+    {"from":[9.45,2.35,7],"to":[10.17,3.5,9],"faces":{"north":{"texture":"#all","uv":[6,9.75,6.18,10.0375]},"east":{"texture":"#all","uv":[9.75,13.75,10.25,14.0375]},"south":{"texture":"#all","uv":[6,9.75,6.18,10.0375]},"west":{"texture":"#all","uv":[5.75,9.75,6.25,10.0375]},"up":{"texture":"#all","uv":[10,9.75,10.18,10.25]},"down":{"texture":"#all","uv":[6,9.75,6.18,10.25]}}},
+    {"from":[7,2.35,9.45],"to":[9,3.5,10.17],"faces":{"north":{"texture":"#all","uv":[5.75,9.75,6.25,10.0375]},"east":{"texture":"#all","uv":[6,9.75,6.18,10.0375]},"south":{"texture":"#all","uv":[9.75,13.75,10.25,14.0375]},"west":{"texture":"#all","uv":[6,9.75,6.18,10.0375]},"up":{"texture":"#all","uv":[9.75,10,10.25,10.18]},"down":{"texture":"#all","uv":[5.75,10,6.25,10.18]}}},
+    {"from":[5.83,2.35,7],"to":[6.550000000000001,3.5,9],"faces":{"north":{"texture":"#all","uv":[6,9.75,6.18,10.0375]},"east":{"texture":"#all","uv":[5.75,9.75,6.25,10.0375]},"south":{"texture":"#all","uv":[6,9.75,6.18,10.0375]},"west":{"texture":"#all","uv":[9.75,13.75,10.25,14.0375]},"up":{"texture":"#all","uv":[10,9.75,10.18,10.25]},"down":{"texture":"#all","uv":[6,9.75,6.18,10.25]}}}
+  ],
+  "render_type": "minecraft:cutout"
+}

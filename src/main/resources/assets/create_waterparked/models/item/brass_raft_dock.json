@@ -1,0 +1,17 @@
+{
+  "parent": "create_waterparked:block/dock/brass_raft_dock",
+  "display": {
+    "gui": {
+      "rotation": [
+        31,
+        43,
+        0
+      ],
+      "scale": [
+        0.61,
+        0.61,
+        0.61
+      ]
+    }
+  }
+}

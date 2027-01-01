@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "trim=red": {
+      "model": "create_waterparked:block/parasol/red_foot"
+    },
+    "trim=yellow": {
+      "model": "create_waterparked:block/parasol/yellow_foot"
+    },
+    "trim=cyan": {
+      "model": "create_waterparked:block/parasol/cyan_foot"
+    }
+  }
+}

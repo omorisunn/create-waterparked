@@ -1,7 +1,6 @@
 package net.omori_sunny.create_waterparked.client.editor
 
 import net.minecraft.client.Minecraft
-import net.minecraft.network.chat.Component
 import net.neoforged.neoforge.client.event.InputEvent
 import net.neoforged.neoforge.network.PacketDistributor
 import net.omori_sunny.create_waterparked.content.registry.ModItems
@@ -27,7 +26,7 @@ object SlideSketchApply {
         event.setSwingHand(true)
         if (!clearing && SlideSketchData.of(player.mainHandItem) == null) {
             event.setSwingHand(false)
-            player.displayClientMessage(Component.translatable("create_waterparked.sketch.empty"), true)
+            WaterparkedToolArbiter.invalid(mc)
             return
         }
         PacketDistributor.sendToServer(

@@ -20,7 +20,9 @@ object SlideAnchorLiftContract {
     const val GAP = 0.1
     const val BRACKET_GAP = 0.005
     const val BRACKET_THICKNESS = 0.15
-    const val BRACKET_LENGTH = 0.5
+    // A full half-block puts the end cap flush with the outer face of
+    // an infilled wall on axis-aligned slides. Leave the wall in front.
+    const val BRACKET_LENGTH = 0.5 - BRACKET_GAP
     const val BEAM_SIZE = 0.4
     const val CHORD_ERROR = 1.0 / 1024.0
 

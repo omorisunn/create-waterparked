@@ -1,0 +1,103 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:composite",
+  "textures": {
+    "particle": "create_waterparked:block/portal_attachment"
+  },
+  "children": {
+    "housing": {
+      "parent": "create_waterparked:block/portal_attachment"
+    },
+    "spindle": {
+      "textures": {
+        "axis": "create:block/axis",
+        "plug": "create:block/axis_top"
+      },
+      "elements": [
+        {
+          "name": "Shaft",
+          "from": [
+            6,
+            0,
+            6
+          ],
+          "to": [
+            10,
+            16,
+            10
+          ],
+          "faces": {
+            "north": {
+              "texture": "#axis",
+              "uv": [
+                6,
+                0,
+                10,
+                16
+              ]
+            },
+            "south": {
+              "texture": "#axis",
+              "uv": [
+                6,
+                0,
+                10,
+                16
+              ]
+            },
+            "east": {
+              "texture": "#axis",
+              "uv": [
+                6,
+                0,
+                10,
+                16
+              ]
+            },
+            "west": {
+              "texture": "#axis",
+              "uv": [
+                6,
+                0,
+                10,
+                16
+              ]
+            },
+            "up": {
+              "texture": "#plug",
+              "uv": [
+                6,
+                6,
+                10,
+                10
+              ]
+            },
+            "down": {
+              "texture": "#plug",
+              "uv": [
+                6,
+                6,
+                10,
+                10
+              ]
+            }
+          }
+        }
+      ]
+    }
+  },
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "scale": [
+        0.78,
+        0.78,
+        0.78
+      ]
+    }
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    " S ",
+    "CRA",
+    " B "
+  ],
+  "key": {
+    "S": {
+      "item": "minecraft:string"
+    },
+    "C": {
+      "item": "create:hand_crank"
+    },
+    "R": {
+      "item": "create_waterparked:rescue_ring"
+    },
+    "A": {
+      "item": "create:brass_sheet"
+    },
+    "B": {
+      "item": "create_waterparked:brass_pool_railing"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_rescue_reel",
+    "count": 1
+  }
+}

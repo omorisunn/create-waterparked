@@ -239,6 +239,16 @@ open class SplashCoordinates {
         vx = (vx+nx*hit)*.18; vy = (vy+ny*hit)*.18; vz = (vz+nz*hit)*.18
     }
 
+    /** Align a short wake with the sweep across the water. A plunge or a
+     * nearly stationary limb leaves the surface tangent as the stable axis. */
+    fun skim(incident: Double) {
+        deflect(incident)
+        val drift = sqrt(vx*vx+vy*vy+vz*vz)
+        if (drift > .09 && drift.isFinite()) {
+            tx = vx/drift; ty = vy/drift; tz = vz/drift
+        }
+    }
+
     /** Candidate on the impact plane, always relative to the server anchor, never the last bead. */
     internal inline fun scatter(a: Double, b: Double, c: Double, id: Long, index: Int, scale: Double,
                                 accept: () -> Boolean) {

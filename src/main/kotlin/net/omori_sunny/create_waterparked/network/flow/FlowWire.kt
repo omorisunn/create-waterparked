@@ -1,19 +1,30 @@
 package net.omori_sunny.create_waterparked.network.flow
 
+import io.netty.buffer.ByteBuf
 import io.netty.buffer.Unpooled
 import net.minecraft.core.RegistryAccess
 import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.world.phys.Vec3
 import net.neoforged.neoforge.fluids.FluidStack
+import net.neoforged.neoforge.network.connection.ConnectionType
 import net.omori_sunny.create_waterparked.content.waterslide.*
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry.Frame
 import net.omori_sunny.create_waterparked.game.flow.api.*
+import net.omori_sunny.create_waterparked.game.flow.solver.FrozenEdge
+import java.util.concurrent.atomic.AtomicReference
 
 /** Geometry travels with its field: a late/unloaded anchor must not change s or the primary basis. */
-class ReplicatedEdge(val field: SlideSurfaceField, val frames: List<Frame>, val config: WaterslideSectorConfig?) {
-    val prefix = DoubleArray(frames.size).also { p ->
-        for (i in 1 until frames.size) p[i] = p[i-1] + frames[i-1].center.distanceTo(frames[i].center)
-    }
+class ReplicatedEdge private constructor(
+    val field: SlideSurfaceField, val frames: List<Frame>, val config: WaterslideSectorConfig?, val prefix: DoubleArray
+) {
+    constructor(field: SlideSurfaceField, frames: List<Frame>, config: WaterslideSectorConfig?) :
+        this(field, frames, config, DoubleArray(frames.size).also { p ->
+            for (i in 1 until frames.size) p[i] = p[i-1] + frames[i-1].center.distanceTo(frames[i].center)
+        })
+
+    /** Used only while synchronously encoding an immutable server snapshot. */
+    internal constructor(field: SlideSurfaceField, frozen: FrozenEdge) :
+        this(field, frozen.frames, frozen.sectors, frozen.arc)
 }
 
 internal object FlowWire {
@@ -63,16 +74,62 @@ internal object FlowWire {
         require(readerIndex() - start <= 128 * 1024 && stack.amount == 1)
         SlideFluidSpec(stack, readEnum(FluidCategory::class.java), readVarInt(), readVarInt(), readUnsignedByte().toInt(), readDouble())
     }
+    /** A contiguous snapshot for diagnostics. The server sends the pages directly. */
     fun encode(access: RegistryAccess, edges: List<ReplicatedEdge>): ByteArray {
-        val b = RegistryFriendlyByteBuf(Unpooled.buffer(4096, FlowPages.MAX_TOTAL), access)
-        try { with(b) {
-            val ids = linkedMapOf<SlideFluidSpec, Int>()
-            for (e in edges) {
-                for (r in e.field.wetSpans) ids.getOrPut(r.fluid) { ids.size }
-                for (j in e.field.exits) ids.getOrPut(j.fluid) { ids.size }
+        val pages = encodePages(access, edges)
+        if (pages.size == 1) return pages.single()
+        return ByteArray((pages.size - 1) * FlowPages.MAX_BYTES + pages.last().size).also { bytes ->
+            pages.forEachIndexed { i, page -> page.copyInto(bytes, i * FlowPages.MAX_BYTES) }
+        }
+    }
+
+    // One scratch buffer for synchronous writers. It never retains a registry or any
+    // submitted page. Concurrent and nested writes use separate buffers.
+    private const val MAX_SPARE = 512 * 1024
+    private const val FLUSH_AT = 3 * FlowPages.MAX_BYTES
+    private val spare = AtomicReference<ByteBuf?>()
+
+    internal fun releaseScratch() {
+        spare.getAndSet(null)?.release()
+    }
+
+    fun encodePages(access: RegistryAccess, edges: List<ReplicatedEdge>): List<ByteArray> {
+        require(edges.size <= 65536)
+        val ids = linkedMapOf<SlideFluidSpec, Int>()
+        var hasJunctions = false
+        for (e in edges) {
+            val field = e.field
+            for (r in field.wetSpans) ids.getOrPut(r.fluid) { ids.size }
+            for (x in field.exits) ids.getOrPut(x.fluid) { ids.size }
+            hasJunctions = hasJunctions || field.junctions.isNotEmpty()
+            require(ids.size <= 4096)
+        }
+        val byKey = if (hasJunctions && ids.size > 8) {
+            val index = HashMap<FluidKey, Int>(ids.size)
+            for ((spec, id) in ids) index.putIfAbsent(spec.key, id)
+            index
+        } else null
+        val buffer = spare.getAndSet(null) ?: Unpooled.buffer(4096, FlowPages.MAX_TOTAL)
+        val pages = ArrayList<ByteArray>()
+        // Split bytes, never records. Components, sectors or a single row can
+        // straddle packets. Keep only the incomplete tail in the scratch buffer.
+        fun flush(end: Boolean) {
+            val available = buffer.readableBytes()
+            val size = if (end) available else available - available % FlowPages.MAX_BYTES
+            if (size == 0) return
+            FlowPages.read(size, pages) { buffer.readBytes(it) }
+            if (!end) buffer.discardReadBytes()
+        }
+        fun checkpoint() {
+            if (buffer.writerIndex() >= FLUSH_AT) flush(end = false)
+        }
+        // This private v11 stream keeps its original connection-independent component codecs.
+        try { with(RegistryFriendlyByteBuf(buffer, access, ConnectionType.OTHER)) {
+            writeVarInt(ids.size)
+            for (spec in ids.keys) {
+                fluid(this, spec)
+                checkpoint()
             }
-            require(ids.size <= 4096 && edges.size <= 65536)
-            writeVarInt(ids.size); ids.keys.forEach { fluid(this, it) }
             writeVarInt(edges.size)
             for (e in edges) {
                 val f = e.field
@@ -81,28 +138,39 @@ internal object FlowWire {
                 for (r in f.wetSpans) {
                     writeDouble(r.s0); writeDouble(r.s1); writeByte(r.flowSign); writeVarInt(ids.getValue(r.fluid))
                     writeDouble(r.avgSpeed); writeDouble(r.minSpeed); writeDouble(r.maxSpeed); writeDouble(r.fluxQ)
-                    writeLong(r.runId); writeLong(r.sourceId); writeVarInt(r.sections.size); r.sections.forEach { section(it) }
+                    writeLong(r.runId); writeLong(r.sourceId); writeVarInt(r.sections.size)
+                    checkpoint()
+                    for (row in r.sections) {
+                        section(row)
+                        checkpoint()
+                    }
                 }
                 writeVarInt(f.junctions.size)
                 for (j in f.junctions) {
                     writeLong(j.anchor); writeLong(j.runId); frame(j.frame); section(j.section)
-                    writeVarInt(ids.entries.first { it.key.key == j.fluidKey }.value)
+                    writeVarInt(byKey?.getValue(j.fluidKey) ?: ids.entries.first { it.key.key == j.fluidKey }.value)
                     writeVarInt(j.vertices.size)
                     for (v in j.vertices) { vec(v.surface); vec(v.bottom); vec(v.normal); vec(v.dSurfaceDs); vec(v.dBottomDs) }
                     writeDouble(j.dTimeDs); writeDouble(j.phase)
+                    checkpoint()
                 }
                 writeVarInt(f.exits.size)
                 for (x in f.exits) {
                     writeDouble(x.s); vec(x.origin); vec(x.velocity); frame(x.frame); writeVarInt(ids.getValue(x.fluid)); writeDouble(x.fluxQ); writeLong(x.runId)
                     writeBoolean(x.target != null); x.target?.let { space(this, it.space as FlowSpaceKey.World); key(it) }
                     writeVarInt(x.flight.size)
-                    for (p in x.flight) { writeDouble(p.time); writeDouble(p.distance); vec(p.position); vec(p.velocity); optional(p.normal) }
+                    for (p in x.flight) {
+                        writeDouble(p.time); writeDouble(p.distance); vec(p.position); vec(p.velocity); optional(p.normal)
+                        checkpoint()
+                    }
                     writeEnum(x.impact)
+                    checkpoint()
                 }
                 writeVarInt(e.frames.size)
                 for (fr in e.frames) {
                     writeFloat(fr.t); vec(fr.center); vec(fr.tangent); vec(fr.lateral); vec(fr.up); writeFloat(fr.radius)
                     writeVarInt(fr.profile?.size ?: 0); fr.profile?.forEach { writeFloat(it) }
+                    checkpoint()
                 }
                 writeBoolean(e.config != null)
                 e.config?.let { cfg ->
@@ -110,15 +178,33 @@ internal object FlowWire {
                     for (s in cfg.sectors) {
                         writeVarInt(s.id); writeEnum(s.material); writeBoolean(s.blockId != null); s.blockId?.let { writeResourceLocation(it) }
                         writeEnum(s.type); writeFloat(s.widthDegrees)
+                        checkpoint()
                     }
                 }
             }
-            return ByteArray(readableBytes()).also { readBytes(it) }
-        } } finally { b.release() }
+            flush(end = true)
+            return pages
+        } } finally {
+            if (buffer.capacity() > MAX_SPARE || buffer.refCnt() != 1 || !spare.compareAndSet(null, buffer.clear())) {
+                buffer.release()
+            }
+        }
     }
 
-    fun decode(access: RegistryAccess, k: FlowSpaceKey.World, data: ByteArray): List<ReplicatedEdge> {
-        val b = RegistryFriendlyByteBuf(Unpooled.wrappedBuffer(data), access)
+    fun decode(access: RegistryAccess, k: FlowSpaceKey.World, data: ByteArray): List<ReplicatedEdge> =
+        decodeFrom(access, k, Unpooled.wrappedBuffer(data))
+
+    fun decodePages(access: RegistryAccess, k: FlowSpaceKey.World, pages: FlowPages.Assembly): List<ReplicatedEdge> {
+        // Wrap the pages in order. Neither the packet arrays nor a composite buffer
+        // are retained by the decoded fields. The same finally block releases both paths.
+        val data = pages.pages()
+        val buffer = if (data.size == 1) Unpooled.wrappedBuffer(data[0])
+            else Unpooled.wrappedBuffer(FlowPages.MAX_PAGES, *data)
+        return decodeFrom(access, k, buffer)
+    }
+
+    private fun decodeFrom(access: RegistryAccess, k: FlowSpaceKey.World, buffer: ByteBuf): List<ReplicatedEdge> {
+        val b = RegistryFriendlyByteBuf(buffer, access, ConnectionType.OTHER)
         try { with(b) {
             val fluids = List(count(4096)) { fluid(this) }
             fun spec() = fluids[readVarInt()]

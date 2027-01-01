@@ -1,0 +1,18 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "create:block/cart_assembler_side",
+    "tray": "create_waterparked:block/pool/dock/tray",
+    "bow": "create_waterparked:block/pool/dock/bow",
+    "rail": "create_waterparked:block/pool/dock/rail",
+    "handle": "create:block/cart_assembler_side",
+    "bottom": "create:block/andesite_casing",
+    "signal": "create_waterparked:block/pool/dock/signal_dark"
+  },
+  "elements": [
+    {"from": [0, 0, 0], "to": [16, 14, 16], "faces": {"north": {"texture": "#bow", "uv": [0, 2, 16, 16], "cullface": "north"}, "east": {"texture": "#handle", "uv": [0, 2, 16, 16], "cullface": "east"}, "south": {"texture": "#signal", "uv": [0, 2, 16, 16], "cullface": "south"}, "west": {"texture": "#handle", "uv": [0, 2, 16, 16], "cullface": "west"}, "up": {"texture": "#tray", "uv": [0, 0, 16, 16]}, "down": {"texture": "#bottom", "uv": [0, 0, 16, 16], "cullface": "down"}}},
+    {"from": [0, 14, 0], "to": [2, 16, 16], "faces": {"north": {"texture": "#rail", "uv": [0, 4, 2, 6], "cullface": "north"}, "east": {"texture": "#rail", "uv": [0, 2, 16, 4]}, "south": {"texture": "#rail", "uv": [0, 4, 2, 6], "cullface": "south"}, "west": {"texture": "#rail", "uv": [0, 2, 16, 4], "cullface": "west"}, "up": {"texture": "#rail", "uv": [0, 0, 2, 16], "cullface": "up"}}},
+    {"from": [14, 14, 0], "to": [16, 16, 16], "faces": {"north": {"texture": "#rail", "uv": [0, 4, 2, 6], "cullface": "north"}, "east": {"texture": "#rail", "uv": [0, 2, 16, 4], "cullface": "east"}, "south": {"texture": "#rail", "uv": [0, 4, 2, 6], "cullface": "south"}, "west": {"texture": "#rail", "uv": [0, 2, 16, 4]}, "up": {"texture": "#rail", "uv": [0, 0, 2, 16], "cullface": "up"}}},
+    {"from": [2, 14, 14], "to": [14, 16, 16], "faces": {"north": {"texture": "#rail", "uv": [2, 4, 14, 6]}, "south": {"texture": "#signal", "uv": [2, 0, 14, 2], "cullface": "south"}, "up": {"texture": "#signal", "uv": [2, 0, 14, 2], "cullface": "up"}}}
+  ]
+}

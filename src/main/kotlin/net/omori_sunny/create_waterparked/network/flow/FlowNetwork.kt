@@ -26,8 +26,11 @@ object FlowNetwork {
     private fun send(level: ServerLevel, space: FlowSpaceKey.World, fields: Collection<SlideSurfaceField>,
                      submit: (WaterslideWaterSyncPayload) -> Unit) {
         require(space.dimension == level.dimension().location() && fields.all { it.edge.space == space })
-        val edges = fields.map { ReplicatedEdge(it, Solver.frames(it.edge), Solver.sectors(it.edge)) }
-        val pages = FlowPages.split(FlowWire.encode(level.registryAccess(), edges))
+        val edges = fields.map { field ->
+            val frozen = Solver.frozen(field.edge)
+            if (frozen != null) ReplicatedEdge(field, frozen) else ReplicatedEdge(field, emptyList(), null)
+        }
+        val pages = FlowWire.encodePages(level.registryAccess(), edges)
         val revision = next.incrementAndGet()
         pages.forEachIndexed { i, bytes -> submit(WaterslideWaterSyncPayload(space, revision, i, pages.size, bytes)) }
     }
@@ -49,7 +52,7 @@ object FlowNetwork {
             val tick = level.gameTime
             if (tick - (requests[player] ?: -40) < 40) return@enqueueWork
             requests[player] = tick
-            sendFull(player, p.space, Solver.fields(level).filter { it.edge.space == p.space })
+            sendFull(player, p.space, Solver.fields(p.space))
         } }
         registrar.playToClient(FlowFxPayload.TYPE, FlowFxPayload.CODEC) { p, ctx -> ctx.enqueueWork {
             FlowReceiver.fx(p.event, ctx.connection())

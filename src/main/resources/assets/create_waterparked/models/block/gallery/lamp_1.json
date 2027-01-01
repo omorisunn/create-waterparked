@@ -1,0 +1,8 @@
+{
+  "parent": "create_waterparked:block/gallery/lamp",
+  "textures": {
+    "band1": "create_waterparked:block/pool/gallery/gauge_lit",
+    "band2": "create_waterparked:block/pool/gallery/gauge_dark",
+    "band3": "create_waterparked:block/pool/gallery/gauge_dark"
+  }
+}

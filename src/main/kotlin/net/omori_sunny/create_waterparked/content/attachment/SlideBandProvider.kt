@@ -2,7 +2,11 @@ package net.omori_sunny.create_waterparked.content.attachment
 
 import com.simibubi.create.content.trains.track.BezierConnection
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.Vec3
+import net.omori_sunny.create_waterparked.client.attachment.BandLighting
+import net.omori_sunny.create_waterparked.client.attachment.BandLighting.Companion.rows
 import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeMesh
 import net.omori_sunny.create_waterparked.content.waterslide.PlacedSector
 import net.omori_sunny.create_waterparked.content.waterslide.SectorMaterial
@@ -23,17 +27,22 @@ abstract class SlideBandProvider : SlideAttachmentModelProvider() {
 
         private val DEFAULT_CONFIG: WaterslideSectorConfig = WaterslideSectorConfig.defaultConfig()
 
-        private val cache = object : LinkedHashMap<String, List<Part>>(16, 0.75f, true) {
+        private val cache = object : LinkedHashMap<String, Mesh>(16, 0.75f, true) {
             override fun removeEldestEntry(
-                eldest: MutableMap.MutableEntry<String, List<Part>>
+                eldest: MutableMap.MutableEntry<String, Mesh>
             ): Boolean = size > CACHE_LIMIT
         }
+
+        internal fun clearCache() = cache.clear()
     }
+
+    internal class Mesh(val parts: List<Part>, val lighting: BandLighting)
 
     protected class Station(
         val axisX: Double, val axisY: Double, val axisZ: Double,
         val latX: Double, val latY: Double, val latZ: Double,
         val upX: Double, val upY: Double, val upZ: Double,
+        val along: Double,
         val innerR: Double,
         val innerBase: Double = innerR,
         val sectionRadii: FloatArray? = null
@@ -51,6 +60,20 @@ abstract class SlideBandProvider : SlideAttachmentModelProvider() {
     protected abstract fun frontDistance(data: CompoundTag): Double
 
     protected open fun signatureExtra(ctx: SlideAttachmentModelContext): String = ""
+
+    protected open fun wallSectors(ctx: SlideAttachmentModelContext, sectors: List<PlacedSector>) = sectors
+
+    /** Send the existing inner faces to a different material, sharing every
+     * corner with the shell and end caps, including on very narrow profiles. */
+    protected class Lining(texture: ResourceLocation, scroll: Float, private val map: (Int, Span, Quad) -> Quad) {
+        private val faces = ArrayList<Quad>()
+        val part = TiledPart(faces, texture, scroll, opaque = true)
+        fun add(i: Int, span: Span, face: Quad) {
+            faces.add(map(i, span, face))
+        }
+    }
+
+    protected open fun lining(data: CompoundTag, stations: List<Station>, sides: Int): Lining? = null
 
     protected open fun extraParts(
         ctx: SlideAttachmentModelContext,
@@ -104,24 +127,32 @@ abstract class SlideBandProvider : SlideAttachmentModelProvider() {
         )
     }
 
-    final override fun parts(ctx: SlideAttachmentModelContext): List<Part> {
+    final override fun parts(ctx: SlideAttachmentModelContext): List<Part> = mesh(ctx).parts
+
+    internal fun mesh(ctx: SlideAttachmentModelContext): Mesh {
         val left = backDistance(ctx.data)
         val right = frontDistance(ctx.data)
         val key = signature(ctx, left, right)
         cache[key]?.let { return it }
-        val sectors = WaterslideSectorLayout.place(ctx.sectorConfig ?: DEFAULT_CONFIG)
+        val sectors = wallSectors(ctx, WaterslideSectorLayout.place(ctx.sectorConfig ?: DEFAULT_CONFIG))
         val stations = stations(ctx, angleOf(ctx), left, right)
-        val spans = wallSpans(sectors, WaterslideTubeMesh.crossSections())
+        val sides = WaterslideTubeMesh.crossSections()
+        val spans = wallSpans(sectors, sides)
         val quads = ArrayList<Quad>()
-        for (span in spans) emitSpan(stations, span, quads)
+        val lining = if (spans.isEmpty()) null else lining(ctx.data, stations, sides)
+        for (span in spans) emitSpan(stations, span, quads, lining)
         val out = ArrayList<Part>(2)
         if (quads.isNotEmpty()) out.add(PolygonPart(quads))
+        if (lining != null) out.add(lining.part)
         out.addAll(extraParts(ctx, stations, spans))
-        cache[key] = out
-        return out
+        val lighting = BandLighting(Array(stations.size) { i ->
+            val s = stations[i]
+            Vec3(s.axisX, s.axisY, s.axisZ)
+        }, DoubleArray(stations.size) { stations[it].along })
+        return Mesh(out, lighting).also { cache[key] = it }
     }
 
-    private fun wallSpans(sectors: List<PlacedSector>, sides: Int): List<Span> {
+    protected fun wallSpans(sectors: List<PlacedSector>, sides: Int): List<Span> {
         val step = 360.0 / sides
         val out = ArrayList<Span>(sides)
         for (k in 0 until sides) {
@@ -173,7 +204,7 @@ abstract class SlideBandProvider : SlideAttachmentModelProvider() {
         return placed.sector.material != SectorMaterial.OPEN
     }
 
-    private fun emitSpan(stations: List<Station>, span: Span, out: MutableList<Quad>) {
+    protected fun emitSpan(stations: List<Station>, span: Span, out: MutableList<Quad>, lining: Lining?) {
         val a0 = Math.toRadians(span.a0)
         val a1 = Math.toRadians(span.a1)
         val midA = (a0 + a1) / 2.0
@@ -190,14 +221,16 @@ abstract class SlideBandProvider : SlideAttachmentModelProvider() {
             val i01 = ring(s0, a1, shapedR(s0, a1, FRAME))
             val i10 = ring(s1, a0, shapedR(s1, a0, FRAME))
             val i11 = ring(s1, a1, shapedR(s1, a1, FRAME))
-            out.add(quad(o00, o01, o11, o10, 0f, 0f, u, 0f, u, v, 0f, v))
-            out.add(quad(i00, i10, i11, i01, 0f, 0f, v, 0f, v, u, 0f, u))
+            val across = rows(i, i, i + 1, i + 1)
+            out.add(quad(o00, o01, o11, o10, 0f, 0f, u, 0f, u, v, 0f, v, across))
+            val inner = quad(i00, i10, i11, i01, 0f, 0f, v, 0f, v, u, 0f, u, rows(i, i + 1, i + 1, i))
+            if (lining == null) out.add(inner) else lining.add(i, span, inner)
             val w = FRAME.toFloat()
             if (span.capStart) {
-                out.add(quad(i00, o00, o10, i10, 0f, 0f, w, 0f, w, v, 0f, v))
+                out.add(quad(i00, o00, o10, i10, 0f, 0f, w, 0f, w, v, 0f, v, across))
             }
             if (span.capEnd) {
-                out.add(quad(o01, i01, i11, o11, 0f, 0f, w, 0f, w, v, 0f, v))
+                out.add(quad(o01, i01, i11, o11, 0f, 0f, w, 0f, w, v, 0f, v, across))
             }
         }
         val first = stations.first()
@@ -209,14 +242,14 @@ abstract class SlideBandProvider : SlideAttachmentModelProvider() {
             quad(
                 ring(first, a0, shapedR(first, a0, HUG_INSET)), ring(first, a0, shapedR(first, a0, FRAME)),
                 ring(first, a1, shapedR(first, a1, FRAME)), ring(first, a1, shapedR(first, a1, HUG_INSET)),
-                0f, 0f, w, 0f, w, uf, 0f, uf
+                0f, 0f, w, 0f, w, uf, 0f, uf, rows(0, 0, 0, 0)
             )
         )
         out.add(
             quad(
                 ring(last, a0, shapedR(last, a0, HUG_INSET)), ring(last, a1, shapedR(last, a1, HUG_INSET)),
                 ring(last, a1, shapedR(last, a1, FRAME)), ring(last, a0, shapedR(last, a0, FRAME)),
-                0f, 0f, ul, 0f, ul, w, 0f, w
+                0f, 0f, ul, 0f, ul, w, 0f, w, stations.lastIndex.let { rows(it, it, it, it) }
             )
         )
     }
@@ -237,25 +270,29 @@ abstract class SlideBandProvider : SlideAttachmentModelProvider() {
         val count = (Math.ceil(span / STATION_STEP).toInt() + 1).coerceIn(2, MAX_STATIONS)
         val out = ArrayList<Station>(count)
         for (i in 0 until count) {
-            val t = table.parameter(back + span * i / (count - 1))
+            val along = back + span * i / (count - 1)
+            val t = table.parameter(along)
             val at = SlideAttachmentGeometry.contextAt(
                 ctx.level, ctx.sabPos, curve, t.toFloat(), angle, ctx.data,
                 ctx.renderTransform, ctx.sectorConfig
             )
-            out.add(stationOf(at, ctx))
+            out.add(stationOf(at, ctx, along, table))
         }
         return out
     }
 
-    private fun stationOf(at: SlideAttachmentModelContext, base: SlideAttachmentModelContext): Station {
-        val (lat, up, _) = SlideAttachmentGeometry.basis(at)
+    private fun stationOf(at: SlideAttachmentModelContext, base: SlideAttachmentModelContext, along: Double,
+                          table: SlideAttachmentGeometry.ArcTable): Station {
+        val (lat, up, _) = table.bandBasis(at)
         val (blat, bup, btan) = SlideAttachmentGeometry.basis(base)
-        val outer = (at.radius + at.wallThickness - 0.1).toDouble()
+        // Undo contextAt's float offset in the same order, including on a block boundary.
+        val outer = (at.radius + (at.wallThickness - .1f)).toDouble()
         val axis = at.position.subtract(at.radialOut.scale(outer)).subtract(base.position)
         return Station(
             axis.dot(blat), axis.dot(bup), axis.dot(btan),
             lat.dot(blat), lat.dot(bup), lat.dot(btan),
             up.dot(blat), up.dot(bup), up.dot(btan),
+            along,
             (at.radius - 0.1).toDouble(),
             at.baseRadius.toDouble(),
             at.sectionRadii
@@ -291,7 +328,7 @@ abstract class SlideBandProvider : SlideAttachmentModelProvider() {
     protected fun quad(
         a: DoubleArray, b: DoubleArray, c: DoubleArray, d: DoubleArray,
         ua: Float, va: Float, ub: Float, vb: Float,
-        uc: Float, vc: Float, ud: Float, vd: Float
+        uc: Float, vc: Float, ud: Float, vd: Float, bandRows: Int
     ): Quad {
         val e1x = b[0] - a[0]
         val e1y = b[1] - a[1]
@@ -304,7 +341,7 @@ abstract class SlideBandProvider : SlideAttachmentModelProvider() {
             ua, va, ub, vb, uc, vc, ud, vd,
             e1y * e2z - e1z * e2y,
             e1z * e2x - e1x * e2z,
-            e1x * e2y - e1y * e2x
+            e1x * e2y - e1y * e2x, bandRows
         )
     }
 
@@ -335,7 +372,7 @@ abstract class SlideBandProvider : SlideAttachmentModelProvider() {
         sb.append(signatureExtra(ctx)).append('|')
         sb.append(sections.startAngle).append('|')
         for (s in sections.sectors) {
-            sb.append(s.id).append(':').append(s.material).append(':').append(s.type).append(':')
+            sb.append(s.id).append(':').append(s.material).append(':').append(s.blockId).append(':').append(s.type).append(':')
                 .append(s.widthDegrees).append(';')
         }
         return sb.toString()

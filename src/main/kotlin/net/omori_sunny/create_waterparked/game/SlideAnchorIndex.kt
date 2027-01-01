@@ -1,93 +1,121 @@
 package net.omori_sunny.create_waterparked.game
 
-import net.omori_sunny.create_waterparked.game.physics.SlideSpace
 import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
 import net.minecraft.resources.ResourceKey
 import net.minecraft.util.Mth
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.AABB
+import net.omori_sunny.create_waterparked.game.physics.SlideSpace
+import net.omori_sunny.create_waterparked.game.water.ServerWaterSimulation
+import java.util.Collections
+import java.util.WeakHashMap
 
+/** Server-thread registries. No value in this map may hold a level or an anchor entity. */
 object SlideAnchorIndex {
-    private data class Key(
-        val dim: ResourceKey<Level>,
-        val space: SlideSpace,
-        val section: Long
-    )
+    private val levels = WeakHashMap<Level, AnchorSections>()
 
-    private val anchors = HashMap<Key, MutableSet<BlockPos>>()
-    private val registered = java.util.IdentityHashMap<Level,MutableMap<BlockPos,SlideSpace>>()
-
-    fun clear() { registered.clear(); anchors.clear(); snapshots.clear() }
-    // Immutable snapshots: draining may unregister a stale anchor during iteration. Keep
-    // the old section/set order, which also resolves ties at coincident tube joints.
-    private val snapshots = HashMap<ResourceKey<Level>, MutableMap<SlideSpace, Set<BlockPos>>>()
-
-    private fun keyOf(level: Level, space: SlideSpace, pos: BlockPos): Key =
-        Key(
-            level.dimension(),
-            space,
-            SectionPos.asLong(
-                SectionPos.blockToSectionCoord(pos.x),
-                SectionPos.blockToSectionCoord(pos.y),
-                SectionPos.blockToSectionCoord(pos.z)
-            )
-        )
+    fun clear() = levels.clear()
+    internal fun unload(level: Level) { levels.remove(level) }
 
     fun register(level: Level, pos: BlockPos) {
         val space = SlideSpace.ofLevelAndSub(level, pos)
-        if (registered[level]?.get(pos)?.let { it != space } == true) unregister(level,pos)
-        registered.getOrPut(level) { HashMap() }[pos.immutable()] = space
-        if (anchors.getOrPut(keyOf(level, space, pos)) { HashSet() }.add(pos.immutable())) {
-            snapshots[level.dimension()]?.remove(space)
-            net.omori_sunny.create_waterparked.game.water.ServerWaterSimulation.markSpaceDirty(level,space)
-        }
+        val anchors = levels.getOrPut(level) { AnchorSections(level.dimension()) }
+        val previous = anchors.register(pos, space)
+        if (previous == space) return
+        if (previous != null) ServerWaterSimulation.markSpaceDirty(level, previous)
+        ServerWaterSimulation.markSpaceDirty(level, space)
     }
 
     fun unregister(level: Level, pos: BlockPos) {
-        val space = registered[level]?.remove(pos) ?: return
-        if (registered[level]?.isEmpty() == true) registered.remove(level)
-        net.omori_sunny.create_waterparked.game.water.ServerWaterSimulation.markSpaceDirty(level,space)
-        val key = keyOf(level, space, pos)
-        val set = anchors[key] ?: return
-        if (set.remove(pos)) snapshots[level.dimension()]?.remove(space)
-        if (set.isEmpty()) anchors.remove(key)
+        val anchors = levels[level] ?: return
+        val space = anchors.unregister(pos) ?: return
+        if (anchors.isEmpty()) levels.remove(level)
+        ServerWaterSimulation.markSpaceDirty(level, space)
     }
 
-    fun all(level: Level): Set<BlockPos> {
-        val out = HashSet<BlockPos>()
-        for ((key, set) in anchors) {
-            if (key.dim == level.dimension()) out.addAll(set)
-        }
-        return out
+    fun all(level: Level): Set<BlockPos> = levels[level]?.all().orEmpty()
+
+    fun all(level: Level, space: SlideSpace): Set<BlockPos> = levels[level]?.all(space).orEmpty()
+
+    fun allInBounds(level: Level, space: SlideSpace, box: AABB): Set<BlockPos> =
+        levels[level]?.inBounds(space, box).orEmpty()
+}
+
+/** Retain section/set traversal order at coincident joints. A drain can unregister
+ * stale entries during a scan, so published snapshots must never be mutated. */
+internal class AnchorSections(private val dimension: ResourceKey<Level>) {
+    private data class Key(val dimension: ResourceKey<Level>, val space: SlideSpace, val section: Long)
+    private class Members {
+        var count = 0
+        var snapshot: Set<BlockPos>? = null
     }
 
-    fun all(level: Level, space: SlideSpace): Set<BlockPos> {
-        val bySpace = snapshots.getOrPut(level.dimension()) { HashMap() }
-        bySpace[space]?.let { return it }
-        val out = HashSet<BlockPos>()
-        for ((key, set) in anchors) {
-            if (key.dim == level.dimension() && key.space == space) out.addAll(set)
-        }
-        if (out.isEmpty()) return emptySet()
-        return java.util.Collections.unmodifiableSet(out).also { bySpace[space] = it }
+    private val positions = HashMap<BlockPos, SlideSpace>()
+    private val sections = HashMap<Key, MutableSet<BlockPos>>()
+    private val members = HashMap<SlideSpace, Members>()
+
+    fun isEmpty() = positions.isEmpty()
+
+    /** Returns the old space, including an unchanged registration. */
+    fun register(pos: BlockPos, space: SlideSpace): SlideSpace? {
+        val old = positions[pos]
+        if (old == space) return old
+        if (old != null) unregister(pos)
+        val stable = pos.immutable()
+        positions[stable] = space
+        val key = Key(dimension, space, SectionPos.asLong(stable))
+        sections.getOrPut(key) { HashSet() }.add(stable)
+        val group = members.getOrPut(space, ::Members)
+        group.snapshot = null
+        group.count++
+        return old
     }
 
-    fun allInBounds(level: Level, space: SlideSpace, box: AABB): Set<BlockPos> {
+    fun unregister(pos: BlockPos): SlideSpace? {
+        val space = positions.remove(pos) ?: return null
+        val key = Key(dimension, space, SectionPos.asLong(pos))
+        val bucket = sections.getValue(key)
+        bucket.remove(pos)
+        if (bucket.isEmpty()) sections.remove(key)
+        val group = members.getValue(space)
+        group.snapshot = null
+        if (--group.count == 0) members.remove(space)
+        return space
+    }
+
+    fun all(): Set<BlockPos> = HashSet(positions.keys)
+
+    fun all(space: SlideSpace): Set<BlockPos> {
+        val group = members[space] ?: return emptySet()
+        group.snapshot?.let { return it }
         val out = HashSet<BlockPos>()
-        val minX = SectionPos.blockToSectionCoord(Mth.floor(box.minX))
-        val minY = SectionPos.blockToSectionCoord(Mth.floor(box.minY))
-        val minZ = SectionPos.blockToSectionCoord(Mth.floor(box.minZ))
-        val maxX = SectionPos.blockToSectionCoord(Mth.floor(box.maxX))
-        val maxY = SectionPos.blockToSectionCoord(Mth.floor(box.maxY))
-        val maxZ = SectionPos.blockToSectionCoord(Mth.floor(box.maxZ))
-        for (x in minX..maxX) {
-            for (y in minY..maxY) {
-                for (z in minZ..maxZ) {
-                    val section = SectionPos.asLong(x, y, z)
-                    val key = Key(level.dimension(), space, section)
-                    anchors[key]?.let(out::addAll)
-                }
+        for ((key, set) in sections) if (key.space == space) out.addAll(set)
+        return Collections.unmodifiableSet(out).also { group.snapshot = it }
+    }
+
+    fun inBounds(space: SlideSpace, box: AABB): Set<BlockPos> {
+        if (space !in members) return emptySet()
+        fun section(value: Double) = SectionPos.blockToSectionCoord(Mth.floor(value))
+        val minX = section(box.minX)
+        val minY = section(box.minY)
+        val minZ = section(box.minZ)
+        val maxX = section(box.maxX)
+        val maxY = section(box.maxY)
+        val maxZ = section(box.maxZ)
+        val out = HashSet<BlockPos>()
+        // Sparse worlds and wide transformed boxes are cheaper to scan by occupied section.
+        val volume = (1.0 + maxX - minX) * (1.0 + maxY - minY) * (1.0 + maxZ - minZ)
+        if (volume > sections.size) {
+            for ((key, cells) in sections) {
+                val packed = key.section
+                if (key.space == space && SectionPos.x(packed) in minX..maxX &&
+                    SectionPos.y(packed) in minY..maxY && SectionPos.z(packed) in minZ..maxZ) out.addAll(cells)
+            }
+        } else {
+            for (x in minX..maxX) for (y in minY..maxY) for (z in minZ..maxZ) {
+                val packed = SectionPos.asLong(x, y, z)
+                sections[Key(dimension, space, packed)]?.let(out::addAll)
             }
         }
         return out

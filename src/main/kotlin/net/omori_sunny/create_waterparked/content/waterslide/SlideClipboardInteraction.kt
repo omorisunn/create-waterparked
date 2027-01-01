@@ -1,5 +1,6 @@
 package net.omori_sunny.create_waterparked.content.waterslide
 
+import net.omori_sunny.create_waterparked.feedback.ParkFeedback
 import com.simibubi.create.AllDataComponents
 import com.simibubi.create.content.equipment.clipboard.ClipboardContent
 import com.simibubi.create.content.equipment.clipboard.ClipboardEntry
@@ -8,7 +9,6 @@ import com.simibubi.create.content.trains.track.BezierConnection
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer
 import dev.ryanhcode.sable.sublevel.ServerSubLevel
 import dev.silvergold.simulatedcoasters.track.CoasterTrackGauge
-import net.minecraft.ChatFormatting
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
@@ -55,7 +55,7 @@ object SlideClipboardInteraction {
     fun copyToClipboard(level: ServerLevel, player: ServerPlayer, anchor: BlockPos, peer: BlockPos?): Boolean {
         val be = resolveAnchorBe(level, anchor)
         if (be == null) {
-            fail(player, "create_waterparked.clipboard.copy_fail")
+            ParkFeedback.error(player)
             return false
         }
         if (!player.canInteractWithBlock(
@@ -63,11 +63,12 @@ object SlideClipboardInteraction {
                 CoasterTrackGauge.maxCoasterCurvePacketInteractionRangeBlocks().toDouble()
             )
         ) {
+            ParkFeedback.error(player)
             return false
         }
         val curve = pickCurve(level, be, peer)
         if (curve == null) {
-            fail(player, "create_waterparked.clipboard.copy_fail")
+            ParkFeedback.error(player)
             return false
         }
         val peerPos = if (curve.bePositions.getFirst() == be.blockPos) {
@@ -80,7 +81,6 @@ object SlideClipboardInteraction {
         val blockPath = config.sectors.firstOrNull { it.material == SectorMaterial.BLOCK }?.blockId?.path
         val line = SlideClipboardCodec.serialize(blockPath ?: "Slide", config)
         appendToClipboard(player, line)
-        ok(player, "create_waterparked.clipboard.copy_ok")
         return true
     }
 
@@ -157,14 +157,6 @@ object SlideClipboardInteraction {
         net.omori_sunny.create_waterparked.CreateWaterparked.LOGGER.debug(
             "[SlideClipboard] server copied, pages={}", list.size
         )
-    }
-
-    private fun ok(player: ServerPlayer, key: String) {
-        player.displayClientMessage(Component.translatable(key).withStyle(ChatFormatting.GREEN), true)
-    }
-
-    private fun fail(player: ServerPlayer, key: String) {
-        player.displayClientMessage(Component.translatable(key).withStyle(ChatFormatting.RED), true)
     }
 
     // item stack helper kept here for payload reuse

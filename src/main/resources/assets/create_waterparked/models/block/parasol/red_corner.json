@@ -1,0 +1,6 @@
+{
+  "parent": "create_waterparked:block/parasol/corner",
+  "textures": {
+    "fabric": "create_waterparked:block/pool/parasol/red"
+  }
+}

@@ -1,15 +1,17 @@
 {
+  "parent": "minecraft:block/block",
   "textures": {
-    "brass": "create_waterparked:block/micro/brass",
-    "particle": "#brass"
+    "particle": "create:block/copper_underside",
+    "cast": "create_waterparked:block/micro/nozzle"
   },
   "elements": [
     {
-      "from": [7, 11, 6], "to": [9, 12, 7],
+      "name": "Vertical setting",
+      "from": [6.5,9,5],
+      "to": [9.5,12,6.5],
       "faces": {
-        "north": {"texture": "#brass", "uv": [0, 0, 1, 0.5]},
-        "south": {"texture": "#brass", "uv": [0, 0, 1, 0.5]},
-        "up": {"texture": "#brass", "uv": [0, 13, 1, 13.5]}
+        "north": {"uv": [6, 10, 7, 11], "texture": "#cast"},
+        "up": {"uv": [0.5, 11, 1.5, 11.5], "texture": "#cast"}
       }
     }
   ]

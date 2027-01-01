@@ -1,0 +1,13 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "create_waterparked:models/block/instrument/slide_brake_drum.obj",
+  "automatic_culling": false,
+  "shade_quads": true,
+  "flip_v": false,
+  "emissive_ambient": false,
+  "textures": {
+    "drum": "create_waterparked:block/instrument/brake_drum",
+    "particle": "create:block/industrial_iron_block"
+  }
+}

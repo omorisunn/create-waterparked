@@ -12,7 +12,7 @@ internal class BasinGeometry(val drain: Boolean, val root: Boolean, val x0: Int,
         TILE, FLOW, SUMP, SOCKET,
         SIDE, SHUT, INNER, STOP,
         CASING, BASE, RIM, LATCH,
-        GRATE, IRON, BRASS, BRONZE
+        GRATE, COLLAR, WELL, TROUGH
     }
 
     data class Face(val side: Side, val paint: Paint, val x0: Int, val y0: Int, val z0: Int,
@@ -38,70 +38,39 @@ internal class BasinGeometry(val drain: Boolean, val root: Boolean, val x0: Int,
         val right = x1 - if (edge(EAST)) 2 else 0
         val front = z0 + if (edge(NORTH)) 2 else 0
         val back = z1 - if (edge(SOUTH)) 2 else 0
-        val floor = when { !root -> Paint.TILE; drain -> Paint.SUMP; else -> Paint.FLOW }
+        val floor = when {
+            drain -> if (root) Paint.SUMP else Paint.TROUGH
+            root -> Paint.FLOW
+            else -> Paint.TILE
+        }
         add(Face(UP, floor, left, 4, front, right, 4, back))
         add(Face(DOWN, if (drain && !root) Paint.BASE else Paint.SOCKET, x0, 0, z0, x1, 0, z1))
 
-        // Bars repeat every half block, including the narrow slices of a two-block drain and its preview.
-        val bars = if (!drain) emptyList() else buildList {
-            for (x in x0 until x1 step 8) {
-                if (x + 1 >= left) add(x+1 to x+2)
-                add(x+3 to x+5)
-                if (x + 7 <= right) add(x+6 to x+7)
-            }
-        }
-        val brace = drain && z1-z0 == 16
-        fun gaps(emit: (Int, Int) -> Unit) {
-            var start = left
-            for ((a, b) in bars) { emit(start, a); start = b }
-            emit(start, right)
-        }
+        // One recessed, cutout grate like Create's item drain. Crop at the
+        // tile boundary so the slots line up through half-cell extensions.
+        if (drain) add(Face(UP, Paint.GRATE, left, 15, front, right, 15, back))
 
         for (side in listOf(NORTH, SOUTH, WEST, EAST)) {
             if (!edge(side)) continue
             val shut = !drain && caps and side.bit != 0
             val outside = when { drain -> Paint.CASING; shut -> Paint.SHUT; else -> Paint.SIDE }
-            val rim = if (shut) Paint.LATCH else Paint.RIM
-            val inside = if (shut) Paint.STOP else Paint.INNER
+            val rim = when { drain -> Paint.COLLAR; shut -> Paint.LATCH; else -> Paint.RIM }
+            val inside = when { drain -> Paint.WELL; shut -> Paint.STOP; else -> Paint.INNER }
             if (side == NORTH || side == SOUTH) {
                 val outer = if (side == NORTH) z0 else z1
                 val inner = if (side == NORTH) front else back
                 add(Face(side, outside, x0, 0, outer, x1, 16, outer))
                 add(Face(UP, rim, x0, 16, minOf(outer, inner), x1, 16, maxOf(outer, inner)))
-                fun lining(a: Int, b: Int, y: Int, top: Int) =
-                    add(Face(if (side == NORTH) SOUTH else NORTH, inside, a, y, inner, b, top, inner))
-                lining(left, right, 4, if (drain) 13 else 16)
-                if (drain) {
-                    gaps { a, b -> lining(a, b, 13, 15) }
-                    lining(left, right, 15, 16)
-                }
+                val inward = if (side == NORTH) SOUTH else NORTH
+                add(Face(inward, inside, left, 4, inner, right, 16, inner))
             } else {
                 val outer = if (side == WEST) x0 else x1
                 val inner = if (side == WEST) left else right
                 add(Face(side, outside, outer, 0, z0, outer, 16, z1))
                 add(Face(UP, rim, minOf(outer, inner), 16, front, maxOf(outer, inner), 16, back))
-                fun lining(a: Int, b: Int, y: Int, top: Int) =
-                    add(Face(if (side == WEST) EAST else WEST, inside, inner, y, a, inner, top, b))
-                lining(front, back, 4, if (brace) 12 else 16)
-                if (brace) {
-                    lining(front, 5, 12, 13); lining(7, back, 12, 13)
-                    lining(front, back, 13, 16)
-                }
+                val inward = if (side == WEST) EAST else WEST
+                add(Face(inward, inside, inner, 4, front, inner, 16, back))
             }
-        }
-
-        for ((a, b) in bars) {
-            add(Face(UP, Paint.GRATE, a, 15, front, b, 15, back))
-            add(Face(WEST, Paint.IRON, a, 13, front, a, 15, back))
-            add(Face(EAST, Paint.IRON, b, 13, front, b, 15, back))
-            add(Face(DOWN, Paint.IRON, a, 13, front, b, 13, if (brace) 5 else back))
-            if (brace) add(Face(DOWN, Paint.IRON, a, 13, 7, b, 13, back))
-        }
-        if (brace) {
-            gaps { a, b -> add(Face(UP, Paint.BRASS, a, 13, 5, b, 13, 7)) }
-            add(Face(NORTH, Paint.BRONZE, left, 12, 5, right, 13, 5))
-            add(Face(SOUTH, Paint.BRONZE, left, 12, 7, right, 13, 7))
-            add(Face(DOWN, Paint.BRONZE, left, 12, 5, right, 12, 7))
         }
     }
 }

@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "create_waterparked:micro_fountain_nozzle"
+    },
+    {
+      "item": "create:content_observer"
+    },
+    {
+      "item": "create:copper_sheet"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:micro_raft_arch",
+    "count": 1
+  }
+}

@@ -5,6 +5,8 @@ import kotlin.math.*
 /** Seconds along a streamline. Frequencies are fixed; speed only selects the visible octaves. */
 internal object LiquidAdvection {
     private const val TAU = 2*PI
+    private const val MAX_EDGE_WIDTH = .30
+    private const val EDGE_FADE = .03
     fun smooth(lo: Double,hi: Double,value: Double): Double {
         val x = ((value-lo)/(hi-lo)).coerceIn(.0,1.0)
         return x*x*(3-2*x)
@@ -26,6 +28,19 @@ internal object LiquidAdvection {
         val q = a/.04; val y = a*q*(2-q)
         return if (m<=.5) y else 1-y
     }
+    // The mesh is split at texture tile boundaries. Pick ONE origin per
+    // quad so that 1.0 can be the far edge here and 0.0 on the next tile.
+    // Applying fract or a mirror to each vertex reverses alternate tangents.
+    fun atlasOrigin(a: Double, b: Double) = floor((a + b) * .5)
+    fun atlasLocal(value: Double, origin: Double) = (value - origin).coerceIn(.0, 1.0)
+
+    // Complementary reads 2*abs(u-midU) as one full water tile. Preserve
+    // that span even when a single tile is tessellated into many thin quads.
+    fun spriteMidU(u: Float, min: Float, max: Float): Float {
+        val half = (max-min)*.5f
+        return if (u < min+half) u+half else u-half
+    }
+
     private fun octave(speed: Double) = log2(speed.coerceIn(.1,204.8)/.1)
     fun high(speed: Double) = .1*(1 shl (octave(speed)+.5).toInt())
     fun weight(speed: Double): Double {
@@ -69,6 +84,42 @@ internal object LiquidAdvection {
         }
     }
 
+    /** One small buffer per stream bake. Keep the same strict subdivision order at the
+     * velocity minimum, the two launch ramps and the end of the falling sheet. */
+    class FlightCuts {
+        private var data = DoubleArray(12)
+        var size = 0
+            private set
+        operator fun get(i: Int) = data[i]
+
+        fun set(flight: Flight,from: Double,to: Double,launch: Double,end: Double,atlasV: Double? = null) {
+            val ds = to-from
+            val divisions = ceil(ds/.20).toInt().coerceAtLeast(1)
+            val capacity = divisions + 4 + if (atlasV == null) 0 else ceil(ds).toInt()
+            if (data.size < capacity) data = DoubleArray(capacity)
+            size = 0
+            for (k in 1..divisions) data[size++] = flight.time(k.toDouble()/divisions)
+            if (flight.apex>.0 && flight.apex<1.0) data[size++] = flight.apex
+            fun cut(d: Double) {
+                if (d>from && d<to) data[size++] = flight.time((d-from)/ds)
+            }
+            cut(launch+.28); cut(launch+.35); cut(end-.28)
+            if (atlasV != null) {
+                // Keep the lip phase, then follow distance along the falling sheet.
+                val at = atlasV + (from - launch)
+                val first = floor(at) + 1.0 - at
+                for (i in 0 until ceil(ds).toInt()) {
+                    val d = first + i
+                    if (d > 1e-9 && d < ds - 1e-9) cut(from + d)
+                }
+            }
+            data.sort(0,size)
+            var keep = 1
+            for (i in 1 until size) if (data[i]!=data[keep-1]) data[keep++] = data[i]
+            size = keep
+        }
+    }
+
     /** Mutable scratch per row. Never blend unfolded phases (their difference grows with time). */
     class Row {
         var x = .0; var speed = .0; var mid = .0; var fast = .0; var motion = .0
@@ -84,17 +135,22 @@ internal object LiquidAdvection {
             y=mix(mirror(za),mirror(zb),weight)
             if (motion<1) y=mix(mix(mirror(max(.1,f*.5)*t),mirror(f*t),weight),y,motion)
         }
-        fun wave(side: Double,bank: Double) = motion*mix(crest(za,side,bank),crest(zb,side,bank),weight)
+        fun wave(side: Double,bank: Double) = motion*when (weight) {
+            .0 -> crest(za,side,bank)
+            1.0 -> crest(zb,side,bank)
+            else -> mix(crest(za,side,bank),crest(zb,side,bank),weight)
+        }
         fun foam(u: Double,side: Double,bank: Double,slope: Double,air: Double,lip: Double,near: Boolean,water: Boolean): Double {
             if (motion==.0) return .0
             val d=1-abs(side); val outer=max(.0,side*bank); val inner=max(.0,-side*bank)
+            val edgeOnly = !near || mid==.0 || lip>=1
             val rush=((.42*mid+.58*fast)*(.65+.35*max(.0,slope))+.22*outer).coerceAtMost(1.0)
             fun layer(z: Double): Double {
                 val h0=sin(TAU*(.75*u+.375*z+.13)); val h1=sin(TAU*(-1.25*u+.625*z+.37+.055*h0))
                 val clump=smooth(-.55,.65,.64*h0+.36*h1)
-                val width=((.055+.10*rush+.105*outer-.030*inner)*(.75+.45*clump)).coerceIn(.035,.30)
-                val edge=(1-smooth(.45*width,width+.03,d))*(.075+.48*rush+.20*outer+.22*air)*(.38+.62*clump)
-                if (!near || mid==.0 || lip>=1) return edge
+                val width=((.055+.10*rush+.105*outer-.030*inner)*(.75+.45*clump)).coerceIn(.035,MAX_EDGE_WIDTH)
+                val edge=(1-smooth(.45*width,width+EDGE_FADE,d))*(.075+.48*rush+.20*outer+.22*air)*(.38+.62*clump)
+                if (edgeOnly) return edge
                 val offset=2.5*u+.19+.06*h1+.035*(1-smooth(.03,.36,d))*(.35+.65*outer)*h0
                 val h2=mix(sin(TAU*(offset+.25*z)),sin(TAU*(offset+.125*z)),air)
                 val h3=sin(TAU*(5*u+.5*z+.73+.07*h2))
@@ -102,7 +158,12 @@ internal object LiquidAdvection {
                 val vapor=(.56*fast+.22*mid*max(.0,slope)+.38*outer*mid+.36*air*mid).coerceAtMost(1.0)
                 return edge+(1-lip)*(.40*smooth(.42,.82,streak+.16*h0)*smooth(.05,.32,d)*vapor+.065*air*mid)
             }
-            val value=when (weight) { .0 -> layer(za); 1.0 -> layer(zb); else -> mix(layer(za),layer(zb),weight) }
+            // Outside the widest edge band, only water flecks can contribute.
+            val value=if (edgeOnly && d>=MAX_EDGE_WIDTH+EDGE_FADE) .0 else when (weight) {
+                .0 -> layer(za)
+                1.0 -> layer(zb)
+                else -> mix(layer(za),layer(zb),weight)
+            }
             val base=value.coerceAtMost(if (d>.32) .32 else .62)
             val flecks=if (water && near) WaterFlecks.mask(u,travelMinusClock)*(.48+.16*rush)*(1-.5*lip) else .0
             return motion*(base+(1-base)*flecks)
@@ -119,8 +180,13 @@ internal object LiquidAdvection {
             if (size==data.size) data=data.copyOf(size*2)
             data[size++]=x
         }
-        fun set(t0: Double,t1: Double,a: Double,b: Double,h: Double,clock: Double,jet: Boolean) {
+        // Atlas tiles already have baked seams. Their coordinates do not
+        // scroll with transport phase or need moving octave boundaries.
+        fun endpoints() {
             size=2; data[0]=.0; data[1]=1.0
+        }
+        fun set(t0: Double,t1: Double,a: Double,b: Double,h: Double,clock: Double,jet: Boolean) {
+            endpoints()
             if (t0==t1) return
             val la=octave(a); val lb=octave(b)
             // Split at j switches and both ends of each weight ramp. Invert smoothstep for vArt.
@@ -157,7 +223,13 @@ internal object LiquidAdvection {
     fun speedCode(v: Double,max: Int=32767) = if (v<=0) 0 else 1+((max-1)*octave(v)/11).roundToInt()
     fun decodeSpeed(code: Int,max: Int=32767) = if (code==0) .0 else .1*2.0.pow(11.0*(code-1)/(max-1))
     fun dtCode(dt: Double) = if (dt<=0) 0 else 1+(32766*(log2(dt).coerceIn(-24.0,6.0)+24)/30).roundToInt()
+    // Dynamic layers use the light slot for the speed at the opposite end and the travel duration.
+    // Caps and stationary strips always use the local speed and zero duration.
+    fun transportLight(local: Int,other: Int,duration: Int,cap: Boolean) =
+        if (cap || duration==0) local else other or (duration shl 16)
     fun slopeMu(slope: Double,mu: Double) = (((15*slope).roundToInt()+15) shl 3) or (log2(mu).roundToInt()+2).coerceIn(0,7)
+    /** Both overlay layouts reserve bits 16..20 for style and face. */
+    fun withSurfaceCode(base: Int,code: Int) = base or (code shl 16)
     fun surface(code: Int,water: Boolean,bank: Double,lip: Double,end: Int) = code or
         (((15*bank).roundToInt()+15) shl 5) or ((7*lip).roundToInt() shl 10) or (end shl 13) or (if (water) 16384 else 0)
     fun clockCode(t: Double) = ((t-80*floor(t/80))/80*16777216).roundToInt() and 0xffffff

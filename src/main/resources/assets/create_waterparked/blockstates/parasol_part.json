@@ -1,0 +1,136 @@
+{
+  "variants": {
+    "piece=post,trim=red": {
+      "model": "create_waterparked:block/parasol/red_post",
+      "y": 0
+    },
+    "piece=bundle,trim=red": {
+      "model": "create_waterparked:block/parasol/red_bundle",
+      "y": 0
+    },
+    "piece=crown,trim=red": {
+      "model": "create_waterparked:block/parasol/red_crown",
+      "y": 0
+    },
+    "piece=north,trim=red": {
+      "model": "create_waterparked:block/parasol/red_side",
+      "y": 0
+    },
+    "piece=east,trim=red": {
+      "model": "create_waterparked:block/parasol/red_side",
+      "y": 90
+    },
+    "piece=south,trim=red": {
+      "model": "create_waterparked:block/parasol/red_side",
+      "y": 180
+    },
+    "piece=west,trim=red": {
+      "model": "create_waterparked:block/parasol/red_side",
+      "y": 270
+    },
+    "piece=north_east,trim=red": {
+      "model": "create_waterparked:block/parasol/red_corner",
+      "y": 0
+    },
+    "piece=south_east,trim=red": {
+      "model": "create_waterparked:block/parasol/red_corner",
+      "y": 90
+    },
+    "piece=south_west,trim=red": {
+      "model": "create_waterparked:block/parasol/red_corner",
+      "y": 180
+    },
+    "piece=north_west,trim=red": {
+      "model": "create_waterparked:block/parasol/red_corner",
+      "y": 270
+    },
+    "piece=post,trim=yellow": {
+      "model": "create_waterparked:block/parasol/yellow_post",
+      "y": 0
+    },
+    "piece=bundle,trim=yellow": {
+      "model": "create_waterparked:block/parasol/yellow_bundle",
+      "y": 0
+    },
+    "piece=crown,trim=yellow": {
+      "model": "create_waterparked:block/parasol/yellow_crown",
+      "y": 0
+    },
+    "piece=north,trim=yellow": {
+      "model": "create_waterparked:block/parasol/yellow_side",
+      "y": 0
+    },
+    "piece=east,trim=yellow": {
+      "model": "create_waterparked:block/parasol/yellow_side",
+      "y": 90
+    },
+    "piece=south,trim=yellow": {
+      "model": "create_waterparked:block/parasol/yellow_side",
+      "y": 180
+    },
+    "piece=west,trim=yellow": {
+      "model": "create_waterparked:block/parasol/yellow_side",
+      "y": 270
+    },
+    "piece=north_east,trim=yellow": {
+      "model": "create_waterparked:block/parasol/yellow_corner",
+      "y": 0
+    },
+    "piece=south_east,trim=yellow": {
+      "model": "create_waterparked:block/parasol/yellow_corner",
+      "y": 90
+    },
+    "piece=south_west,trim=yellow": {
+      "model": "create_waterparked:block/parasol/yellow_corner",
+      "y": 180
+    },
+    "piece=north_west,trim=yellow": {
+      "model": "create_waterparked:block/parasol/yellow_corner",
+      "y": 270
+    },
+    "piece=post,trim=cyan": {
+      "model": "create_waterparked:block/parasol/cyan_post",
+      "y": 0
+    },
+    "piece=bundle,trim=cyan": {
+      "model": "create_waterparked:block/parasol/cyan_bundle",
+      "y": 0
+    },
+    "piece=crown,trim=cyan": {
+      "model": "create_waterparked:block/parasol/cyan_crown",
+      "y": 0
+    },
+    "piece=north,trim=cyan": {
+      "model": "create_waterparked:block/parasol/cyan_side",
+      "y": 0
+    },
+    "piece=east,trim=cyan": {
+      "model": "create_waterparked:block/parasol/cyan_side",
+      "y": 90
+    },
+    "piece=south,trim=cyan": {
+      "model": "create_waterparked:block/parasol/cyan_side",
+      "y": 180
+    },
+    "piece=west,trim=cyan": {
+      "model": "create_waterparked:block/parasol/cyan_side",
+      "y": 270
+    },
+    "piece=north_east,trim=cyan": {
+      "model": "create_waterparked:block/parasol/cyan_corner",
+      "y": 0
+    },
+    "piece=south_east,trim=cyan": {
+      "model": "create_waterparked:block/parasol/cyan_corner",
+      "y": 90
+    },
+    "piece=south_west,trim=cyan": {
+      "model": "create_waterparked:block/parasol/cyan_corner",
+      "y": 180
+    },
+    "piece=north_west,trim=cyan": {
+      "model": "create_waterparked:block/parasol/cyan_corner",
+      "y": 270
+    }
+  }
+}

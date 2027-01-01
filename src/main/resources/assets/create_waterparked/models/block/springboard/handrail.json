@@ -1,0 +1,16 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#rail",
+    "rail": "create_waterparked:block/pool/springboard/rail",
+    "cover": "create:block/industrial_iron_block_top",
+    "brass": "create:block/brass_block"
+  },
+  "elements": [
+    {"from": [1, 0, 11], "to": [5, 3, 15], "faces": {"north": {"texture": "#rail", "uv": [12, 4, 16, 7]}, "east": {"texture": "#rail", "uv": [12, 4, 16, 7]}, "south": {"texture": "#rail", "uv": [12, 4, 16, 7]}, "west": {"texture": "#rail", "uv": [12, 4, 16, 7]}, "up": {"texture": "#rail", "uv": [12, 0, 16, 4]}, "down": {"texture": "#cover", "uv": [1, 1, 5, 5], "cullface": "down"}}},
+    {"from": [2, 3, 12], "to": [4, 12, 14], "faces": {"north": {"texture": "#rail", "uv": [0, 7, 2, 16]}, "east": {"texture": "#rail", "uv": [0, 7, 2, 16]}, "south": {"texture": "#rail", "uv": [0, 7, 2, 16]}, "west": {"texture": "#rail", "uv": [0, 7, 2, 16]}}},
+    {"from": [11, 0, 11], "to": [15, 3, 15], "faces": {"north": {"texture": "#rail", "uv": [12, 4, 16, 7]}, "east": {"texture": "#rail", "uv": [12, 4, 16, 7]}, "south": {"texture": "#rail", "uv": [12, 4, 16, 7]}, "west": {"texture": "#rail", "uv": [12, 4, 16, 7]}, "up": {"texture": "#rail", "uv": [12, 0, 16, 4]}, "down": {"texture": "#cover", "uv": [1, 1, 5, 5], "cullface": "down"}}},
+    {"from": [12, 3, 12], "to": [14, 12, 14], "faces": {"north": {"texture": "#rail", "uv": [0, 7, 2, 16]}, "east": {"texture": "#rail", "uv": [0, 7, 2, 16]}, "south": {"texture": "#rail", "uv": [0, 7, 2, 16]}, "west": {"texture": "#rail", "uv": [0, 7, 2, 16]}}},
+    {"from": [2, 12, 11.5], "to": [14, 15, 14.5], "faces": {"north": {"texture": "#rail", "uv": [0, 0, 12, 3]}, "east": {"texture": "#rail", "uv": [13, 7, 16, 10]}, "south": {"texture": "#rail", "uv": [0, 0, 12, 3]}, "west": {"texture": "#rail", "uv": [13, 7, 16, 10]}, "up": {"texture": "#rail", "uv": [0, 3, 12, 6]}, "down": {"texture": "#brass", "uv": [2, 4, 14, 7]}}}
+  ]
+}

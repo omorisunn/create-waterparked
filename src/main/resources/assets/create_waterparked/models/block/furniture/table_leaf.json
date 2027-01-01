@@ -1,0 +1,29 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "hardware": "create_waterparked:block/pool/terrace/hardware",
+    "timber": "create_waterparked:block/pool/furniture/slats",
+    "particle": "#timber"
+  },
+  "elements": [
+    {
+      "name": "brass leaf",
+      "from": [0,14,2],
+      "to": [1,16,14],
+      "faces": {
+        "north": {"uv": [10,7.5,10.5,8.5], "texture": "#hardware"},
+        "south": {"uv": [10,7.5,10.5,8.5], "texture": "#hardware"},
+        "up": {
+          "uv": [5,10,11,10.5],
+          "texture": "#timber",
+          "rotation": 90
+        },
+        "down": {
+          "uv": [5,6,11,6.5],
+          "texture": "#timber",
+          "rotation": 90
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "parent": "create_waterparked:block/river/idle",
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        40,
+        0
+      ],
+      "scale": [
+        0.63,
+        0.63,
+        0.63
+      ]
+    }
+  }
+}

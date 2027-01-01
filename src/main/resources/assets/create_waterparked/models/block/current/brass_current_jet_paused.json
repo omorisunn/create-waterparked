@@ -1,0 +1,6 @@
+{
+  "parent": "create_waterparked:block/current/brass_current_jet",
+  "textures": {
+    "marker": "create_waterparked:block/pool/current/brake"
+  }
+}

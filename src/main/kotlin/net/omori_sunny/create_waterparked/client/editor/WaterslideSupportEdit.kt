@@ -10,6 +10,7 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import net.neoforged.neoforge.network.PacketDistributor
+import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeMesh
 import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeVisual.SupportPick
 import net.omori_sunny.create_waterparked.content.waterslide.*
 import net.omori_sunny.create_waterparked.game.flow.api.ClientToolArbiter.*
@@ -86,7 +87,8 @@ object WaterslideSupportEdit {
         val pos = t.be.blockPos
         val sub = SlideSpace.ofLevelAndSub(ray.level,pos) as? SlideSpace.SubLevel
         PacketDistributor.sendToServer(WaterslideSupportApplyPayload(pos,t.part,g.eventHand,t.face,t.be.supportRevision,
-            ray.level.dimension().location(),sub?.id,g.seq,g.slot,WaterslideSupportApplyPayload.fingerprint(ray.level,stack)))
+            ray.level.dimension().location(),sub?.id,g.seq,g.slot,WaterslideSupportApplyPayload.fingerprint(ray.level,stack),
+            WaterslideTubeMesh.crossSections()))
         return true
     }
 

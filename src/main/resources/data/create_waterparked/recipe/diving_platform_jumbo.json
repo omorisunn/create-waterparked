@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "BCB",
+    "CMC",
+    "BPB"
+  ],
+  "key": {
+    "M": {
+      "item": "create_waterparked:diving_platform_large"
+    },
+    "P": {
+      "item": "create:fluid_pipe"
+    },
+    "C": {
+      "item": "create:mechanical_piston"
+    },
+    "B": {
+      "item": "create:brass_casing"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:diving_platform_jumbo",
+    "count": 1
+  }
+}

@@ -2,7 +2,6 @@ package net.omori_sunny.create_waterparked.network
 
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideTrackItem
-import net.omori_sunny.create_waterparked.game.SlideEditFailure
 import net.omori_sunny.create_waterparked.game.WaterslideTrackPlacement
 import net.minecraft.core.BlockPos
 import net.minecraft.network.RegistryFriendlyByteBuf
@@ -28,8 +27,7 @@ class WaterslideAnchorFirstPayload(val anchor: BlockPos) : CustomPacketPayload {
             val existing = WaterslideTrackPlacement.readAnchorFirstSelection(stack)
             val loaded = level.hasChunkAt(anchor)
             if (!loaded || existing != null) {
-                if (!loaded) SlideEditFailure.MISSING.reject(player)
-                else if (existing != anchor) SlideEditFailure.STALE.reject(player)
+                // Vanilla use may already have selected or cleared this anchor.
                 WaterslideTrackPlacement.syncSlot(player, player.inventory.selected)
                 return@enqueueWork
             }

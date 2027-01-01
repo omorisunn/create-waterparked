@@ -4,8 +4,9 @@ import dev.engine_room.flywheel.lib.model.baked.PartialModel
 import net.minecraft.resources.ResourceLocation
 import net.omori_sunny.create_waterparked.CreateWaterparked
 
-// partial models must exist before Flywheel registers them for baking, so they are touched from client setup
 object ModPartialModels {
+    // Flywheel collects partials before FMLClientSetupEvent can run. Bootstrap during mod construction.
+    fun init() = Unit
 
     val ROLLER: PartialModel = PartialModel.of(
         ResourceLocation.fromNamespaceAndPath(CreateWaterparked.ID, "block/roller_conveyor/roller")

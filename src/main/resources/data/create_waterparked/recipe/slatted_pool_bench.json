@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "SSS",
+    "SSS",
+    "N N"
+  ],
+  "key": {
+    "S": {
+      "item": "minecraft:spruce_slab"
+    },
+    "N": {
+      "item": "create:brass_nugget"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:slatted_pool_bench",
+    "count": 3
+  }
+}

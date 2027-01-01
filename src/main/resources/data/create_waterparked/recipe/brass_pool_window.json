@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "NGN",
+    "GBG",
+    "NGN"
+  ],
+  "key": {
+    "N": {
+      "item": "create:brass_nugget"
+    },
+    "G": {
+      "item": "minecraft:glass"
+    },
+    "B": {
+      "item": "create:brass_sheet"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_pool_window",
+    "count": 4
+  }
+}

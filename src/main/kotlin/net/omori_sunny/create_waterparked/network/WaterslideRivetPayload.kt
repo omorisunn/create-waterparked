@@ -6,7 +6,6 @@ import dev.silvergold.simulatedcoasters.SimulatedCoasters
 import dev.silvergold.simulatedcoasters.rivet.RivetBlock
 import dev.silvergold.simulatedcoasters.rivet.RivetHostKey
 import dev.silvergold.simulatedcoasters.rivet.RivetPlacement
-import dev.silvergold.simulatedcoasters.track.CoasterBezierRailFrames
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.network.RegistryFriendlyByteBuf
@@ -32,6 +31,7 @@ import net.omori_sunny.create_waterparked.content.waterslide.WaterslideTrackMate
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
 import net.omori_sunny.create_waterparked.game.SlideProfile
 import net.omori_sunny.create_waterparked.game.flow.api.SlideAnchorLiftContract
+import net.omori_sunny.create_waterparked.feedback.ParkFeedback
 
 class WaterslideRivetPayload(
     val curveA: BlockPos,
@@ -83,7 +83,10 @@ class WaterslideRivetPayload(
             if (remove) {
                 val pos = rivetBlockNear(level,hit) ?: return@enqueueWork
                 val facing = level.getBlockState(pos).getValue(RivetBlock.FACING)
-                if (!allowed(pos,facing) || !player.gameMode.destroyBlock(pos)) return@enqueueWork
+                if (!allowed(pos,facing) || !player.gameMode.destroyBlock(pos)) {
+                    ParkFeedback.error(player)
+                    return@enqueueWork
+                }
             } else {
                 val inward = radialAt(curve, projected.first, projected.second).scale(-1.0)
                 // air cell adjacent to the tube inner wall, containing the hit
@@ -91,9 +94,16 @@ class WaterslideRivetPayload(
                     hit.x + inward.x * 0.45, hit.y + inward.y * 0.45, hit.z + inward.z * 0.45
                 )
                 val facing = Direction.getNearest(inward.x, inward.y, inward.z)
-                if (!allowed(pos,facing) || !level.isEmptyBlock(pos)) return@enqueueWork
+                if (!level.hasChunkAt(pos) || level.getBlockState(pos).block === ModBlocks.WATERSLIDE_RIVET) return@enqueueWork
+                if (!allowed(pos,facing) || !level.isEmptyBlock(pos)) {
+                    ParkFeedback.error(player)
+                    return@enqueueWork
+                }
                 val state = ModBlocks.WATERSLIDE_RIVET.defaultBlockState().setValue(RivetBlock.FACING, facing)
-                if (!level.setBlock(pos,state,3)) return@enqueueWork
+                if (!level.setBlock(pos,state,3)) {
+                    ParkFeedback.error(player)
+                    return@enqueueWork
+                }
                 val be = level.getBlockEntity(pos) as? WaterslideRivetBlockEntity ?: return@enqueueWork
                 be.bindHost(RivetHostKey.world(curveA),facing,RivetPlacement.Attachment(.5,.5,.5),projected.second.toInt())
                 be.bindCurve(curveB,projected.first,projected.second)
@@ -122,7 +132,7 @@ class WaterslideRivetPayload(
             }
         }
         if (bestT < 0f) return null
-        val tangent = CoasterBezierRailFrames.unitTangentAt(curve, bestT).normalize()
+        val tangent = SlideCurveGeometry.unitTangentAt(curve, bestT)
         val (lateral, up) = SlideCurveGeometry.stableFrame(tangent)
         if (lateral.lengthSqr() < 1.0E-12 || up.lengthSqr() < 1.0E-12) return null
         val rel = hit.subtract(curve.getPosition(bestT.toDouble()))
@@ -137,7 +147,7 @@ class WaterslideRivetPayload(
     }
 
     private fun radialAt(curve: BezierConnection, t: Float, angle: Float): Vec3 {
-        val tangent = CoasterBezierRailFrames.unitTangentAt(curve, t).normalize()
+        val tangent = SlideCurveGeometry.unitTangentAt(curve, t)
         val (lateral, up) = SlideCurveGeometry.stableFrame(tangent)
         val rad = Math.toRadians(angle.toDouble())
         return lateral.scale(Math.cos(rad)).add(up.scale(Math.sin(rad)))

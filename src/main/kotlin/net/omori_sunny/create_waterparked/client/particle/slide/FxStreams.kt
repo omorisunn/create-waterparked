@@ -4,13 +4,24 @@ package net.omori_sunny.create_waterparked.client.particle.slide
  * per distinct client step, even across a small server time correction. Never replay a gap. */
 internal class FxClock {
     private var last = Long.MIN_VALUE
+    private var started = false
     var tick = 0L; private set
 
-    fun clear() { last = Long.MIN_VALUE; tick = 0L }
+    fun clear() { last = Long.MIN_VALUE; started = false; tick = 0L }
     fun discontinuity(now: Long) = last != Long.MIN_VALUE && now-last !in EVENT_WINDOW
+
+    /** Several packets can arrive before the next client step. Retire the old
+     * timestamps once, keeping the particle carrier's heartbeat monotonic. */
+    fun resync(now: Long): Boolean {
+        if (!discontinuity(now)) return false
+        last = Long.MIN_VALUE
+        return true
+    }
+
     fun advance(now: Long): Boolean {
         if (now == last) return false
-        tick = if (last == Long.MIN_VALUE) now else tick+1
+        tick = if (started) tick+1 else now
+        started = true
         last = now
         return true
     }

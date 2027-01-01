@@ -1,0 +1,440 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "facing": "north"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/brass_rinse_shower",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "spraying": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinse_on",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "spraying": "false"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinse_off",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "rinses": "1"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_1",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "rinses": "2"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_2",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "rinses": "3"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_3",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "rinses": "4"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_4",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "rinses": "5"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_5",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "rinses": "6"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_6",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "rinses": "7"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_7",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "rinses": "8"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_8",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "east"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/brass_rinse_shower",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "spraying": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinse_on",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "spraying": "false"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinse_off",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "rinses": "1"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "rinses": "2"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "rinses": "3"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_3",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "rinses": "4"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_4",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "rinses": "5"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_5",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "rinses": "6"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_6",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "rinses": "7"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_7",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "rinses": "8"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_8",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/brass_rinse_shower",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "spraying": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinse_on",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "spraying": "false"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinse_off",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "rinses": "1"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "rinses": "2"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "rinses": "3"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_3",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "rinses": "4"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_4",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "rinses": "5"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_5",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "rinses": "6"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_6",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "rinses": "7"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_7",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "rinses": "8"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_8",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/brass_rinse_shower",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "spraying": "true"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinse_on",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "spraying": "false"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinse_off",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "rinses": "1"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "rinses": "2"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "rinses": "3"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_3",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "rinses": "4"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_4",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "rinses": "5"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_5",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "rinses": "6"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_6",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "rinses": "7"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_7",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "rinses": "8"
+      },
+      "apply": {
+        "model": "create_waterparked:block/cabana/rinses_8",
+        "y": 270
+      }
+    }
+  ]
+}

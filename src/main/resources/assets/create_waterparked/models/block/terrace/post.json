@@ -1,0 +1,46 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#hardware",
+    "hardware": "create_waterparked:block/pool/terrace/hardware"
+  },
+  "elements": [
+    {
+      "name": "foot",
+      "from": [5,0,5],
+      "to": [11,2,11],
+      "faces": {
+        "north": {"uv": [11.5,1.5,14.5,2.5], "texture": "#hardware"},
+        "east": {"uv": [11.5,1.5,14.5,2.5], "texture": "#hardware"},
+        "south": {"uv": [11.5,1.5,14.5,2.5], "texture": "#hardware"},
+        "west": {"uv": [11.5,1.5,14.5,2.5], "texture": "#hardware"},
+        "up": {"uv": [5.5,1.5,8.5,4.5], "texture": "#hardware"},
+        "down": {"uv": [5.5,1.5,8.5,4.5], "texture": "#hardware", "cullface": "down"}
+      }
+    },
+    {
+      "name": "enameled shaft",
+      "from": [6,2,6],
+      "to": [10,14,10],
+      "faces": {
+        "north": {"uv": [1,5,3,11], "texture": "#hardware"},
+        "east": {"uv": [1,5,3,11], "texture": "#hardware"},
+        "south": {"uv": [1,5,3,11], "texture": "#hardware"},
+        "west": {"uv": [1,5,3,11], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "ferrule",
+      "from": [5,14,5],
+      "to": [11,16,11],
+      "faces": {
+        "north": {"uv": [11.5,1.5,14.5,2.5], "texture": "#hardware"},
+        "east": {"uv": [11.5,1.5,14.5,2.5], "texture": "#hardware"},
+        "south": {"uv": [11.5,1.5,14.5,2.5], "texture": "#hardware"},
+        "west": {"uv": [11.5,1.5,14.5,2.5], "texture": "#hardware"},
+        "up": {"uv": [5.5,1.5,8.5,4.5], "texture": "#hardware", "cullface": "up"},
+        "down": {"uv": [5.5,1.5,8.5,4.5], "texture": "#hardware"}
+      }
+    }
+  ]
+}

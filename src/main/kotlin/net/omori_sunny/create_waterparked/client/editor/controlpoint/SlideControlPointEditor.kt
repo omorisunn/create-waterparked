@@ -1,5 +1,6 @@
 package net.omori_sunny.create_waterparked.client.editor.controlpoint
 
+import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.vertex.PoseStack
 import com.simibubi.create.AllItems
 import net.minecraft.client.Minecraft
@@ -10,12 +11,14 @@ import net.minecraft.world.entity.player.Player
 import net.minecraft.world.phys.Vec3
 import net.neoforged.api.distmarker.Dist
 import net.neoforged.api.distmarker.OnlyIn
+import net.omori_sunny.create_waterparked.client.editor.SlideAxisDrag
 import net.omori_sunny.create_waterparked.client.editor.WaterslideEditSounds
 import net.omori_sunny.create_waterparked.client.editor.WaterslideEditorRenderTypes
 import net.omori_sunny.create_waterparked.client.editor.WaterslideRadiusEdit
 import net.omori_sunny.create_waterparked.client.editor.WaterslideSectorEdit
 import net.omori_sunny.create_waterparked.client.editor.WaterparkedToolArbiter
 import org.joml.Matrix4f
+import org.lwjgl.opengl.GL11
 import kotlin.math.abs
 
 @OnlyIn(Dist.CLIENT)
@@ -45,7 +48,7 @@ abstract class SlideControlPointEditor(val id: String) {
     protected abstract fun textures(): CPTextures
 
     // plot space; null aborts the drag
-    protected abstract fun rawValue(point: ControlPoint, eye: Vec3, view: Vec3): Double?
+    protected open fun rawValue(point: ControlPoint, eye: Vec3, view: Vec3): Double? = null
 
     protected abstract fun applyValue(point: ControlPoint, value: Double)
 
@@ -86,6 +89,17 @@ abstract class SlideControlPointEditor(val id: String) {
     protected open fun toRender(p: Vec3): Vec3 = p
     protected open fun toRenderDir(v: Vec3): Vec3 = v
 
+    private var grip: SlideAxisDrag? = null
+    private var initial = 0.0
+
+    protected fun beginAxis(point: ControlPoint, axis: Vec3, value: Double) {
+        val player = Minecraft.getInstance().player ?: return
+        val up = Vec3.directionFromRotation(player.xRot - 90f, player.yRot)
+        grip = SlideAxisDrag(point.pos, axis, toLocal(player.eyePosition),
+            toLocalDir(player.getViewVector(1f)), toLocalDir(up))
+        initial = value
+    }
+
     private var dragging = false
     private var dragKey: String? = null
     private var lastSoundValue = Double.NaN
@@ -104,6 +118,7 @@ abstract class SlideControlPointEditor(val id: String) {
 
     private fun clear() {
         dragging = false
+        grip = null
         dragKey = null
         currentReadout = null
         onClear()
@@ -112,11 +127,16 @@ abstract class SlideControlPointEditor(val id: String) {
     private fun pick(eye: Vec3, view: Vec3): ControlPoint? =
         points()
             .filter { raySphere(eye, view, it.pos, it.pickRadius) }
-            .minByOrNull { it.pos.distanceToSqr(eye) }
+            // Adjacent distance and direction handles can overlap. Prefer the one
+            // under the crosshair, using depth to break head-on ties.
+            .minWithOrNull(compareBy<ControlPoint> {
+                val delta = it.pos.subtract(eye)
+                delta.cross(view).lengthSqr() / delta.lengthSqr().coerceAtLeast(1e-12)
+            }.thenBy { it.pos.distanceToSqr(eye) })
 
     fun clientTick(mc: Minecraft) {
         val player = mc.player ?: return clear()
-        val level = mc.level ?: return clear()
+        if (mc.level == null) return clear()
         if (!active()) {
             currentReadout = null
             return clear()
@@ -131,8 +151,9 @@ abstract class SlideControlPointEditor(val id: String) {
 
         if (dragging) {
             val point = points().firstOrNull { it.key == dragKey } ?: return clear()
-            val raw = rawValue(point, eye, view) ?: return if (useDown) Unit else clear()
-            val snapped = snap(point, raw)
+            val raw = grip?.displacement(eye, view) ?: rawValue(point, eye, view)
+            if (raw == null || !raw.isFinite()) return if (useDown) Unit else clear()
+            val snapped = (if (grip == null) 0.0 else initial) + snap(point, raw)
             applyValue(point, snapped)
             currentReadout = readout(point, snapped) ?: statusReadout()
             dragSound(snapped)
@@ -151,9 +172,7 @@ abstract class SlideControlPointEditor(val id: String) {
         val player = mc.player ?: return null
         if (!active() || !holdsWrench(player) || suppressGrabUntilUseRelease || otherDragging()) return null
         val hit = pick(toLocal(player.eyePosition),toLocalDir(player.getViewVector(1f)).normalize()) ?: return null
-        val limit = mc.hitResult?.takeIf { it.type != net.minecraft.world.phys.HitResult.Type.MISS }?.location?.distanceTo(player.eyePosition)
-        val depth = player.eyePosition.distanceTo(toRender(hit.pos)) - hit.pickRadius
-        return hit.takeIf { depth <= player.blockInteractionRange() && (limit == null || depth <= limit + .05) }
+        return hit.takeIf { WaterparkedToolArbiter.handleDepth(mc, toRender(it.pos), it.pickRadius) != null }
     }
 
     private fun start(hit: ControlPoint) {
@@ -177,7 +196,6 @@ abstract class SlideControlPointEditor(val id: String) {
         if (!WaterparkedToolArbiter.available(mc)) return false
         if (dragging) return true
         val player = mc.player ?: return false
-        if (!mc.options.keyUse.isDown) return false
         if (!active()) return false
         if (!holdsWrench(player)) return false
         return hitDepth(mc) != null
@@ -273,8 +291,19 @@ abstract class SlideControlPointEditor(val id: String) {
             cameraPos: Vec3,
             cameraRotation: Matrix4f
         ) {
-            for (e in editors.values.toList()) {
-                e.renderControlPoints(mc, poseStack, bufferSource, cameraPos, cameraRotation)
+            val editor = editors.values.firstOrNull { it.active() } ?: return
+            // NO_DEPTH_TEST in 1.21 leaves an already enabled test unchanged. Flush
+            // the attachment overlay inside its own scope, including texture switches.
+            val buffers = bufferSource as? MultiBufferSource.BufferSource
+            buffers?.endLastBatch()
+            val depth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST)
+            if (depth) RenderSystem.disableDepthTest()
+            try {
+                editor.renderControlPoints(mc, poseStack, bufferSource, cameraPos, cameraRotation)
+                buffers?.endBatch(WaterslideEditorRenderTypes.COLORED_QUADS)
+                if (buffers != null) WaterslideEditorRenderTypes.endBoundaryHandleBillboardBatches(buffers)
+            } finally {
+                if (depth) RenderSystem.enableDepthTest()
             }
         }
 
@@ -290,9 +319,13 @@ abstract class SlideControlPointEditor(val id: String) {
             editors.values.any { it.activePos() == pos }
 
         @JvmStatic
+        var handleValue: Component? = null
+
+        @JvmStatic
         fun statusLine(): Component? {
-            val editor = editors.values.firstOrNull { it.active() } ?: return null
-            return editor.dragReadout() ?: editor.statusReadout()
+            WaterslideRadiusEdit.dragReadout?.let { return it }
+            if (WaterparkedToolArbiter.libraryOwner()) return handleValue
+            return editors.values.firstOrNull { it.isDragging() }?.dragReadout()
         }
 
         @JvmStatic
@@ -304,12 +337,7 @@ abstract class SlideControlPointEditor(val id: String) {
             val x = (gui.guiWidth() - width) / 2
             val y = dev.silvergold.simulatedcoasters.client.track.BezierHandleDragManager
                 .editHudRowAboveHotbarY(mc, gui)
-            gui.drawStringWithBackdrop(
-                font, text, x, y, width,
-                com.mojang.blaze3d.systems.RenderSystem.getShaderColor().let {
-                    net.minecraft.util.FastColor.ARGB32.color(255, 0xFFFFFF)
-                }
-            )
+            gui.drawStringWithBackdrop(font, text, x, y, width, -1)
         }
 
         @Volatile

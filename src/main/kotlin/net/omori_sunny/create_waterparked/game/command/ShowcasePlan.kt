@@ -90,7 +90,8 @@ internal class ShowcasePlan(val origin: BlockPos) {
     }
 
     fun contents(): List<ItemStack> = buildList {
-        for (item in ModItems.parkGear) add(ItemStack(item).apply {
+        // Only the first row of the chest is mirrored by the nine display frames.
+        for (item in ModItems.parkGear.take(framePositions.size)) add(ItemStack(item).apply {
             if (item === ModItems.BRASS_WATER_BLASTER) set(ModDataComponents.BLASTER_WATER,1000)
         })
         for (item in MicroRegistry.orderedCreativeItems()) {

@@ -1,0 +1,94 @@
+newmtl bell
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #bell
+
+newmtl brass
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #brass
+
+newmtl copper
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #copper
+
+newmtl digits
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #digits
+
+newmtl drum
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #drum
+
+newmtl face
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #face
+
+newmtl gear
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #gear
+
+newmtl inset
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #inset
+
+newmtl iron
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #iron
+
+newmtl oak
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #oak
+
+newmtl plate
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #plate
+
+newmtl plug
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #plug
+
+newmtl quartz
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #quartz
+
+newmtl relay
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #relay
+
+newmtl shaft
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #shaft
+
+newmtl socket
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #socket
+
+newmtl timber
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #timber
+
+newmtl wood
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #wood
+
+newmtl zinc
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #zinc

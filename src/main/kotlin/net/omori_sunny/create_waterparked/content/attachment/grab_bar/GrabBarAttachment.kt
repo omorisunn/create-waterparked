@@ -51,6 +51,19 @@ import java.util.UUID
 import kotlin.math.atan2
 import kotlin.math.sqrt
 
+/** A slow render frame can deliver many key updates at once. Only fresh
+ * input charges the bar. A brief silence pauses it without simulating W. */
+internal object GrabBarCharge {
+    private const val INPUT_TIMEOUT_TICKS = 5L
+    private const val RESET_TICKS = 40L
+    fun fresh(age: Long) = age in 0L..INPUT_TIMEOUT_TICKS
+    fun step(progress: Double, forward: Boolean, age: Long, ticks: Int) = when {
+        !forward || age !in 0L..RESET_TICKS -> 0.0
+        !fresh(age) -> progress
+        else -> (progress + 1.0 / ticks).coerceAtMost(1.0)
+    }
+}
+
 // bar across a slide mouth: holds a player, blocks automatic entry and launches on a full charge
 class GrabBarAttachment(
     type: SlideAttachmentType,
@@ -76,7 +89,6 @@ class GrabBarAttachment(
         private const val RELEASE_LIFT = 0.08
         private const val SCAN_INTERVAL_TICKS = 5L
         private const val HOLD_COOLDOWN_TICKS = 10L
-        private const val INPUT_TIMEOUT_TICKS = 5L
         private const val FRONT_TOLERANCE = 0.5
         private const val SEAT_HEIGHT_RATIO = 0.5f
         private const val PROGRESS_NONE = -1f
@@ -85,7 +97,10 @@ class GrabBarAttachment(
         private const val ARM_REACH = 0.586
         private const val SHOULDER_HEIGHT = 1.29
         private const val LEAN_PRESS = 0.15
-        private const val MIN_ARM_SPAN = 0.05
+        // Leave room between the crossbar and the head or lap. On a
+        // hanging grip the bar must also stay above the first-person eye.
+        private const val HIGH_GRIP_SPAN = 0.355
+        private const val LOW_GRIP_SPAN = 0.235
 
         private val UP = Vec3(0.0, 1.0, 0.0)
 
@@ -94,6 +109,10 @@ class GrabBarAttachment(
         private val holdsByEntity = HashMap<UUID, Hold>()
         private val releaseCooldown = HashMap<UUID, Long>()
         private var nextHold = 0L
+
+        internal fun unload(level: ServerLevel) {
+            holdsByBar.values.filter { it.level === level }.forEach { it.release(false) }
+        }
 
         fun clear() {
             holdsByBar.values.toList().forEach { it.release(false) }
@@ -155,9 +174,6 @@ class GrabBarAttachment(
                 if ((data.t < 0.5f) == towardSecond) {
                     val ctx = SlideAttachmentGeometry.resolve(level, data.curveA, data.curveB, data.t, data.angle, be.blockPos)?.context ?: continue
                     if (chord(ctx, height(data.data).toDouble()) == null) continue
-                    CreateWaterparked.LOGGER.debug(
-                        "[GrabBar] blocked slide entry at {} towardSecond={}", be.blockPos, towardSecond
-                    )
                     return true
                 }
             }
@@ -213,7 +229,7 @@ class GrabBarAttachment(
             val entity = hold.player
             PacketDistributor.sendToPlayersTrackingEntityAndSelf(
                 entity,
-                GrabBarHoldPayload(entity.id, 0.0, 0.0, 0.0, 0f, PROGRESS_LAUNCH, false, 0f, 0.0, 0.0, 0.0, entity.uuid, hold.id, hold.level.gameTime)
+                GrabBarHoldPayload(entity.id, 0.0, 0.0, 0.0, 0f, PROGRESS_LAUNCH, false, 0f, entity.uuid, hold.id, hold.level.gameTime)
             )
         }
 
@@ -221,7 +237,7 @@ class GrabBarAttachment(
             val entity = hold.player
             PacketDistributor.sendToPlayersTrackingEntityAndSelf(
                 entity,
-                GrabBarHoldPayload(entity.id, 0.0, 0.0, 0.0, 0f, PROGRESS_NONE, false, 0f, 0.0, 0.0, 0.0, entity.uuid, hold.id, hold.level.gameTime)
+                GrabBarHoldPayload(entity.id, 0.0, 0.0, 0.0, 0f, PROGRESS_NONE, false, 0f, entity.uuid, hold.id, hold.level.gameTime)
             )
         }
 
@@ -255,11 +271,12 @@ class GrabBarAttachment(
                 !sit.isRemoved && player.vehicle === sit
 
         fun release(push: Boolean) {
-            holdsByBar.remove(holdKey(level, barPos))
-            holdsByEntity.remove(player.uuid)
+            holdsByBar.remove(holdKey(level, barPos), this)
+            holdsByEntity.remove(player.uuid, this)
             val riding = player.vehicle === sit
             if (riding) player.stopRiding()
             sit.discard()
+            if (player.level() !== level || player.uuid in holdsByEntity) return
             player.fallDistance = 0f
             if (player.vehicle != null) return
             if (!push) {
@@ -376,12 +393,14 @@ class GrabBarAttachment(
 
     private fun reach(frame: Frame, progress: Double): Reach {
         val horizontalOut = Vec3(frame.outWorld.x, 0.0, frame.outWorld.z)
-        val out = if (horizontalOut.lengthSqr() < 1.0E-6) frame.outWorld else horizontalOut.normalize()
+        val out = if (horizontalOut.lengthSqr() < 1.0E-6)
+            Vec3.directionFromRotation(0f, frame.yaw).scale(-1.0) else horizontalOut.normalize()
         val shoulderY = frame.floorY + SHOULDER_HEIGHT
         val grip = frame.access.toWorld(frame.grip)
         val vertical0 = (grip.y - shoulderY).coerceIn(-ARM_REACH, ARM_REACH)
         val span0 = sqrt((ARM_REACH * ARM_REACH - vertical0 * vertical0).coerceAtLeast(0.0))
-        val span = (span0 - LEAN_PRESS * progress).coerceAtLeast(MIN_ARM_SPAN)
+        val clearance = if (vertical0 >= 0) HIGH_GRIP_SPAN else LOW_GRIP_SPAN
+        val span = (span0 - LEAN_PRESS * progress).coerceAtLeast(clearance)
         val vertical = sqrt((ARM_REACH * ARM_REACH - span * span).coerceAtLeast(0.0))
         val signed = if (vertical0 >= 0.0) vertical else -vertical
         val shoulder = grip.add(out.scale(span)).subtract(UP.scale(signed))
@@ -400,6 +419,8 @@ class GrabBarAttachment(
         var bestDist = Double.MAX_VALUE
         for (player in level.getEntitiesOfClass(ServerPlayer::class.java, box)) {
             if (player.isRemoved || !player.isAlive || player.isSpectator) continue
+            // Builders must be able to approach and drag a handle without boarding.
+            if (player.mayBuild() && com.simibubi.create.AllItems.WRENCH.isIn(player.mainHandItem)) continue
             if (player.isPassenger) {
                 logRefusal(player, "riding something")
                 continue
@@ -485,8 +506,8 @@ class GrabBarAttachment(
         hold: Hold
     ) {
         val player = hold.player
-        val live = hold.flagSeen && level.gameTime - hold.flagTick <= INPUT_TIMEOUT_TICKS
-        val forward = live && hold.forwardFlag
+        val age = level.gameTime - hold.flagTick
+        val live = hold.flagSeen && GrabBarCharge.fresh(age)
         val backward = live && hold.backwardFlag
         if (backward) {
             CreateWaterparked.LOGGER.info(
@@ -501,13 +522,9 @@ class GrabBarAttachment(
             frameTick = -SCAN_INTERVAL_TICKS
             return
         }
-        hold.progress = if (forward) {
-            (hold.progress + 1.0 / ModConfig.grabChargeTicks()).coerceAtMost(1.0)
-        } else {
-            0.0
-        }
+        hold.progress = GrabBarCharge.step(hold.progress, hold.flagSeen && hold.forwardFlag, age, ModConfig.grabChargeTicks())
         pin(frame, hold)
-        if (hold.progress >= 1.0 && launch(level, sab, frame, hold)) return
+        if (live && hold.progress >= 1.0 && launch(level, sab, frame, hold)) return
         sendHold(frame, hold)
     }
 
@@ -539,7 +556,10 @@ class GrabBarAttachment(
         }
         val pose = poseOf(hold.player, frame.seated)
         val signature = signatureOf(level, frame, pose)
-        var trajectory = if (cachedSignature == signature) cachedTrajectory?.takeIf { clearPath(level, frame, pose, it) } else null
+        // A remote exit's attachments, solids and sector geometry are not
+        // covered by the launch tube digest. Revalidate linked rides on release.
+        var trajectory = if (cachedSignature == signature)
+            cachedTrajectory?.takeIf { it.passages.isEmpty() && clearPath(level, frame, pose, it) } else null
         if (trajectory == null) {
             trajectory = PhysicsSlideTrajectoryBuilder.build(
                 frame.access, frame.curve, frame.towardSecond, frame.startT,
@@ -585,13 +605,12 @@ class GrabBarAttachment(
     private fun sendHold(frame: Frame, hold: Hold) {
         val solved = reach(frame, hold.progress)
         val world = frame.access.toWorld(solved.feet)
-        val grip = frame.access.toWorld(frame.grip)
         PacketDistributor.sendToPlayersTrackingEntityAndSelf(
             hold.player,
             GrabBarHoldPayload(
                 hold.player.id, world.x, world.y, world.z, frame.yaw,
                 hold.progress.toFloat(), frame.seated, solved.pitch.toFloat(),
-                grip.x, grip.y, grip.z, hold.player.uuid, hold.id, hold.level.gameTime
+                hold.player.uuid, hold.id, hold.level.gameTime
             )
         )
     }
@@ -632,22 +651,24 @@ class GrabBarAttachment(
     }
 
     private fun signatureOf(level: ServerLevel, frame: Frame, pose: BodyPose): String {
+        val hosts = ArrayList<SlideAttachmentBlockEntity>()
         val tube = PhysicsSlideTrajectoryBuilder.tubeDigest(
-            frame.access, frame.curve, frame.towardSecond, frame.startT
+            frame.access, frame.curve, frame.towardSecond, frame.startT, hosts
         )
         val sb = StringBuilder(512)
         sb.append(tube?.digest ?: "-").append('|')
+        sb.append(net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentManager.portalRevision(level)).append('|')
         sb.append(pose.width).append(',').append(pose.height).append('|').append(pose.response).append('|')
         sb.append(height(entry.data)).append('|').append(frame.startT).append('|')
         sb.append(ModConfig.slideMaxTrajectorySamples()).append('|')
         sb.append(ModConfig.slideMaxTrajectoryBlocks()).append('|')
         sb.append(ModConfig.slideWaterFriction()).append('|')
         if (tube != null) {
-            for (be in SlideAttachmentManager.allAttachments().sortedBy { it.blockPos.asLong() }) {
-                if (be.isRemoved || be.level !== level) continue
+            hosts.sortBy { it.blockPos.asLong() }
+            for (be in hosts) {
                 val other = be.entry ?: continue
-                if (!tube.endpoints.contains(other.curveA.asLong())) continue
-                if (!tube.endpoints.contains(other.curveB.asLong())) continue
+                sb.append(be.blockPos.asLong()).append('@').append(other.curveA.asLong())
+                    .append('@').append(other.curveB.asLong()).append('@')
                 sb.append(other.typeId).append('@').append(other.t).append('@').append(other.angle).append('@')
                 for (key in other.data.allKeys.sorted()) {
                     if (key in RUNTIME_DATA_KEYS) continue

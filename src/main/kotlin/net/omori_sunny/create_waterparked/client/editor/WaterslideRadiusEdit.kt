@@ -2,6 +2,8 @@ package net.omori_sunny.create_waterparked.client.editor
 
 import com.mojang.blaze3d.vertex.PoseStack
 import com.simibubi.create.AllItems
+import com.simibubi.create.content.trains.track.BezierConnection
+import net.omori_sunny.create_waterparked.content.waterslide.withSlideCenters
 import dev.silvergold.simulatedcoasters.client.track.CoasterAnchorClientSpace as Space
 import dev.silvergold.simulatedcoasters.client.track.BezierHandleDragManager
 import dev.silvergold.simulatedcoasters.client.track.BezierHandleLiftTextures
@@ -15,8 +17,6 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.MultiBufferSource
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
-import net.minecraft.network.chat.Style
-import net.minecraft.network.chat.TextColor
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
 import net.neoforged.api.distmarker.Dist
@@ -31,11 +31,58 @@ object WaterslideRadiusEdit {
 
     private const val WALL_SEGMENTS = 24
 
-    private val previewRadii = mutableMapOf<BlockPos, Float>()
+    // Exactly one handle owns the gesture. Publish a single snapshot to the
+    // renderers so a radius change also moves the opening above its support.
+    private class Preview(val be: WaterslideAnchorBlockEntity, val radius: Float) {
+        val center = be.centerForRadius(radius)
+        val edges = be.anchorPeerCurvesView.mapValues { (peer, raw) ->
+            if (raw.isPrimary) raw.withSlideCenters(center, null)
+            else {
+                val other = be.level?.getBlockEntity(peer) as? WaterslideAnchorBlockEntity
+                val primary = other?.anchorPeerCurvesView?.get(be.blockPos)?.takeIf { it.isPrimary }
+                    ?: raw.secondary()
+                primary.withSlideCenters(null, center)
+            }
+        }
+    }
+
+    @Volatile private var preview: Preview? = null
+    private fun previewAt(level: Level, pos: BlockPos) =
+        preview?.takeIf { it.be.blockPos == pos && it.be.level === level && !it.be.isRemoved }
+
+    private fun show(be: WaterslideAnchorBlockEntity, radius: Float) {
+        if (radius == be.radius) {
+            preview = null
+            return
+        }
+        val old = preview
+        if (old?.be !== be || old.radius != radius) preview = Preview(be,radius)
+    }
+
+    internal fun previewCenter(level: Level, pos: BlockPos): Vec3? = previewAt(level,pos)?.center
+
+    internal fun displayedRadius(be: WaterslideAnchorBlockEntity): Float =
+        preview?.takeIf { it.be === be && !be.isRemoved }?.radius ?: be.radius
+
+    internal fun previewCurve(level: Level, primary: BezierConnection): BezierConnection {
+        val current = preview ?: return primary
+        val be = current.be
+        if (be.level !== level || be.isRemoved) return primary
+        val peer = when (be.blockPos) {
+            primary.bePositions.first -> primary.bePositions.second
+            primary.bePositions.second -> primary.bePositions.first
+            else -> return primary
+        }
+        return current.edges[peer] ?: primary
+    }
     private var dragging = false
     private var dragAnchor: BlockPos? = null
     private var request: WaterslideRadiusEditPayload? = null
+    private var grip: SlideRadiusDrag? = null
     private var lastDragSoundRadius = Float.NaN
+    private var lastReadoutRadius = Float.NaN
+    internal var dragReadout: Component? = null
+        private set
 
     private data class CircleFrame(val lateral: Vec3, val up: Vec3)
 
@@ -44,7 +91,7 @@ object WaterslideRadiusEdit {
 
     @JvmStatic
     fun radiusAt(level: Level, anchorPos: BlockPos, fallback: Float): Float {
-        previewRadii[anchorPos]?.let { return it }
+        previewAt(level, anchorPos)?.let { return it.radius }
         return (level.getBlockEntity(anchorPos) as? WaterslideAnchorBlockEntity)?.radius ?: fallback
     }
 
@@ -74,24 +121,21 @@ object WaterslideRadiusEdit {
         val useDown = mc.options.keyUse.isDown
         if (dragging) {
             if (dragAnchor != anchor) return clear()
-            val eye = Space.toPlotLocal(level, ctx.globalPos, player.eyePosition)
-            val view = Space.toPlotLocalDirection(level, ctx.globalPos, player.getViewVector(1f)).normalize()
-            val center = anchorCenter(level, ctx.globalPos)
-            val distance = eye.add(view.scale(view.dot(center.subtract(eye)))).distanceTo(center).toFloat()
+            val distance = measure(mc, ctx.globalPos, grip ?: return clear(), quantize = true)
             if (!distance.isFinite()) {
+                if (useDown) return
                 WaterparkedToolArbiter.invalid(mc)
                 return clear()
             }
-            val raw = ModConfig.clampSlideRadius(distance)
-            val radius = ModConfig.clampSlideRadius(Math.round(raw / 0.05f) * 0.05f)
-            previewRadii[anchor] = radius
-            player.displayClientMessage(
-                Component.translatable(
+            val radius = ModConfig.clampSlideRadius(distance)
+            show(ctx.be, radius)
+            if (radius != lastReadoutRadius) {
+                lastReadoutRadius = radius
+                dragReadout = Component.translatable(
                     "create_waterparked.track.bezier_edit_radius_meters",
                     CoasterBezierHandleEdit.formatLiftMetersReadout(radius)
-                ).withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0xFFFFFF))),
-                true
-            )
+                )
+            }
             if (lastDragSoundRadius.isNaN() || abs(radius - lastDragSoundRadius) >= 0.05f) {
                 val inCell = if (lastDragSoundRadius.isNaN()) 0f
                 else (abs(radius - lastDragSoundRadius) % 0.05f).coerceIn(0f, 0.05f) / 0.05f
@@ -101,18 +145,35 @@ object WaterslideRadiusEdit {
             if (!useDown) {
                 PacketDistributor.sendToServer((request ?: return clear()).withRadius(radius))
                 clear()
-                WaterslideEditSounds.playCommitSuccess()
             }
         }
+    }
+
+    internal fun beginGrip(mc: Minecraft, pos: BlockPos, radius: Float): SlideRadiusDrag {
+        val level = checkNotNull(mc.level)
+        val player = checkNotNull(mc.player)
+        val up = Vec3.directionFromRotation(player.xRot - 90f, player.yRot)
+        return SlideRadiusDrag(radius, handleTipWorld(level,pos,radius), handleLateral(level,pos),
+            Space.toPlotLocal(level,pos,player.eyePosition),
+            Space.toPlotLocalDirection(level,pos,player.getViewVector(1f)),
+            Space.toPlotLocalDirection(level,pos,up))
+    }
+
+    internal fun measure(mc: Minecraft, pos: BlockPos, grip: SlideRadiusDrag, quantize: Boolean): Float {
+        val level = mc.level ?: return Float.NaN
+        val player = mc.player ?: return Float.NaN
+        return grip.radius(Space.toPlotLocal(level,pos,player.eyePosition),
+            Space.toPlotLocalDirection(level,pos,player.getViewVector(1f)), quantize)
     }
 
     internal fun press(mc: Minecraft): Boolean {
         val level = mc.level ?: return false
         val anchor = SubLevelEditFocus.activeAnchor(level) ?: return false
         val ctx = SableClientEdit.resolve(level,anchor) ?: return false
+        grip = beginGrip(mc, ctx.globalPos, ctx.be.radius)
         dragging = true
         dragAnchor = anchor.immutable()
-        previewRadii[anchor] = ctx.be.radius
+        preview = null
         request = WaterslideRadiusEditPayload.forEdit(level, ctx.globalPos, ctx.be.radius)
         return true
     }
@@ -138,7 +199,7 @@ object WaterslideRadiusEdit {
             val s = it.logicalPose().scale()
             maxOf(s.x(), s.y(), s.z()).coerceAtLeast(0.1).toFloat()
         } ?: 1f
-        val radius = previewRadii[anchor] ?: be.radius
+        val radius = previewAt(level,ctx.globalPos)?.radius ?: be.radius
         drawAnchorCircle(level, ctx, poseStack, bufferSource, cameraPos, cameraRotation, radius * subScale, 0.2f, 0.9f, 1.0f)
         val tipPlot = handleTipWorld(level, ctx.globalPos, radius)
         val tip = Space.toRenderWorld(level, ctx.globalPos, tipPlot)
@@ -167,7 +228,7 @@ object WaterslideRadiusEdit {
         g: Float,
         b: Float
     ) {
-        val centerPlot = anchorCenter(level, ctx.globalPos)
+        val centerPlot = previewCenter(level,ctx.globalPos) ?: anchorCenter(level, ctx.globalPos)
         val center = Space.toRenderWorld(level, ctx.globalPos, centerPlot)
         val framePlot = WaterslideSectorEdit.anchorOpeningFrame(level, ctx.globalPos)?.let { CircleFrame(it.lateral, it.up) }
             ?: run {
@@ -231,7 +292,7 @@ object WaterslideRadiusEdit {
     }
 
     private fun handleTipWorld(level: Level, pos: BlockPos, radius: Float): Vec3 {
-        val center = anchorCenter(level, pos)
+        val center = previewCenter(level,pos) ?: anchorCenter(level, pos)
         return center.add(handleLateral(level, pos).scale(radius.toDouble()))
     }
 
@@ -241,22 +302,30 @@ object WaterslideRadiusEdit {
     @JvmStatic
     fun pliersHandleTip(level: Level, pos: BlockPos): Vec3 {
         val be = level.getBlockEntity(pos) as? WaterslideAnchorBlockEntity ?: return Vec3.ZERO
-        return handleTipWorld(level, pos, previewRadii[pos] ?: be.radius)
+        return handleTipWorld(level, pos, previewAt(level,pos)?.radius ?: be.radius)
     }
 
     @JvmStatic
     fun pliersPreviewRadius(anchor: BlockPos, radius: Float?) {
-        if (radius == null) previewRadii.remove(anchor) else previewRadii[anchor] = radius
+        if (radius == null) {
+            if (preview?.be?.blockPos == anchor) preview = null
+            return
+        }
+        val be = Minecraft.getInstance().level?.getBlockEntity(anchor) as? WaterslideAnchorBlockEntity ?: return
+        show(be, radius)
     }
 
     @JvmStatic
     fun pliersHandleLateral(level: Level, pos: BlockPos): Vec3 = handleLateral(level, pos).normalize()
 
     internal fun clear() {
-        previewRadii.clear()
+        preview = null
         dragging = false
         dragAnchor = null
         request = null
+        grip = null
         lastDragSoundRadius = Float.NaN
+        lastReadoutRadius = Float.NaN
+        dragReadout = null
     }
 }

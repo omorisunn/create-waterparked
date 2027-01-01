@@ -1,0 +1,28 @@
+mtllib create_waterparked:models/block/instrument/mount.mtl
+v 0.625 0.375 1
+v 0.625 0.375 0
+v 0.625 0.625 0
+v 0.625 0.625 1
+v 0.375 0.375 1
+v 0.375 0.625 1
+v 0.375 0.375 0
+v 0.375 0.625 0
+vt 0.375 0
+vt 0.375 1
+vt 0.625 1
+vt 0.625 0
+vt 0.375 0.625
+vt 0.625 0.625
+vt 0.625 0.375
+vt 0.375 0.375
+usemtl shaft
+f 1/1 2/2 3/3 4/4
+usemtl plug
+f 5/5 1/6 4/7 6/8
+usemtl shaft
+f 7/1 5/2 6/3 8/4
+usemtl plug
+f 2/5 7/6 8/7 3/8
+usemtl shaft
+f 8/1 6/2 4/3 3/4
+f 2/1 1/2 5/3 7/4

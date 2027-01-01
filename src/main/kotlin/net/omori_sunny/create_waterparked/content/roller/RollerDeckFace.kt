@@ -20,8 +20,18 @@ enum class RollerDeckFace(
     UPPER(RollerDeckInventory.UPPER_LANE, Direction.UP, UPPER_SURFACE, 1.0, 0f, 0.0),
     LOWER(RollerDeckInventory.LOWER_LANE, Direction.DOWN, LOWER_SURFACE, -1.0, 180f, RollerDeckInventory.LOWER_LANE_DROP);
 
+    // The same stack pivot drives the renderer and Create fan effects.
+    val cargoHeight = surface + lift * (4.0 / 16.0)
+
     companion object {
         const val BAND = RIDE_BAND
+
+        // Side offsets are measured against the roller axis and do not flip on reversal.
+        internal fun cargoX(facing: Direction, offset: Float, side: Double): Double =
+            if (facing.axis == Direction.Axis.X) .5 + facing.stepX * (offset - .5) else .5 + side
+
+        internal fun cargoZ(facing: Direction, offset: Float, side: Double): Double =
+            if (facing.axis == Direction.Axis.Z) .5 + facing.stepZ * (offset - .5) else .5 - side
 
         fun of(side: Direction): RollerDeckFace = if (side == LOWER.side) LOWER else UPPER
 

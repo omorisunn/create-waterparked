@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "axis=x": {
+      "y": 270,
+      "model": "create_waterparked:block/slide_refill_jumbo_attachment/block"
+    },
+    "axis=y": {
+      "x": 90,
+      "y": 270,
+      "model": "create_waterparked:block/slide_refill_jumbo_attachment/block"
+    },
+    "axis=z": {
+      "model": "create_waterparked:block/slide_refill_jumbo_attachment/block"
+    }
+  }
+}

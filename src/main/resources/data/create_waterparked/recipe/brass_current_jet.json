@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    " G ",
+    "BSB",
+    "TCT"
+  ],
+  "key": {
+    "G": {
+      "item": "create:propeller"
+    },
+    "B": {
+      "item": "create:brass_sheet"
+    },
+    "S": {
+      "item": "create:mechanical_pump"
+    },
+    "T": {
+      "item": "create_waterparked:cyan_pool_tiles"
+    },
+    "C": {
+      "item": "create:shaft"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_current_jet",
+    "count": 1
+  }
+}

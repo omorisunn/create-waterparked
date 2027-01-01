@@ -1,0 +1,73 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "ring": "create_waterparked:block/pool/slalom",
+    "particle": "#ring"
+  },
+  "elements": [
+    {
+      "name": "enamel arc",
+      "from": [0,6,6],
+      "to": [4,12,10],
+      "faces": {
+        "up": {"uv": [5.75,12.5,6.25,13], "texture": "#ring"},
+        "down": {"uv": [7.625,14.75,8.125,15.25], "texture": "#ring"},
+        "east": {"uv": [0.5,12.375,1,13.125], "texture": "#ring"},
+        "west": {"uv": [0.5,12.375,1,13.125], "texture": "#ring"},
+        "north": {"uv": [8.75,1.375,8.25,2.125], "texture": "#ring"},
+        "south": {"uv": [8.25,1.375,8.75,2.125], "texture": "#ring"}
+      }
+    },
+    {
+      "name": "enamel arc",
+      "from": [4,3,6],
+      "to": [8,10,10],
+      "faces": {
+        "up": {"uv": [5.75,12.5,6.25,13], "texture": "#ring"},
+        "down": {"uv": [7.625,14.75,8.125,15.25], "texture": "#ring"},
+        "east": {"uv": [0.625,12.375,1.125,13.25], "texture": "#ring"},
+        "west": {"uv": [0.625,12.375,1.125,13.25], "texture": "#ring"},
+        "north": {"uv": [9.75,2,9.25,2.875], "texture": "#ring"},
+        "south": {"uv": [9.25,2,9.75,2.875], "texture": "#ring"}
+      }
+    },
+    {
+      "name": "enamel arc",
+      "from": [8,0,6],
+      "to": [12,6,10],
+      "faces": {
+        "up": {"uv": [5.75,12.5,6.25,13], "texture": "#ring"},
+        "down": {"uv": [7.625,14.75,8.125,15.25], "texture": "#ring"},
+        "east": {"uv": [0.5,12.375,1,13.125], "texture": "#ring"},
+        "west": {"uv": [0.5,12.375,1,13.125], "texture": "#ring"},
+        "north": {"uv": [10.75,2.875,10.25,3.625], "texture": "#ring"},
+        "south": {"uv": [10.25,2.875,10.75,3.625], "texture": "#ring"}
+      }
+    },
+    {
+      "name": "enamel arc",
+      "from": [12,0,6],
+      "to": [14,2,10],
+      "faces": {
+        "up": {"uv": [5.875,12.5,6.125,13], "texture": "#ring"},
+        "down": {"uv": [7.75,14.75,8,15.25], "texture": "#ring"},
+        "east": {"uv": [0.0,12.625,0.5,12.875], "texture": "#ring"},
+        "north": {"uv": [11.375,3.625,11.125,3.875], "texture": "#ring"},
+        "south": {"uv": [11.125,3.625,11.375,3.875], "texture": "#ring"}
+      }
+    },
+    {
+      "name": "corner bolt",
+      "from": [4.5,5,5.625],
+      "to": [7.5,8,10.375],
+      "faces": {
+        "up": {"uv": [9.75,12.5,10.125,13.09375], "texture": "#ring"},
+        "down": {"uv": [7.625,14.625,8,15.21875], "texture": "#ring"},
+        "east": {"uv": [1.75,12.625,2.34375,13], "texture": "#ring"},
+        "west": {"uv": [1.75,12.625,2.34375,13], "texture": "#ring"},
+        "north": {"uv": [12.875,14.875,13.25,15.25], "texture": "#ring"},
+        "south": {"uv": [12.875,14.875,13.25,15.25], "texture": "#ring"}
+      }
+    }
+  ]
+}

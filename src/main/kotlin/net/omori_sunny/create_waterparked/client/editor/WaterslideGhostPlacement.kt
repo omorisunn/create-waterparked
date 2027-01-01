@@ -4,6 +4,7 @@ package net.omori_sunny.create_waterparked.client.editor
 import com.simibubi.create.content.trains.track.BezierConnection
 import dev.silvergold.simulatedcoasters.client.track.CoasterAnchorClientSpace
 import net.createmod.catnip.outliner.Outliner
+import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.config.ModConfig
 import net.omori_sunny.create_waterparked.content.waterslide.GhostBlockEntry
@@ -225,14 +226,16 @@ object WaterslideGhostPlacement {
         sub: dev.ryanhcode.sable.sublevel.ClientSubLevel?
     ): BlockPos? {
         val a = curve.bePositions.getFirst()
+        if (entry.fixedCell) return if (sub == null) entry.cell else
+            BlockPos.containing(CoasterAnchorClientSpace.toRenderWorld(level, a, entry.cell.center))
         val b = curve.bePositions.getSecond()
         val r0 = ghostRadiusAt(level, a)
         val r1 = ghostRadiusAt(level, b)
         val radius = Mth.lerp(entry.t, r0, r1)
         val center = curve.getPosition(entry.t.toDouble())
-        val tangent = dev.silvergold.simulatedcoasters.track.CoasterBezierRailFrames.unitTangentAt(curve, entry.t)
-        val (lat, up) = net.omori_sunny.create_waterparked.game.SlideCurveGeometry.stableFrame(tangent)
-        val profile = net.omori_sunny.create_waterparked.game.SlideCurveGeometry.sectionSampler(level,curve)(entry.t)
+        val tangent = SlideCurveGeometry.unitTangentAt(curve, entry.t)
+        val (lat, up) = SlideCurveGeometry.stableFrame(tangent)
+        val profile = SlideCurveGeometry.sectionSampler(level,curve)(entry.t)
         val scale = profile?.let { net.omori_sunny.create_waterparked.game.SlideProfile.multiplierAt(it,entry.angle) } ?: 1f
         val outer = net.omori_sunny.create_waterparked.game.flow.api.SlideAnchorLiftContract.outerRadius(
             radius.toDouble(),ModConfig.wallThickness().toDouble(),scale.toDouble())
@@ -267,8 +270,8 @@ object WaterslideGhostPlacement {
         val seat = run {
             val t = wall.t
             val center = wall.curve.getPosition(t.toDouble())
-            val tangent = dev.silvergold.simulatedcoasters.track.CoasterBezierRailFrames.unitTangentAt(wall.curve, t)
-            val (lat, up) = net.omori_sunny.create_waterparked.game.SlideCurveGeometry.stableFrame(tangent)
+            val tangent = SlideCurveGeometry.unitTangentAt(wall.curve, t)
+            val (lat, up) = SlideCurveGeometry.stableFrame(tangent)
             val rad = Math.toRadians(wall.angle.toDouble())
             val dir = lat.scale(Math.cos(rad)).add(up.scale(Math.sin(rad)))
             surfacePlot.subtract(dir.scale(0.5))

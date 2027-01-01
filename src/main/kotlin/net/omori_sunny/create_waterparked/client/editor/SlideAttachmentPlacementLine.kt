@@ -6,7 +6,6 @@ import net.createmod.catnip.theme.Color
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
-import net.minecraft.nbt.CompoundTag
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
@@ -15,8 +14,11 @@ import net.neoforged.api.distmarker.Dist
 import net.neoforged.api.distmarker.OnlyIn
 import net.neoforged.neoforge.client.event.ClientTickEvent
 import net.omori_sunny.create_waterparked.client.attachment.SlideAttachmentRenderer
+import net.omori_sunny.create_waterparked.content.attachment.ModSlideAttachments
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentBlockItem
-import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentGeometry
+import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentPos
+import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentType
+import net.omori_sunny.create_waterparked.content.attachment.logistics.AttachmentAccess
 import net.omori_sunny.create_waterparked.content.registry.ModDataComponents
 
 @OnlyIn(Dist.CLIENT)
@@ -28,6 +30,12 @@ object SlideAttachmentPlacementLine {
 
     private val VALID = Color(0x9EDE73)
     private val INVALID = Color(0xFF7171)
+    private val OUT_OF_VIEW = Color(0xE9B857)
+
+    // The server keeps the selection ticket. Only remember where to draw
+    // its endpoints if the client stops tracking the original chunk.
+    private class Mount(val type: SlideAttachmentType, val pos: SlideAttachmentPos, val wall: Vec3, val target: Vec3)
+    private var lastMount: Mount? = null
 
     private var shown = false
     private var faceShown = false
@@ -46,21 +54,34 @@ object SlideAttachmentPlacementLine {
             return
         }
         val type = item.type()
-        val hit = mc.hitResult as? BlockHitResult ?: return clear()
-        if (hit.type == HitResult.Type.MISS) return clear()
-        val context = net.minecraft.world.item.context.BlockPlaceContext(player,net.minecraft.world.InteractionHand.MAIN_HAND,stack,hit)
-        val landing = context.clickedPos
-        val color = if (context.canPlace() && item.validatePlacement(level,landing,type,pos) == null) VALID else INVALID
-        val curve = SlideAttachmentEdit.resolveCurve(level, pos.curveA, pos.curveB)
-        val target = if (curve == null) {
-            Vec3.atBottomCenterOf(pos.curveA)
+        val loaded = level.isLoaded(pos.curveA) && level.isLoaded(pos.curveB)
+        val cache = lastMount?.takeIf { it.type === type && it.pos == pos }
+        val hit = (mc.hitResult as? BlockHitResult)?.takeUnless { it.type == HitResult.Type.MISS }
+        if (hit == null && cache != null) return hide()
+        val context = hit?.let { net.minecraft.world.item.context.BlockPlaceContext(
+            player,net.minecraft.world.InteractionHand.MAIN_HAND,stack,it) }
+        val landing = context?.clickedPos
+        val target: Vec3
+        val color: Color
+        if (loaded) {
+            val valid = AttachmentAccess.resolve(level,type,pos,landing)
+            val site = valid ?: AttachmentAccess.resolve(level,type,pos) ?: return clear()
+            val transform = SlideAttachmentRenderer.renderTransform(level,pos.curveA)
+            val wall = site.context.position
+            val local = if (type === ModSlideAttachments.PORTAL) site.center else wall
+            target = transform?.point?.invoke(local) ?: local
+            // A moving sublevel can invalidate the last world position at any time.
+            lastMount = if (transform != null) null else cache?.takeIf {
+                it.wall == wall && it.target == target
+            } ?: Mount(type,pos,wall,target)
+            color = if (valid != null && context?.canPlace() == true) VALID else INVALID
         } else {
-            val ctx = SlideAttachmentGeometry.contextAt(
-                level, BlockPos.ZERO, curve, pos.t, pos.angle, CompoundTag(),
-                SlideAttachmentRenderer.renderTransform(level, pos.curveA)
-            )
-            ctx.position
+            if (cache == null || landing == null) return clear()
+            target = cache.target
+            color = if (context.canPlace() && AttachmentAccess.withinRange(type,landing,cache.wall))
+                OUT_OF_VIEW else INVALID
         }
+        if (hit == null || landing == null) return hide()
         Outliner.getInstance()
             .chaseAABB(KEY, AABB(target, target))
             .colored(color)
@@ -89,6 +110,11 @@ object SlideAttachmentPlacementLine {
     }
 
     fun clear() {
+        lastMount = null
+        hide()
+    }
+
+    private fun hide() {
         if (!shown && !faceShown) return
         Outliner.getInstance().remove(KEY)
         Outliner.getInstance().remove(FACE_KEY)

@@ -1,0 +1,6 @@
+{
+  "parent": "create_waterparked:item/stopwatch/base",
+  "overrides": [
+    {"predicate": {"create_waterparked:running": 1}, "model": "create_waterparked:item/stopwatch/running"}
+  ]
+}

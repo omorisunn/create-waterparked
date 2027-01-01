@@ -1,0 +1,26 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "NPN",
+    "CWC"
+  ],
+  "key": {
+    "N": {
+      "item": "create:brass_nugget"
+    },
+    "P": {
+      "item": "create_waterparked:brass_awning_post"
+    },
+    "C": {
+      "item": "minecraft:cyan_wool"
+    },
+    "W": {
+      "item": "minecraft:white_wool"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_towel_rail",
+    "count": 2
+  }
+}

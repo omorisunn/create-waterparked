@@ -5,9 +5,11 @@ import dev.ryanhcode.sable.Sable
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer
 import dev.ryanhcode.sable.companion.math.JOMLConversion
 import net.omori_sunny.create_waterparked.CreateWaterparked
-import net.omori_sunny.create_waterparked.client.attachment.GrabBarHoldClient
 import net.omori_sunny.create_waterparked.client.water.WaterFlowSimulation
 import net.omori_sunny.create_waterparked.config.ModClientConfig
+import net.omori_sunny.create_waterparked.content.attachment.portal.PortalTransform
+import net.omori_sunny.create_waterparked.game.physics.PlayerSlideController
+import net.omori_sunny.create_waterparked.game.physics.PortalPlayback
 import net.omori_sunny.create_waterparked.game.physics.SlideEndReason
 import net.omori_sunny.create_waterparked.game.physics.SlideSpace
 import net.omori_sunny.create_waterparked.game.physics.SlideTrajectory
@@ -19,7 +21,6 @@ import net.omori_sunny.create_waterparked.network.SlideEndPayload
 import net.omori_sunny.create_waterparked.network.SlideSegmentPayload
 import net.omori_sunny.create_waterparked.network.SlideTrajectoryPayload
 import net.minecraft.client.Minecraft
-import net.minecraft.network.chat.Component
 import net.minecraft.util.Mth
 import net.minecraft.world.entity.Pose
 import net.minecraft.world.level.Level
@@ -38,10 +39,6 @@ import kotlin.math.sqrt
 @OnlyIn(Dist.CLIENT)
 object SlideClientSession {
 
-    private const val MAX_CAMERA_YAW_STEP = 6f
-    private const val MAX_CAMERA_PITCH_STEP = 4f
-    private const val MAX_CAMERA_ROLL_STEP = 4f
-
     data class CameraState(val pos: Vec3, val yaw: Float, val pitch: Float, val roll: Float)
 
     private class Active(
@@ -52,32 +49,54 @@ object SlideClientSession {
         val swimmingPose: Boolean,
         var startTick: Long
     ) {
-        var hintTick = 0L
         var wasShiftDown = false
         var lastCancelSentTick = 0L
         var targetOffsetTicks = 0.0
         var timeOffsetTicks = 0.0
         var scaledTicks = 0.0
+        var stopTicks = Double.POSITIVE_INFINITY
         var scale = 1.0
-        var lastPacket = Minecraft.getInstance().level?.gameTime ?: startTick
-        var startTrackYaw = 0f
-        var startTrackPitch = 0f
-        var freeLookYaw = 0f
-        var freeLookPitch = 0f
         var lastEntityYaw = 0f
         var lastEntityPitch = 0f
-        var lastCameraYaw = 0f
-        var lastCameraPitch = 0f
-        var lastTrackYaw: Float? = null
-        var lastRoll: Float? = null
-        var lastOffset: Vec3? = null
-        var lastSmoothedTrackDelta: Float? = null
-        var lastSmoothedTrackPitch: Float? = null
-        var lastSmoothedRoll: Float? = null
-        var thrownRollLock: Float? = null
-        var lastFrameYaw: Float? = null
-        var lastFramePitch: Float? = null
-        var lastAppliedPos: Vec3? = null
+        lateinit var camera: SlideCameraMotion
+        val fovClock = SlideFrameClock()
+        var fovBoost = 1.0
+        var clientTicks = 0L
+        // Packet age is monotone even when the server corrects level.gameTime.
+        var lastPacket = 0L
+        var guide = SlideCameraGuide(trajectory, boarding = true)
+        var portals = PortalPlayback.of(trajectory)
+        var lastCameraTime = .0
+        var cameraEye: Vec3? = null
+        var eyePortal: PortalTransform? = null
+        var lastTickTime = .0
+        val localClock = Minecraft.getInstance().hasSingleplayerServer() &&
+            PlayerSlideController.localStep?.ride == sessionId
+
+        fun localStep() = if (!localClock) null else PlayerSlideController.localStep?.takeIf {
+            it.ride == sessionId && it.segment == startTick
+        }
+
+        fun packetAge(level: Level) = if (localClock) localStep()?.ticks ?: .0
+            else (level.gameTime - startTick).coerceAtLeast(0L).toDouble() * scale
+
+        // Predict the *same* step that the tick will commit, including clock
+        // correction. Applying a quarter-tick correction only at the tick
+        // boundary used to displace a fast rider by half a block in one frame.
+        fun rate() = if (localClock) localStep()?.scale ?: .0 else RiderPlayback.rate(scale,clientTicks-lastPacket)
+        fun correction(rate: Double) = if (localClock) .0 else riderClockCorrection(targetOffsetTicks-timeOffsetTicks,rate)
+        fun renderTime(pt: Float): Double {
+            val rate = rate()
+            val next = scaledTicks + timeOffsetTicks + (rate + correction(rate))*pt
+            return minOf(stopTicks,maxOf(lastCameraTime*20.0,next)) / 20.0
+        }
+
+        fun clampToStop() {
+            if (scaledTicks + timeOffsetTicks < stopTicks) return
+            scaledTicks = stopTicks
+            timeOffsetTicks = .0
+            targetOffsetTicks = .0
+        }
 
         val originalNoGravity = Minecraft.getInstance().player?.isNoGravity ?: false
         val originalPose = if (swimmingPose) Pose.SWIMMING else Pose.STANDING
@@ -124,6 +143,8 @@ object SlideClientSession {
     @JvmStatic
     fun isSliding(): Boolean = active != null
 
+    internal fun hasPortals(): Boolean = active?.portals != null
+
     // drop a dangling session so it cannot write into another context
     @JvmStatic
     fun resetActive() {
@@ -145,6 +166,17 @@ object SlideClientSession {
         if (active == null) return 0f
         val player = Minecraft.getInstance().player ?: return 0f
         return (player.deltaMovement.length() * 20.0).toFloat()
+    }
+
+    internal fun fovBoost(partialTick: Float): Double {
+        val session = active ?: return 1.0
+        val dt = session.fovClock.step(session.clientTicks, partialTick)
+        // Frustum, world, hand and shader passes may all request a FOV.
+        if (dt > 0.0) {
+            val target = 1.0 + (currentSpeedBlocksPerSecond() / 40f).coerceIn(0f, 1f) * 0.5
+            session.fovBoost += (target - session.fovBoost) * SlideFrameClock.blend(.75, dt)
+        }
+        return session.fovBoost
     }
 
     @JvmStatic
@@ -195,6 +227,43 @@ object SlideClientSession {
         )
     }
 
+    private fun PortalTransform.world(level: Level, session: Active, partialTick: Float): PortalTransform {
+        if (session.subLevelId == null && session.contraptionEntityId == null) return this
+        fun point(local: Vec3) = toWorldPos(level, session, local, partialTick)
+        fun normal(local: Vec3) = toWorldNormal(level, session, local, partialTick)
+        return map(::point, ::normal)
+    }
+
+    private fun transportCamera(level: Level, session: Active, time: Double, partialTick: Float) {
+        session.portals?.between(session.lastCameraTime, time) { local ->
+            session.camera.transport(local.world(level, session, partialTick))
+        }
+        session.lastCameraTime = time
+    }
+
+    private fun eyeTransform(level: Level, session: Active, time: Double, eye: Vec3, body: Vec3, partialTick: Float): PortalTransform? {
+        val path = session.portals ?: return null
+        val sub = session.subLevel(level)
+        val local = if (sub != null) JOMLConversion.toMojang(
+            sub.renderPose(partialTick).transformPositionInverse(JOMLConversion.toJOML(eye), Vector3d()))
+        else session.contraption(level)?.slideLocalPoint(eye, partialTick) ?: eye
+        return path.eyeCrossing(time, local, body)?.world(level, session, partialTick)
+    }
+
+    // Use the eye's frame time even on an ordinary slide. Vanilla renders the
+    // previous tick, which lets the model drift behind a moving third-person pivot.
+    internal fun riderPose(entity: net.minecraft.world.entity.Entity, partialTick: Float): EntitySlideClientSessions.Pose? {
+        val session = active ?: return null
+        if (entity !== Minecraft.getInstance().player || isReplayView()) return null
+        val level = entity.level()
+        if (!session.ready(level) || session.playerId != entity.id) return null
+        val time = session.renderTime(partialTick)
+        val sample = session.trajectory.sampleAt(time).sample
+        val offset = EntitySlideClientSessions.feetOffsetY(entity) - slideFeetOffset(session.swimmingPose)
+        return EntitySlideClientSessions.Pose(toWorldPos(level, session, sample.position, partialTick).add(.0, offset, .0),
+            toWorldNormal(level, session, sample.tangent, partialTick), toWorldNormal(level, session, sample.up, partialTick))
+    }
+
     // per-frame camera state, lerped by partialTick like Sable
     @JvmStatic
     fun cameraState(partialTick: Float): CameraState? {
@@ -205,138 +274,89 @@ object SlideClientSession {
         if (isReplayView() || !session.ready(level) || player.id != session.playerId) return null
         val mouseDyaw = Mth.wrapDegrees(player.getYRot() - session.lastEntityYaw)
         val mouseDpitch = player.getXRot() - session.lastEntityPitch
-        session.freeLookYaw += mouseDyaw
-        session.freeLookPitch += mouseDpitch
+        val camera = session.camera
+        camera.turn(mouseDyaw, mouseDpitch)
         session.lastEntityYaw = player.getYRot()
         session.lastEntityPitch = player.getXRot()
-        val nowTime = (session.scaledTicks + session.scale * partialTick + session.timeOffsetTicks) / 20.0
+        val nowTime = session.renderTime(partialTick)
         val prevTime = max(0.0, nowTime - 1.0 / 20.0)
         val atNow = session.trajectory.sampleAt(nowTime)
         val atPrev = session.trajectory.sampleAt(prevTime)
-        val worldPos = toWorldPos(level, session, atNow.sample.position)
-        val basePos = worldPos.subtract(0.0, slideFeetOffset(session.swimmingPose), 0.0)
-        val worldTanNow = toWorldNormal(level, session, atNow.sample.tangent)
-        val worldTanPrev = toWorldNormal(level, session, atPrev.sample.tangent)
-        val rawOffset = worldTanNow.subtract(worldTanPrev).scale(0.8)
-        val offset = if (session.lastOffset == null) rawOffset
-        else session.lastOffset!!.lerp(rawOffset, 0.25)
-        session.lastOffset = offset
-        val rawPos = basePos.add(0.0, player.getEyeHeight().toDouble(), 0.0).add(offset)
-        val tubeCenter = toWorldPos(level, session, atNow.sample.tubeCenter)
-        val inner = max(0.1, (atNow.sample.radius - SLIDE_WALL_THICKNESS).toDouble())
-        val maxDist = inner - 0.04
-        val rel = rawPos.subtract(tubeCenter)
-        val axial = rel.dot(worldTanNow)
-        val radial = rel.subtract(worldTanNow.scale(axial))
-        val radialDist = radial.length()
-        val pos = if (atNow.sample.inTube && radialDist > maxDist && radialDist > 1.0E-9) {
-            val clamped = tubeCenter.add(radial.scale(maxDist / radialDist))
-                .add(worldTanNow.scale(axial))
-            val prevPos = session.lastAppliedPos
-            if (prevPos == null) clamped else prevPos.lerp(clamped, 0.25)
-        } else rawPos
-        val rawYaw = yawOf(worldTanNow)
-        val trackYaw = if (session.lastTrackYaw == null) rawYaw
-        else session.lastTrackYaw!! + Mth.wrapDegrees(rawYaw - session.lastTrackYaw!!)
-        session.lastTrackYaw = trackYaw
-        val targetTrackDelta = trackYaw - session.startTrackYaw
-        val prevTrackDelta = session.lastSmoothedTrackDelta
-        val trackDelta = if (prevTrackDelta == null) targetTrackDelta
-        else prevTrackDelta + Mth.wrapDegrees(targetTrackDelta - prevTrackDelta)
-            .coerceIn(-MAX_CAMERA_YAW_STEP, MAX_CAMERA_YAW_STEP)
-        session.lastSmoothedTrackDelta = trackDelta
-        val yaw = session.freeLookYaw + trackDelta
-
-        val targetTrackPitch = pitchOf(worldTanNow) - session.startTrackPitch
-        val prevTrackPitch = session.lastSmoothedTrackPitch
-        val trackPitch = if (prevTrackPitch == null) targetTrackPitch
-        else prevTrackPitch + (targetTrackPitch - prevTrackPitch)
-            .coerceIn(-MAX_CAMERA_PITCH_STEP, MAX_CAMERA_PITCH_STEP)
-        session.lastSmoothedTrackPitch = trackPitch
-        val pitch = (session.freeLookPitch + trackPitch).coerceIn(-90f, 90f)
-
+        // The aperture and the eye must use the same interpolated Sable pose.
+        // Simulation ticks still use the authoritative logical pose.
+        val smoothing = ModClientConfig.cameraSmoothing()
+        val strength = if (mc.options.cameraType.isFirstPerson) (smoothing / .9).coerceIn(.0, 1.0) else .0
+        val guide = session.guide
+        val worldPos = toWorldPos(level, session, guide.eyeAnchor(atNow, strength), partialTick)
+        val worldTanNow = toWorldNormal(level, session, guide.direction(atNow, strength), partialTick)
+        transportCamera(level, session, nowTime, partialTick)
+        val priorDirection = guide.direction(atPrev, strength)
+        val previous = session.portals?.direction(priorDirection, prevTime, nowTime) ?: priorDirection
+        val worldTanPrev = toWorldNormal(level, session, previous, partialTick)
+        val tubeCenter = toWorldPos(level, session, atNow.sample.tubeCenter, partialTick)
         val atNext = session.trajectory.sampleAt(nowTime + 1.0 / 20.0)
         val vPrev = worldTanPrev.scale(atPrev.sample.speed)
-        val vNext = toWorldNormal(level, session, atNext.sample.tangent).scale(atNext.sample.speed)
+        val nextDirection = guide.direction(atNext, strength)
+        val next = session.portals?.direction(nextDirection, nowTime + .05, nowTime) ?: nextDirection
+        val vNext = toWorldNormal(level, session, next, partialTick).scale(atNext.sample.speed)
         val felt = vNext.subtract(vPrev).scale(10.0).add(0.0, 32.0, 0.0)
-        val right = worldTanNow.cross(Vec3(0.0, 1.0, 0.0))
-        val thrownNow = !atNow.sample.inTube
-        val preThrownRoll = session.lastSmoothedRoll
-        var roll: Float
-        if (right.lengthSqr() < 1.0E-9) {
-            val prev = session.lastRoll ?: 0f
-            val eased = prev * 0.8f
-            session.lastRoll = eased
-            val targetRoll = eased.coerceIn(-30f, 30f)
-            val prevSmoothedRoll = session.lastSmoothedRoll
-            val smoothedRoll = if (prevSmoothedRoll == null) targetRoll
-            else prevSmoothedRoll + Mth.wrapDegrees(targetRoll - prevSmoothedRoll)
-                .coerceIn(-MAX_CAMERA_ROLL_STEP, MAX_CAMERA_ROLL_STEP)
-            session.lastSmoothedRoll = smoothedRoll
-            roll = smoothedRoll.coerceIn(-30f, 30f)
-        } else {
-            val rightN = right.normalize()
-            val upCam = rightN.cross(worldTanNow).normalize()
-            val perp = felt.subtract(worldTanNow.scale(felt.dot(worldTanNow)))
-            val rawRoll = Math.toDegrees(Math.atan2(perp.dot(rightN), perp.dot(upCam))).toFloat()
-            val prevRoll = session.lastRoll ?: 0f
-            val unwrapped = prevRoll + Mth.wrapDegrees(rawRoll - prevRoll)
-            session.lastRoll = unwrapped
-            val targetRoll = unwrapped.coerceIn(-30f, 30f)
-            val prevSmoothedRoll = session.lastSmoothedRoll ?: 0f
-            val smoothedRoll = prevSmoothedRoll + Mth.wrapDegrees(targetRoll - prevSmoothedRoll)
-                .coerceIn(-MAX_CAMERA_ROLL_STEP, MAX_CAMERA_ROLL_STEP)
-            session.lastSmoothedRoll = smoothedRoll
-            roll = smoothedRoll.coerceIn(-30f, 30f)
+        val eye = camera.follow(
+            session.clientTicks, partialTick, smoothing, worldTanNow, worldTanPrev, felt,
+            worldPos, tubeCenter, atNow.sample.radius, atNow.sample.inTube,
+            player.getEyeHeight().toDouble() - slideFeetOffset(session.swimmingPose)
+        )
+        val across = eyeTransform(level, session, nowTime, eye, atNow.sample.position, partialTick)
+        session.cameraEye = across?.point(eye) ?: eye
+        session.eyePortal = across
+        if (across != null) {
+            val look = across.vector(Vec3.directionFromRotation(camera.pitch, camera.yaw))
+            SlideSableOrientation.update(player, camera.roll, across.vector(worldTanNow))
+            return CameraState(across.point(eye), yawOf(look), pitchOf(look), 0f)
         }
-        if (thrownNow) {
-            if (session.thrownRollLock == null) {
-                session.thrownRollLock = preThrownRoll ?: roll
-            }
-            val locked = session.thrownRollLock!!
-            session.lastRoll = locked
-            session.lastSmoothedRoll = locked
-            roll = locked
-        } else {
-            session.thrownRollLock = null
+        SlideSableOrientation.update(player, camera.roll, worldTanNow)
+        return CameraState(eye, camera.yaw, camera.pitch, 0f)
+    }
+
+    /** Hand the current eye angles back to free look. Does not steer or move the rider.
+     * An optional camera can do this on each main pass to avoid resetting orientation
+     * when disabled mid-ride, crossing a portal or leaving the slide. */
+    @JvmStatic
+    fun adoptView(yaw: Float, pitch: Float, roll: Float) {
+        val session = active ?: return
+        if (isReplayView() || !yaw.isFinite() || !pitch.isFinite() || !roll.isFinite()) return
+        session.camera.aim(yaw, pitch, roll, session.eyePortal)
+    }
+
+    /** Read-only, in the space of the current eye. A camera controller
+     * can anticipate a bend without advancing playback or moving the seat.
+     * Call after ComputeCameraAngles has sampled the rider for this frame. */
+    data class RideView(val eye: Vec3, val forward: Vec3, val bend: Float, val speed: Float)
+
+    @JvmStatic
+    fun rideView(partialTick: Float): RideView? {
+        val session = active ?: return null
+        val level = Minecraft.getInstance().level ?: return null
+        if (!session.ready(level) || isReplayView()) return null
+        val eye = session.cameraEye ?: return null
+        val time = session.lastCameraTime
+        val path = session.trajectory
+        val here = path.sampleAt(time).sample
+        fun direction(offset: Double): Vec3 {
+            val at = path.sampleAt((time + offset).coerceIn(.0, path.duration))
+            val axis = session.guide.direction(at, 1.0)
+            val local = session.portals?.direction(axis, at.sample.time, time) ?: axis
+            val world = toWorldNormal(level, session, local, partialTick)
+            return session.eyePortal?.vector(world) ?: world
         }
-        val smoothing = ModClientConfig.cameraSmoothing()
-        val k = 1f - smoothing
-        val smoothYaw: Float
-        val smoothPitch: Float
-        val smoothRoll: Float
-        val smoothPos: Vec3
-        if (smoothing <= 0f) {
-            smoothYaw = yaw
-            smoothPitch = pitch
-            smoothRoll = roll
-            smoothPos = pos
-        } else {
-            smoothYaw = session.lastCameraYaw + Mth.wrapDegrees(yaw - session.lastCameraYaw) * k
-            smoothPitch = session.lastCameraPitch + (pitch - session.lastCameraPitch) * k
-            smoothRoll = session.lastSmoothedRoll?.let { it + Mth.wrapDegrees(roll - it) * k } ?: roll
-            smoothPos = session.lastAppliedPos?.lerp(pos, k.toDouble()) ?: pos
-        }
-        session.lastCameraYaw = smoothYaw
-        session.lastCameraPitch = smoothPitch
-        session.lastSmoothedRoll = smoothRoll
-        session.lastAppliedPos = smoothPos
-        val lastYaw = session.lastFrameYaw
-        val lastPitch = session.lastFramePitch
-        if (lastYaw != null && lastPitch != null) {
-            val dy = Mth.wrapDegrees(smoothYaw - lastYaw)
-            val dp = smoothPitch - lastPitch
-            if (abs(dy) > 8f || abs(dp) > 6f) {
-                CreateWaterparked.LOGGER.debug(
-                    "CamJump dy={} dp={} y={} p={} r={} t={} pt={}",
-                    dy, dp, smoothYaw, smoothPitch, smoothRoll, level.gameTime, partialTick
-                )
-            }
-        }
-        session.lastFrameYaw = smoothYaw
-        session.lastFramePitch = smoothPitch
-        SlideSableOrientation.update(player, smoothRoll, worldTanNow)
-        return CameraState(smoothPos, smoothYaw, smoothPitch, 0f)
+        // Reduce the look-ahead at speed, especially on short landing flares.
+        // Average directions in one frame, never positions across a portal.
+        val span = (8.5 / here.speed.coerceAtLeast(1.0)).coerceIn(.32, .54)
+        val near = direction(-.085).add(direction(.0)).add(direction(.14 * span))
+        val far = direction(.65 * span).add(direction(.82 * span)).add(direction(span))
+        val forward = near.add(direction(.31 * span).scale(1.5)).add(direction(.48 * span).scale(1.5)).add(far)
+        val turn = Mth.wrapDegrees(yawOf(far) - yawOf(near))
+        return RideView(eye, if (forward.lengthSqr() < .01) direction(.0) else forward.normalize(),
+            turn, (here.speed * session.scale).toFloat())
     }
 
     @JvmStatic
@@ -363,16 +383,12 @@ object SlideClientSession {
         active = session
         val mc = Minecraft.getInstance()
         val player = mc.player
-        session.scaledTicks = (level.gameTime - payload.startTick).coerceAtLeast(0L).toDouble()
-        val tan = toWorldNormal(level, session, session.trajectory.samples.first().tangent)
-        session.startTrackYaw = yawOf(tan)
-        session.startTrackPitch = pitchOf(tan)
-        session.freeLookYaw = player?.yRot ?: session.startTrackYaw
-        session.freeLookPitch = player?.xRot ?: session.startTrackPitch
-        session.lastEntityYaw = session.freeLookYaw
-        session.lastEntityPitch = session.freeLookPitch
-        session.lastCameraYaw = session.freeLookYaw
-        session.lastCameraPitch = session.freeLookPitch
+        session.scaledTicks = session.packetAge(level)
+        val initial = session.trajectory.sampleAt(.0)
+        val tan = toWorldNormal(level, session, session.guide.direction(initial, ModClientConfig.cameraSmoothing() / .9))
+        session.lastEntityYaw = player?.yRot ?: yawOf(tan)
+        session.lastEntityPitch = player?.xRot ?: pitchOf(tan)
+        session.camera = SlideCameraMotion(tan, session.lastEntityYaw, session.lastEntityPitch)
     }
 
     @JvmStatic
@@ -389,16 +405,30 @@ object SlideClientSession {
             resetActive()
             return
         }
-        session.trajectory = SlideTrajectory(
+        val landing = payload.samples.first().inTube &&
+            !session.trajectory.sampleAt(session.lastCameraTime).sample.inTube
+        val next = SlideTrajectory(
             payload.samples.map { it.toSample(origin) }, SlideEndReason.EXITED, true
         )
+        val sameSpace = session.subLevelId == payload.subLevelId &&
+            session.contraptionEntityId == payload.contraptionEntityId
+        val shown = maxOf(session.lastCameraTime,session.lastTickTime)
+        val overlap = if (sameSpace && !landing)
+            RiderPlayback.overlapTicks(session.trajectory,next,shown) else null
+        session.trajectory = next
+        session.guide = SlideCameraGuide(session.trajectory, landing)
+        session.portals = PortalPlayback.of(session.trajectory)
+        session.lastCameraTime = (overlap ?: .0)/20.0
+        session.lastTickTime = session.lastCameraTime
         session.subLevelId = payload.subLevelId
         session.contraptionEntityId = payload.contraptionEntityId
         session.startTick = payload.startTick
-        session.lastPacket = level.gameTime
+        session.lastPacket = session.clientTicks
+        session.stopTicks = Double.POSITIVE_INFINITY
         session.timeOffsetTicks = 0.0
-        session.targetOffsetTicks = 0.0
-        session.scaledTicks = (level.gameTime - payload.startTick).coerceAtLeast(0L).toDouble() * session.scale
+        val age = session.packetAge(level)
+        session.scaledTicks = overlap ?: age
+        session.targetOffsetTicks = if (overlap == null) .0 else age - overlap
     }
 
     @JvmStatic
@@ -425,17 +455,17 @@ object SlideClientSession {
         }
         // End carries the committed world feet and velocity in blocks/s. Do not fly the player
         // through intervening walls to mask a discrepancy after a cancellation or a lost seat.
-        val rawFeet = Vec3(payload.x.toDouble(), payload.y.toDouble(), payload.z.toDouble())
+        val rawFeet = Vec3(payload.x,payload.y,payload.z)
         val velocity = Vec3(payload.vx.toDouble(), payload.vy.toDouble(), payload.vz.toDouble())
         val (feet, exitPose) = resolveSafeExitPose(player.level(), player, rawFeet, session.originalPose)
         player.setPos(feet)
         player.deltaMovement = velocity.scale(1.0 / 20.0)
-        player.setYRot(session.lastCameraYaw)
-        player.setXRot(session.lastCameraPitch)
-        player.setYHeadRot(session.lastCameraYaw)
-        player.yRotO = session.lastCameraYaw
-        player.xRotO = session.lastCameraPitch
-        player.yHeadRotO = session.lastCameraYaw
+        player.setYRot(session.camera.yaw)
+        player.setXRot(session.camera.pitch)
+        player.setYHeadRot(session.camera.yaw)
+        player.yRotO = session.camera.yaw
+        player.xRotO = session.camera.pitch
+        player.yHeadRotO = session.camera.yaw
         player.setNoGravity(session.originalNoGravity)
         player.pose = exitPose
         player.refreshDimensions()
@@ -444,19 +474,22 @@ object SlideClientSession {
 
     @JvmStatic
     @JvmOverloads
-    fun sync(sessionId: Long, elapsedTicks: Int, timeScale: Float = 1f) {
+    fun sync(sessionId: Long, elapsedTicks: Int, timeScale: Float = 1f, stopTicks: Float = -1f) {
         val session = active ?: return
         if (session.sessionId != sessionId) return
-        if (!timeScale.isFinite() || elapsedTicks < 0) return
-        session.lastPacket = Minecraft.getInstance().level?.gameTime ?: session.lastPacket
+        if (!timeScale.isFinite() || elapsedTicks < 0 || !stopTicks.isFinite()) return
+        session.lastPacket = session.clientTicks
         // The server has already eased and hard-clamped this scale. Never ease it a second time.
         session.scale = timeScale.toDouble().coerceIn(.0, 1.0)
-        val drift = session.scaledTicks - elapsedTicks
-        if (session.scale == .0 || abs(drift) > 5.0) {
-            session.scaledTicks = elapsedTicks.toDouble()
+        val update = RiderPlayback.sync(elapsedTicks,session.scale,stopTicks,
+            session.scaledTicks + session.timeOffsetTicks,session.lastCameraTime*20.0,session.stopTicks)
+        session.stopTicks = update.ceiling
+        if (update.anchor != null) {
+            session.scaledTicks = update.anchor
             session.timeOffsetTicks = .0
-            session.targetOffsetTicks = .0
-        } else session.targetOffsetTicks = -drift
+        }
+        session.targetOffsetTicks = session.timeOffsetTicks + update.drift
+        session.clampToStop()
     }
 
     // lock input before vanilla movement
@@ -464,9 +497,9 @@ object SlideClientSession {
     fun onClientTickPre(event: ClientTickEvent.Pre) {
         val player = Minecraft.getInstance().player ?: return
         val session = active ?: return
-        if (isReplayView()) return
+        if (isReplayView() || Minecraft.getInstance().isPaused) return
         if (player.id != session.playerId || !player.isAlive || !session.ready(player.level()) ||
-            player.level().gameTime - session.lastPacket > 100L) {
+            session.clientTicks - session.lastPacket > 100L) {
             if (player.isAlive && player.id == session.playerId) PacketDistributor.sendToServer(SlideCancelPayload(session.sessionId))
             resetActive()
             return
@@ -501,13 +534,22 @@ object SlideClientSession {
         val level = mc.level ?: return
         val session = active ?: return
 
-        if (isReplayView()) {
-            return
+        if (isReplayView() || mc.isPaused || session.playerId != player.id || !session.ready(level)) return
+        val rate: Double
+        if (session.localClock) {
+            // Segment changes use different coordinate frames. Wait for the
+            // matching packet instead of applying the new clock to the old path.
+            val step = session.localStep() ?: return
+            rate = step.scale
+            session.scaledTicks = RiderPlayback.localAdvance(session.scaledTicks, step.ticks, rate)
+            session.lastPacket = session.clientTicks
+        } else {
+            rate = session.rate()
+            session.timeOffsetTicks += session.correction(rate)
+            session.scaledTicks += rate
         }
-
-        if (session.playerId != player.id || !session.ready(level)) return
-        session.timeOffsetTicks += (session.targetOffsetTicks - session.timeOffsetTicks).coerceIn(-.25, .25)
-        session.scaledTicks += session.scale
+        session.clientTicks++
+        session.clampToStop()
         val elapsed = (session.scaledTicks + session.timeOffsetTicks) / 20.0
         val at = session.trajectory.sampleAt(elapsed)
         val worldPos = toWorldPos(level, session, at.sample.position)
@@ -516,11 +558,13 @@ object SlideClientSession {
 
         val entityYaw = yawOf(worldTan)
         val entityPitch = pitchOf(worldTan)
-        val prev = player.position()
-        player.yRotO = player.yRot
-        player.xRotO = player.xRot
-        player.yHeadRotO = player.yHeadRot
-        player.yBodyRotO = player.yBodyRot
+        val jumped = session.trajectory.crossesPortal(minOf(session.lastTickTime,elapsed),maxOf(session.lastTickTime,elapsed))
+        session.lastTickTime = elapsed
+        val prev = if (jumped) sitPos else player.position()
+        player.yRotO = if (jumped) entityYaw else player.yRot
+        player.xRotO = if (jumped) entityPitch else player.xRot
+        player.yHeadRotO = if (jumped) entityYaw else player.yHeadRot
+        player.yBodyRotO = if (jumped) entityYaw else player.yBodyRot
         player.setYRot(entityYaw)
         player.setXRot(entityPitch)
         player.setYHeadRot(entityYaw)
@@ -536,11 +580,12 @@ object SlideClientSession {
         player.zOld = prev.z
         player.setPos(sitPos)
         val local = at.sample.position
-        val relative = at.sample.tangent.scale(at.sample.speed * session.scale)
+        val relative = if (session.scaledTicks + session.timeOffsetTicks >= session.stopTicks) Vec3.ZERO
+            else at.sample.tangent.scale(at.sample.speed * rate)
         val carrier = session.contraption(level)
         val sub = session.subLevel(level)
         val frameVelocity = when {
-            carrier != null -> worldPos.subtract(carrier.toGlobalVector(local, 0f)).scale(20.0)
+            carrier != null -> worldPos.subtract(carrier.toGlobalVector(local, 0f, true)).scale(20.0)
             sub != null -> Sable.HELPER.getVelocity(level, sub, local)
             else -> Vec3.ZERO
         }
@@ -550,19 +595,6 @@ object SlideClientSession {
         player.setNoGravity(true)
         player.fallDistance = 0f
         player.setSprinting(false)
-
-        val holdingGrabBar = GrabBarHoldClient.isHolding(player.id)
-        if (!holdingGrabBar && ModClientConfig.showSlideExitHint() && level.gameTime - session.hintTick >= 100) {
-            session.hintTick = level.gameTime
-            player.displayClientMessage(
-                Component.translatable(
-                    "create_waterparked.slide.exit_hint",
-                    mc.options.keyShift.getTranslatedKeyMessage()
-                ),
-                true
-            )
-        }
-
     }
 
     private fun plotOffset(level: Level?, subLevelId: UUID?): Vec3? {
@@ -572,40 +604,172 @@ object SlideClientSession {
         return Vec3.atLowerCornerOf(sub.getPlot().getCenterBlock())
     }
 
-    private fun toWorldPos(level: Level, session: Active, local: Vec3): Vec3 {
+    private fun toWorldPos(level: Level, session: Active, local: Vec3, partialTick: Float? = null): Vec3 {
         val sub = session.subLevel(level)
         if (sub != null) {
-            val out = sub.logicalPose().transformPosition(JOMLConversion.toJOML(local), Vector3d())
+            val pose = if (partialTick == null) sub.logicalPose() else sub.renderPose(partialTick)
+            val out = pose.transformPosition(JOMLConversion.toJOML(local), Vector3d())
             return JOMLConversion.toMojang(out)
         }
         val cp = session.contraption(level)
         if (cp != null) {
-            return cp.toGlobalVector(local, 1.0f)
+            return if (partialTick == null) cp.toGlobalVector(local, 1f) else cp.slideRenderPoint(local, partialTick)
         }
         return local
     }
 
-    private fun toWorldNormal(level: Level, session: Active, local: Vec3): Vec3 {
+    private fun toWorldNormal(level: Level, session: Active, local: Vec3, partialTick: Float? = null): Vec3 {
         val sub = session.subLevel(level)
         if (sub != null) {
-            val out = sub.logicalPose().transformNormal(JOMLConversion.toJOML(local), Vector3d())
+            val pose = if (partialTick == null) sub.logicalPose() else sub.renderPose(partialTick)
+            val out = pose.transformNormal(JOMLConversion.toJOML(local), Vector3d())
             return JOMLConversion.toMojang(out).normalize()
         }
         val cp = session.contraption(level)
         if (cp != null) {
-            val p = cp.toGlobalVector(local, 1.0f)
-            val q = cp.toGlobalVector(Vec3.ZERO, 1.0f)
-            val n = p.subtract(q).normalize()
-            return if (n.lengthSqr() < 1.0E-12) local.normalize() else n
+            return cp.applyRotation(local, partialTick ?: 1f).normalize()
         }
         return local.normalize()
     }
+}
 
-    private fun yawOf(tangent: Vec3): Float =
-        Math.toDegrees(atan2(-tangent.x, tangent.z)).toFloat()
+private fun yawOf(tangent: Vec3): Float =
+    Math.toDegrees(atan2(-tangent.x, tangent.z)).toFloat()
 
-    private fun pitchOf(tangent: Vec3): Float {
-        val horiz = sqrt(tangent.x * tangent.x + tangent.z * tangent.z)
-        return Math.toDegrees(atan2(-tangent.y, horiz)).toFloat()
+private fun pitchOf(tangent: Vec3): Float {
+    val horiz = sqrt(tangent.x * tangent.x + tangent.z * tangent.z)
+    return Math.toDegrees(atan2(-tangent.y, horiz)).toFloat()
+}
+
+/** Advance only once per presented game time. A second pass, paused game or
+ * repeated FOV request must not advance the filter on its own. */
+internal class SlideFrameClock {
+    private var last = Double.NaN
+
+    fun step(tick: Long, partialTick: Float): Double {
+        val now = tick + partialTick.toDouble()
+        val previous = last
+        // Hand and shader passes can ask for an older partial tick. Do not
+        // charge the same fraction again when the world pass resumes.
+        if (now < previous && previous - now <= 1.0) return .0
+        last = now
+        return if (previous.isNaN()) 1.0 / 60.0 else ((now - previous) / 20.0).coerceIn(0.0, .1)
+    }
+
+    companion object {
+        // Keep the configured response at 60 Hz, independent of the frame rate.
+        fun blend(memory: Double, dt: Double): Double = when {
+            dt <= .0 -> .0
+            memory <= .0 -> 1.0
+            else -> 1.0 - Math.pow(memory, 60.0 * dt)
+        }
+    }
+}
+
+/** Keep only angles and displacements across frames. There is no previous
+ * world position to blend through a bend, space handoff or portal. */
+internal class SlideCameraMotion(
+    private var track: Vec3, initialYaw: Float, initialPitch: Float
+) {
+    private val clock = SlideFrameClock()
+    private var targetYaw = initialYaw
+    private var targetPitch = initialPitch
+    private var swing = Vec3.ZERO
+    private var head: Vec3? = null
+    var yaw = initialYaw
+        private set
+    var pitch = initialPitch
+        private set
+    var roll = 0f
+        private set
+
+    // Smooth automatic turns only. Mouse motion must be visible this frame,
+    // even if the server is holding the rider at a closed gate.
+    fun turn(dy: Float, dp: Float) {
+        yaw += dy
+        targetYaw += dy
+        if (dp != 0f) {
+            pitch = (pitch + dp).coerceIn(-90f, 90f)
+            targetPitch = (targetPitch.coerceIn(-90f, 90f) + dp).coerceIn(-90f, 90f)
+        }
+    }
+
+    fun aim(eyeYaw: Float, eyePitch: Float, eyeRoll: Float, across: PortalTransform?) {
+        // The camera state lives on the body side, even while only the eye
+        // has entered the portal. Match both ends to prevent residual drift.
+        val local = across?.inverse()?.vector(Vec3.directionFromRotation(eyePitch, eyeYaw))
+        yaw = if (local == null) eyeYaw else yawOf(local)
+        pitch = if (local == null) eyePitch.coerceIn(-90f, 90f) else pitchOf(local)
+        targetYaw = yaw
+        targetPitch = pitch
+        roll = eyeRoll
+    }
+
+    fun transport(tx: PortalTransform) {
+        // Carry both ends of the angular filter, including unconsumed free
+        // look. Adding the portal's Euler angles fails for banked exits.
+        val look = tx.vector(Vec3.directionFromRotation(pitch, yaw))
+        val target = tx.vector(Vec3.directionFromRotation(targetPitch.coerceIn(-90f, 90f), targetYaw))
+        yaw = yawOf(look)
+        pitch = pitchOf(look)
+        targetYaw = yawOf(target)
+        targetPitch = pitchOf(target)
+        track = tx.vector(track)
+        swing = tx.vector(swing)
+        head = head?.let(tx::vector)
+    }
+
+    fun follow(
+        ticks: Long, partialTick: Float, smoothing: Float,
+        tangent: Vec3, previous: Vec3, felt: Vec3, body: Vec3, center: Vec3,
+        radius: Float, inTube: Boolean, eyeHeight: Double
+    ): Vec3 {
+        val dt = clock.step(ticks, partialTick)
+        val blend = SlideFrameClock.blend(smoothing.toDouble(), dt)
+        targetYaw += Mth.wrapDegrees(yawOf(tangent) - yawOf(track))
+        targetPitch += pitchOf(tangent) - pitchOf(track)
+        track = tangent
+        // Rates in degrees per second, including at low FPS or during a hitch.
+        fun followAngle(delta: Float, rate: Double): Float {
+            val limit = rate * dt
+            return (delta * blend).coerceIn(-limit, limit).toFloat()
+        }
+        yaw += followAngle(Mth.wrapDegrees(targetYaw - yaw), 360.0)
+        pitch += followAngle(targetPitch.coerceIn(-90f, 90f) - pitch, 240.0)
+        // Lock the last bank in free flight. On re-entry, resume from it.
+        if (inTube) {
+            val lean = bank(tangent, felt)
+            val damped = lean * (1 - smoothing * .65f)
+            val limit = dt * 85.0
+            val amount = SlideFrameClock.blend(maxOf(.7, smoothing.toDouble()), dt)
+            roll += ((damped - roll) * amount).coerceIn(-limit, limit).toFloat()
+        }
+
+        val offset = tangent.subtract(previous).scale(.8 - .65 * smoothing)
+        swing = swing.lerp(offset, SlideFrameClock.blend(.75, dt))
+        val target = swing.add(.0, eyeHeight, .0)
+        val relative = head?.lerp(target, blend) ?: target
+        var eye = body.add(relative)
+        if (inTube) {
+            // Clamp the final eye, so the filter cannot carry a previous
+            // tube's clearance through a narrowing or a sharp turn.
+            val rel = eye.subtract(center)
+            val radial = rel.subtract(tangent.scale(rel.dot(tangent)))
+            val distance = radial.length()
+            val maxDistance = max(.1, radius - SLIDE_WALL_THICKNESS) - .04
+            if (distance > maxDistance) eye = eye.add(radial.scale(maxDistance / distance - 1.0))
+        }
+        head = eye.subtract(body)
+        return eye
+    }
+
+    private fun bank(tangent: Vec3, felt: Vec3): Float {
+        val right = tangent.cross(Vec3(0.0, 1.0, 0.0))
+        if (right.lengthSqr() < 1.0E-9) return 0f
+        val lateral = felt.dot(right)
+        if (abs(lateral) < 1e-6) return 0f
+        // Both projection axes have equal length; the axial component drops out.
+        val up = felt.dot(right.cross(tangent))
+        return Math.toDegrees(atan2(lateral, up)).toFloat().coerceIn(-30f, 30f)
     }
 }

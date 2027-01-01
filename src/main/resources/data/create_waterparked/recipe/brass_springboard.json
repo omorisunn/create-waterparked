@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "WCW",
+    "PPP",
+    "BSB"
+  ],
+  "key": {
+    "C": {
+      "item": "minecraft:cyan_carpet"
+    },
+    "W": {
+      "item": "minecraft:white_carpet"
+    },
+    "P": {
+      "tag": "minecraft:planks"
+    },
+    "S": {
+      "item": "minecraft:slime_ball"
+    },
+    "B": {
+      "item": "create:brass_sheet"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_springboard",
+    "count": 1
+  }
+}

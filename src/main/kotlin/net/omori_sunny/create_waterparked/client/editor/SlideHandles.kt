@@ -73,15 +73,18 @@ internal object SlideHandles {
         return Space.pathCenterlineRenderWorld(be.level!!, pos, ToolDepthRules.liftTip(center, be.slideLiftNormal()))
     }
 
+    // All handles share the same occluders. Find the nearest potential hit
+    // first, then WaterparkedToolRay clips the segment up to that hit once.
     fun pick(ray: WaterparkedToolRay): Hit? {
         val anchor = ray.editAnchor ?: return null
+        val end = ToolDepthRules.handleEnd(ray.eye, ray.end)
         val level = ray.level
         val ctx = SableClientEdit.resolve(level, anchor) ?: return null
         val pos = ctx.globalPos
         val be = ctx.be
         var best: Hit? = null
         fun offer(handle: SlideHandle, radius: Double = (ray.eye.distanceTo(handle.tip) * .052).coerceIn(.16, 2.25)) {
-            val depth = ray.handleDepth(handle.tip, radius) ?: return
+            val depth = ToolDepthRules.handleDepth(ray.eye, end, handle.tip, radius, Double.POSITIVE_INFINITY) ?: return
             if (depth < (best?.depth ?: Double.POSITIVE_INFINITY)) best = Hit(handle, depth)
         }
 

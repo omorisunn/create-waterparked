@@ -1,0 +1,10 @@
+newmtl canvas
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #0
+
+newmtl stripe
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #0
+neoforge_TintIndex 0

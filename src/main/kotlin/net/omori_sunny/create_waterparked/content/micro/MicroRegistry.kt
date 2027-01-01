@@ -24,7 +24,9 @@ object MicroRegistry {
     private val items = DeferredRegister.create(Registries.ITEM,CreateWaterparked.ID)
     val block: DeferredHolder<Block, MicroWaterparkBlock> = blocks.register("micro_waterpark") { ->
         MicroWaterparkBlock(BlockBehaviour.Properties.of().sound(SoundType.COPPER).strength(.6f)
-            .dynamicShape().noOcclusion().noLootTable().pushReaction(PushReaction.BLOCK)
+            // Dynamic collision shapes have no vanilla solidity cache. Flowing water
+            // must not replace a populated host when the pool reaches its side.
+            .dynamicShape().forceSolidOn().noOcclusion().noLootTable().pushReaction(PushReaction.BLOCK)
             .isSuffocating { _,_,_ -> false }.isViewBlocking { _,_,_ -> false })
     }
     val blockEntity: DeferredHolder<BlockEntityType<*>,BlockEntityType<MicroWaterparkBlockEntity>> =

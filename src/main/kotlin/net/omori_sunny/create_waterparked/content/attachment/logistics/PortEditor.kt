@@ -16,6 +16,7 @@ class PortEditor(pos: BlockPos) : SlideDistanceHandleEditor(pos, EDITOR_KEY) {
     companion object { const val EDITOR_KEY = "slide_port" }
     override val readoutKey = "create_waterparked.port.position"
     override val commitPrefix = "port"
+    override val positionOnly = true
     override fun handleTag(side: Int) = ""
     private var preview: Double? = null
     private fun angle() = preview ?: clientBe()?.entry?.angle?.toDouble() ?: 0.0
@@ -26,7 +27,7 @@ class PortEditor(pos: BlockPos) : SlideDistanceHandleEditor(pos, EDITOR_KEY) {
     }
     override fun points(): List<ControlPoint> {
         val ctx = context() ?: return emptyList()
-        return super.points().filter { it.key == "T" } + ControlPoint("A",ctx.position,.22,ctx.tangent)
+        return super.points() + ControlPoint("A",ctx.position,.22,ctx.tangent)
     }
     override fun rawValue(point: ControlPoint, eye: Vec3, view: Vec3): Double? {
         if (point.key != "A") return super.rawValue(point,eye,view)
@@ -48,6 +49,7 @@ class PortEditor(pos: BlockPos) : SlideDistanceHandleEditor(pos, EDITOR_KEY) {
     override fun onClear() { preview = null; super.onClear() }
     override fun commit(point: ControlPoint) {
         if (point.key != "A") return super.commit(point)
+        net.omori_sunny.create_waterparked.client.editor.SlideAttachmentEdit.expectRebind(bePos, angle = angle().toFloat())
         PacketDistributor.sendToServer(SlideAttachmentEditPayload(bePos,"portAngle",angle().toFloat(),clientBe()?.bindingRev ?: return))
     }
     override fun line() = Component.translatable(readoutKey, "%.2f".format(positionMeters()), "%.1f".format(angle()))

@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "create_waterparked:slide_refill_micro_attachment",
+    "create_waterparked:slide_refill_medium_attachment",
+    "create_waterparked:slide_refill_large_attachment",
+    "create_waterparked:slide_refill_jumbo_attachment"
+  ]
+}

@@ -1,21 +1,15 @@
 package net.omori_sunny.create_waterparked.content.waterslide
 
-import com.simibubi.create.AllSoundEvents
-import dev.silvergold.simulatedcoasters.client.track.BezierHandleClientSounds
+import net.omori_sunny.create_waterparked.feedback.ParkFeedback
 import net.omori_sunny.create_waterparked.game.WaterslideConnectionRules
 import net.omori_sunny.create_waterparked.game.WaterslideTrackPlacement
 import net.omori_sunny.create_waterparked.network.WaterslideAnchorFirstPayload
-import net.minecraft.ChatFormatting
-import net.minecraft.client.Minecraft
-import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.context.UseOnContext
-import net.neoforged.api.distmarker.Dist
-import net.neoforged.api.distmarker.OnlyIn
 import net.neoforged.neoforge.network.PacketDistributor
 
 // Slide connection tool, mirroring the CCS item state machine.
@@ -36,13 +30,7 @@ class WaterslideTrackItem(properties: Properties) : Item(properties) {
 
         if (!pending) {
             if (state.block !is WaterslideAnchorBlock) {
-                if (!level.isClientSide) {
-                    player.displayClientMessage(
-                        Component.translatable("create_waterparked.track.must_attach_to_slide_anchors")
-                            .withStyle(ChatFormatting.RED),
-                        true
-                    )
-                }
+                if (!level.isClientSide) ParkFeedback.error(player)
                 return InteractionResult.FAIL
             }
             WaterslideTrackPlacement.applyAnchorFirstSelection(level, stack, pos, player, context.hand)
@@ -70,7 +58,6 @@ class WaterslideTrackItem(properties: Properties) : Item(properties) {
             }
             WaterslideTrackPlacement.clearPendingConnection(stack)
             player.setItemInHand(context.hand, stack)
-            playConnectionCommitSound()
             return InteractionResult.SUCCESS
         }
 
@@ -80,10 +67,5 @@ class WaterslideTrackItem(properties: Properties) : Item(properties) {
             }
         }
         return InteractionResult.SUCCESS
-    }
-
-    @OnlyIn(Dist.CLIENT)
-    private fun playConnectionCommitSound() {
-        BezierHandleClientSounds.playCommitSuccessSound(Minecraft.getInstance())
     }
 }

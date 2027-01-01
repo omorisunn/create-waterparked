@@ -1,0 +1,84 @@
+{
+  "variants": {
+    "facing=north,part=foot": {
+      "model": "create_waterparked:block/springboard/anchor",
+      "y": 0
+    },
+    "facing=north,part=head,flex=rest": {
+      "model": "create_waterparked:block/springboard/tip_rest",
+      "y": 0
+    },
+    "facing=north,part=head,flex=loaded": {
+      "model": "create_waterparked:block/springboard/tip_loaded",
+      "y": 0
+    },
+    "facing=north,part=head,flex=rebound": {
+      "model": "create_waterparked:block/springboard/tip_rebound",
+      "y": 0
+    },
+    "facing=north,part=head,flex=settling": {
+      "model": "create_waterparked:block/springboard/tip_settling",
+      "y": 0
+    },
+    "facing=east,part=foot": {
+      "model": "create_waterparked:block/springboard/anchor",
+      "y": 90
+    },
+    "facing=east,part=head,flex=rest": {
+      "model": "create_waterparked:block/springboard/tip_rest",
+      "y": 90
+    },
+    "facing=east,part=head,flex=loaded": {
+      "model": "create_waterparked:block/springboard/tip_loaded",
+      "y": 90
+    },
+    "facing=east,part=head,flex=rebound": {
+      "model": "create_waterparked:block/springboard/tip_rebound",
+      "y": 90
+    },
+    "facing=east,part=head,flex=settling": {
+      "model": "create_waterparked:block/springboard/tip_settling",
+      "y": 90
+    },
+    "facing=south,part=foot": {
+      "model": "create_waterparked:block/springboard/anchor",
+      "y": 180
+    },
+    "facing=south,part=head,flex=rest": {
+      "model": "create_waterparked:block/springboard/tip_rest",
+      "y": 180
+    },
+    "facing=south,part=head,flex=loaded": {
+      "model": "create_waterparked:block/springboard/tip_loaded",
+      "y": 180
+    },
+    "facing=south,part=head,flex=rebound": {
+      "model": "create_waterparked:block/springboard/tip_rebound",
+      "y": 180
+    },
+    "facing=south,part=head,flex=settling": {
+      "model": "create_waterparked:block/springboard/tip_settling",
+      "y": 180
+    },
+    "facing=west,part=foot": {
+      "model": "create_waterparked:block/springboard/anchor",
+      "y": 270
+    },
+    "facing=west,part=head,flex=rest": {
+      "model": "create_waterparked:block/springboard/tip_rest",
+      "y": 270
+    },
+    "facing=west,part=head,flex=loaded": {
+      "model": "create_waterparked:block/springboard/tip_loaded",
+      "y": 270
+    },
+    "facing=west,part=head,flex=rebound": {
+      "model": "create_waterparked:block/springboard/tip_rebound",
+      "y": 270
+    },
+    "facing=west,part=head,flex=settling": {
+      "model": "create_waterparked:block/springboard/tip_settling",
+      "y": 270
+    }
+  }
+}

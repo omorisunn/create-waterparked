@@ -1,5 +1,6 @@
 package net.omori_sunny.create_waterparked.network
 
+import net.omori_sunny.create_waterparked.feedback.ParkFeedback
 import net.minecraft.core.BlockPos
 import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.codec.StreamCodec
@@ -35,10 +36,10 @@ class SlideAttachmentEditPayload(
 
     private fun apply(player: ServerPlayer) {
         val level = player.level() as? ServerLevel ?: return
-        if (!value.isFinite() || !com.simibubi.create.AllItems.WRENCH.isIn(player.mainHandItem) || !AttachmentAccess.canEdit(player,level,bePos)) return
+        if (!value.isFinite() || !com.simibubi.create.AllItems.WRENCH.isIn(player.mainHandItem) || !level.isLoaded(bePos)) return
         val be = level.getBlockEntity(bePos) as? SlideAttachmentBlockEntity ?: return
         val entry = be.entry ?: return
-        if (be.bindingRev != rev || !AttachmentAccess.canEdit(player,level,entry.curveA) || !AttachmentAccess.canEdit(player,level,entry.curveB)) return
+        if (be.bindingRev != rev) return
         val type = be.type() ?: return
         val valid = when (kind) {
             "stopL","stopR" -> type === ModSlideAttachments.MECHANICAL_DOOR
@@ -50,10 +51,15 @@ class SlideAttachmentEditPayload(
             else -> false
         }
         if (!valid) return
+        // Ignore obsolete tools and bindings above. A current commit can still fail permission,
+        // reach or clearance checks after the player saw the local preview.
+        if (!AttachmentAccess.canEdit(player,level,bePos) || !AttachmentAccess.canEdit(player,level,entry.curveA) ||
+            !AttachmentAccess.canEdit(player,level,entry.curveB)) return ParkFeedback.error(player)
         val point = SlideAttachmentPos(entry.curveA,entry.curveB,entry.site,entry.t,entry.angle)
-        val ctx = AttachmentAccess.resolve(level,type,point,bePos,be)?.context ?: return
+        val ctx = AttachmentAccess.resolve(level,type,point,bePos,be)?.context ?: return ParkFeedback.error(player)
         val center = ctx.position.subtract(ctx.radialOut.scale(ctx.radius + ctx.wallThickness - .1))
-        if (!AttachmentAccess.visible(player,level,entry.curveA,ctx.position,false) && !AttachmentAccess.visible(player,level,entry.curveA,center,false)) return
+        if (!AttachmentAccess.visible(player,level,entry.curveA,ctx.position,false) &&
+            !AttachmentAccess.visible(player,level,entry.curveA,center,false)) return ParkFeedback.error(player)
         when (kind) {
             "stopL", "stopR" -> entry.data.putFloat(
                 if (kind == "stopL") MechanicalDoorAttachment.TAG_STOP_L
@@ -75,16 +81,15 @@ class SlideAttachmentEditPayload(
             )
             "grabHeight" -> {
                 if (value !in GrabBarAttachment.MIN_HEIGHT..GrabBarAttachment.MAX_HEIGHT ||
-                    GrabBarAttachment.chord(ctx, value.toDouble()) == null) return
+                    GrabBarAttachment.chord(ctx, value.toDouble()) == null) return ParkFeedback.error(player)
                 entry.data.putFloat(GrabBarAttachment.TAG_HEIGHT, value)
             }
             "t", "portAngle" -> {
                 val next = if (kind == "t") point.copy(t=value) else point.copy(angle=((value%360)+360)%360)
-                if (AttachmentAccess.resolve(level,type,next,bePos,be) == null) return
+                if (AttachmentAccess.resolve(level,type,next,bePos,be) == null) return ParkFeedback.error(player)
                 be.bind(SlideAttachmentEntry(entry.typeId,entry.curveA,entry.curveB,entry.site,next.t,next.angle,entry.data))
                 return
             }
-            else -> return
         }
         be.notifyBlockUpdated()
     }

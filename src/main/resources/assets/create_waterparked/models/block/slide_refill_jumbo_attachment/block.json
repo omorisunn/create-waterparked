@@ -1,0 +1,6 @@
+{
+  "parent": "create_waterparked:block/slide_refill/housing",
+  "textures": {
+    "port": "create_waterparked:block/slide_refill_jumbo_attachment"
+  }
+}

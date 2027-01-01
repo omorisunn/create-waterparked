@@ -1,9 +1,22 @@
 {
+  "parent": "minecraft:block/block",
   "textures": {
-    "particle": "create_waterparked:block/parkwork/spillway/copper",
-    "iron": "create_waterparked:block/parkwork/spillway/iron"
+    "particle": "create:block/copper_underside",
+    "cast": "create_waterparked:block/parkwork/spillway/tray"
   },
   "elements": [
-    {"name":"iron","from":[0,0,6],"to":[8,2,10],"faces":{"west":{"texture":"#iron","uv":[6.0,14.0,10.0,16.0]},"down":{"texture":"#iron","uv":[0.0,6.0,8.0,10.0]},"north":{"texture":"#iron","uv":[8.0,14.0,16.0,16.0]},"east":{"texture":"#iron","uv":[6.0,14.0,10.0,16.0]},"up":{"texture":"#iron","uv":[0.0,6.0,8.0,10.0]},"south":{"texture":"#iron","uv":[0.0,14.0,8.0,16.0]}}}
+    {
+      "name": "Skid",
+      "from": [0,0,6],
+      "to": [16,2,10],
+      "faces": {
+        "north": {"uv": [9.25, 11.25, 13.25, 11.75], "texture": "#cast"},
+        "east": {"uv": [3.25, 11.75, 4.25, 12.25], "texture": "#cast"},
+        "south": {"uv": [9.25, 11.25, 13.25, 11.75], "texture": "#cast"},
+        "west": {"uv": [3.25, 11.75, 4.25, 12.25], "texture": "#cast"},
+        "up": {"uv": [7.25, 8.5, 11.25, 9.5], "texture": "#cast"},
+        "down": {"uv": [7.25, 8.5, 11.25, 9.5], "texture": "#cast"}
+      }
+    }
   ]
 }

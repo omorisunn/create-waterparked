@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "W",
+    "B",
+    "W"
+  ],
+  "key": {
+    "W": {
+      "item": "create_waterparked:white_pool_tiles"
+    },
+    "B": {
+      "tag": "c:dyes/blue"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:lane_line_tiles",
+    "count": 2
+  }
+}

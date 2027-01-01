@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "create_waterparked:micro_fountain_nozzle"
+    },
+    {
+      "item": "create:cogwheel"
+    },
+    {
+      "item": "minecraft:clock"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:micro_index_sprinkler",
+    "count": 1
+  }
+}

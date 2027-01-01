@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:composite",
+  "textures": {
+    "particle": "create:block/industrial_iron_block"
+  },
+  "children": {
+    "housing": {
+      "parent": "create_waterparked:block/instrument/raft_detector"
+    },
+    "axle": {
+      "parent": "create_waterparked:block/instrument/axle"
+    },
+    "pin": {
+      "parent": "create_waterparked:block/instrument/raft_detector_pin"
+    }
+  },
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "scale": [
+        0.65,
+        0.65,
+        0.65
+      ]
+    }
+  }
+}

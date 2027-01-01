@@ -1,0 +1,9 @@
+{
+  "parent": "create_waterparked:block/pool_sign/floor_ahead",
+  "display": {
+    "gui": {
+      "rotation": [10,202,0],
+      "scale": [0.9,0.9,0.9]
+    }
+  }
+}

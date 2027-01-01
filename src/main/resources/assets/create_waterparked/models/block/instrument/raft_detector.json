@@ -1,0 +1,18 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "create_waterparked:models/block/instrument/raft_detector.obj",
+  "automatic_culling": false,
+  "shade_quads": true,
+  "flip_v": false,
+  "emissive_ambient": false,
+  "textures": {
+    "copper": "create:block/copper_underside",
+    "face": "create_waterparked:block/instrument/raft_detector",
+    "iron": "create:block/industrial_iron_block",
+    "oak": "create_waterparked:block/instrument/cap",
+    "plate": "create_waterparked:block/instrument/plate",
+    "socket": "create_waterparked:block/instrument/socket",
+    "particle": "#iron"
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "parent": "create_waterparked:block/glasshouse/valley_pane",
+  "render_type": "minecraft:translucent",
+  "textures": {"particle":"#pane","pane":"create_waterparked:block/pool/glasshouse/clear"}
+}

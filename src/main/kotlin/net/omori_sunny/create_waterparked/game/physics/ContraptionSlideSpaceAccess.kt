@@ -2,16 +2,14 @@ package net.omori_sunny.create_waterparked.game.physics
 
 import com.simibubi.create.content.contraptions.AbstractContraptionEntity
 import com.simibubi.create.content.contraptions.Contraption
-import com.simibubi.create.content.contraptions.behaviour.MovementContext
-import com.simibubi.create.content.trains.track.BezierConnection
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlock
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity
 import net.omori_sunny.create_waterparked.game.SlideAnchorIndex
+import net.omori_sunny.create_waterparked.game.flow.api.FlowSpaceKey
+import net.omori_sunny.create_waterparked.game.water.ServerWaterSimulation
+import net.omori_sunny.create_waterparked.game.water.SlideWaterManager
 import net.minecraft.core.BlockPos
-import net.minecraft.core.Direction
-import net.minecraft.nbt.CompoundTag
-import net.minecraft.nbt.Tag
 import net.minecraft.resources.ResourceKey
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.Level
@@ -19,15 +17,10 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.Vec3
-import net.createmod.catnip.math.VecHelper
-import net.minecraft.core.Direction.Axis
 import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent
 import java.util.function.Consumer
-import kotlin.math.PI
-import kotlin.math.sin
-import kotlin.math.cos
 
 // slide space over a contraption, anchors decode from captured NBT and the frame moves with it
 object ContraptionSlideSpaces {
@@ -74,7 +67,9 @@ object ContraptionSlideSpaces {
     }
 
     // Only invoked once per tick on the logical server. Decoding never mutates storage.
-    fun drain(level: ServerLevel, entity: AbstractContraptionEntity) {
+    @JvmOverloads
+    fun drain(level: ServerLevel, entity: AbstractContraptionEntity, space: FlowSpaceKey.World =
+        FlowSpaceKey.Contraption(ServerWaterSimulation.epochFor(level), level.dimension().location(), entity.uuid)) {
         val con = entity.contraption ?: return
         val anchors = decode(entity)
         val handler = runCatching { con.storage.fluids }.getOrNull()
@@ -92,7 +87,7 @@ object ContraptionSlideSpaces {
                 }
             }
             if (!be.hasWater()) continue
-            net.omori_sunny.create_waterparked.game.water.SlideWaterManager.tickServer(level,be)
+            SlideWaterManager.tickServer(level, be, space)
             be.writeCapturedTank(tag,level.registryAccess())
         }
         cache[entity.id] = Signed(entity.uuid,blockDataSignature(con),anchors)
@@ -124,10 +119,47 @@ object ContraptionSlideSpaces {
         if (access is ContraptionSlideSpaceAccess) access.anchorPositions()
         else SlideAnchorIndex.all(access.level, access.space)
 
-    // ---------------------------------------------------------------
-    // structure velocity from the previous pose, tracked once per server tick
-    // entity id to previous pose position and angle
-    private val prevPose = HashMap<Int, Pair<Vec3, Float>>()
+    // Create may overwrite its own previous pose before the next tick. A
+    // bearing rounds its angle on reversal. Server carriages also reset
+    // prevYaw/prevPitch while firstPositionUpdate is set. Snapshot exactly
+    // the transform that was used to place riders at the end of each tick.
+    internal class CarrierPose(entity: AbstractContraptionEntity) {
+        private val pivot = entity.toGlobalVector(CENTRE, 1f)
+        private val forward = Basis(entity.applyRotation(X, 1f), entity.applyRotation(Y, 1f), entity.applyRotation(Z, 1f))
+        // Create samples a lookup table at the negative angle. Using the
+        // transpose can differ by a bin and introduce a false entry sweep.
+        private val inverse = Basis(entity.reverseRotation(X, 1f), entity.reverseRotation(Y, 1f), entity.reverseRotation(Z, 1f))
+
+        fun toWorld(p: Vec3): Vec3 = forward.transform(p.subtract(CENTRE)).add(pivot)
+        fun toLocal(p: Vec3): Vec3 = inverse.transform(p.subtract(pivot)).add(CENTRE)
+
+        private class Basis(val x: Vec3, val y: Vec3, val z: Vec3) {
+            fun transform(v: Vec3) = Vec3(
+                v.x * x.x + v.y * y.x + v.z * z.x,
+                v.x * x.y + v.y * y.y + v.z * z.y,
+                v.x * x.z + v.y * y.z + v.z * z.z
+            )
+        }
+        private companion object {
+            val CENTRE = Vec3(.5, .5, .5)
+            val X = Vec3(1.0, 0.0, 0.0)
+            val Y = Vec3(0.0, 1.0, 0.0)
+            val Z = Vec3(0.0, 0.0, 1.0)
+        }
+    }
+
+    private val previous = HashMap<Int, CarrierPose>()
+
+    internal fun remember(entity: AbstractContraptionEntity) {
+        previous[entity.id] = CarrierPose(entity)
+    }
+
+    internal fun previousPose(entity: AbstractContraptionEntity): CarrierPose? = previous[entity.id]
+
+    internal fun forget(id: Int) {
+        cache.remove(id)
+        previous.remove(id)
+    }
 
     // slide carrying contraption ids per dimension, kept by join leave events
     private val tracked = HashMap<ResourceKey<Level>, MutableSet<Int>>()
@@ -156,36 +188,41 @@ object ContraptionSlideSpaces {
                 val e = event.entity
                 val id = if (e is AbstractContraptionEntity) e.id else return@Consumer
                 if (e.level() !is ServerLevel) return@Consumer
-                cache.remove(id); prevPose.remove(id)
+                forget(id)
                 tracked[e.level().dimension()]?.remove(id)
             }
         )
     }
 
-    fun angleOf(entity: AbstractContraptionEntity): Float =
-        (entity as? com.simibubi.create.content.contraptions.ControlledContraptionEntity)
-            ?.getAngle(1.0f) ?: 0.0f
-
-    fun prevOf(entityId: Int): Pair<Vec3, Float>? = prevPose[entityId]
-
     // entity ids of slide-carrying contraptions in a level (from the live tracker)
     fun carriersIn(level: ServerLevel): Set<Int> =
         tracked[level.dimension()]?.toSet() ?: emptySet()
 
-    // Called once per server tick per level (before slide sessions tick).
-    fun updatePrev(level: ServerLevel) {
+    // Sweep stale carriers after the server has finished the level's slide sessions.
+    fun prune(level: ServerLevel) {
         val ids = tracked[level.dimension()] ?: return
         val it = ids.iterator()
         while (it.hasNext()) {
-            val cp = level.getEntity(it.next()) as? AbstractContraptionEntity
-            // drop dead or disassembled contraptions; keep live ones' poses
-            if (cp == null || !carriesSlides(cp)) it.remove()
-            else prevPose[cp.id] = cp.position() to angleOf(cp)
+            val id = it.next()
+            val cp = level.getEntity(id) as? AbstractContraptionEntity
+            if (cp == null || cp.isRemoved || !carriesSlides(cp)) {
+                it.remove()
+                forget(id)
+            } else remember(cp)
         }
         if (ids.isEmpty()) tracked.remove(level.dimension())
     }
 
-    fun invalidatePose() { prevPose.clear() ; tracked.clear() }
+    internal fun unload(level: ServerLevel) {
+        for (id in tracked.remove(level.dimension()) ?: return) {
+            forget(id)
+        }
+    }
+
+    fun invalidatePose() {
+        previous.clear()
+        tracked.clear()
+    }
 }
 
 // access over a contraption, local coords are contraption block positions
@@ -201,26 +238,13 @@ class ContraptionSlideSpaceAccess(
         ContraptionSlideSpaces.decode(entity)
     }
 
-
-    private fun currentAngle(): Float = ContraptionSlideSpaces.angleOf(entity)
-
-    private fun rotationAxis(): Axis? =
-        (entity as? com.simibubi.create.content.contraptions.ControlledContraptionEntity)
-            ?.getRotationAxis()
-
-    // direction rotation for normals, returns a unit direction
-    override fun toWorldNormal(local: Vec3): Vec3 {
-        val axis = rotationAxis()
-        if (axis == null) return local.normalize()
-        return VecHelper.rotate(local, currentAngle().toDouble(), axis).normalize()
-    }
-
-    // inverse rotation that preserves magnitude, same as sub level access
-    override fun worldNormalToLocal(world: Vec3): Vec3 {
-        val axis = rotationAxis()
-        if (axis == null) return world
-        return VecHelper.rotate(world, -currentAngle().toDouble(), axis)
-    }
+    // Use the same transform as Create applies to points. An oriented
+    // carriage combines initial yaw, pitch and current yaw.
+    // Directions never receive the anchor translation.
+    override fun toWorldNormal(local: Vec3) = entity.applyRotation(local, 1f).normalize()
+    override fun worldNormalToLocal(world: Vec3) = entity.reverseRotation(world, 1f)
+    override fun worldVector(p: Vec3, v: Vec3) = entity.applyRotation(v, 1f)
+    override fun localVector(pWorld: Vec3, v: Vec3) = entity.reverseRotation(v, 1f)
 
     override fun toWorld(local: Vec3): Vec3 = entity.toGlobalVector(local, 1.0f)
 
@@ -232,39 +256,22 @@ class ContraptionSlideSpaceAccess(
     fun anchorPositions(): Set<BlockPos> = anchors.keys
 
     override fun getBlockState(pos: BlockPos): BlockState =
-        entity.contraption?.blocks?.get(pos)?.state()
-            ?: if (pos in anchors) {
-                // anchor host block state not in the captured map (shouldn't happen)
-                Blocks.AIR.defaultBlockState()
-            } else {
-                Blocks.AIR.defaultBlockState()
-            }
+        entity.contraption?.blocks?.get(pos)?.state() ?: Blocks.AIR.defaultBlockState()
 
-    override fun localGravity() = localVector(entity.position(),Vec3(0.0,-32.0,0.0))
+    override fun localGravity() = worldNormalToLocal(Vec3(0.0, -32.0, 0.0))
 
-    // structure velocity at a local point, linear plus rotational terms
-    override fun worldVelocityAt(localPos: Vec3): Vec3 {
-        val prev = ContraptionSlideSpaces.prevOf(entity.id)
-        val anchorVel = if (prev == null) Vec3.ZERO
-        else Vec3(entity.x - prev.first.x, entity.y - prev.first.y, entity.z - prev.first.z).scale(20.0)
-        val axis = rotationAxis()
-        if (axis == null) return anchorVel
-        val angle = currentAngle()
-        val angleDelta = net.minecraft.util.Mth.wrapDegrees(angle - (prev?.second ?: angle))
-        if (kotlin.math.abs(angleDelta) < 1.0E-5) return anchorVel
-        val omega = Math.toRadians(angleDelta.toDouble()) * 20.0 // rad/s
-
-        // rotation arm from the contraption pivot at center of zero
-        val pivot = Vec3(0.5, 0.5, 0.5)
-        val r = localPos.subtract(pivot)
-        val rWorld = VecHelper.rotate(r, angle.toDouble(), axis)
-        val axisUnit = when (axis) {
-            Axis.X -> Vec3(1.0, 0.0, 0.0)
-            Axis.Y -> Vec3(0.0, 1.0, 0.0)
-            else -> Vec3(0.0, 0.0, 1.0)
-        }
-        // tangential = omega * (axis x rWorld)
-        val tangent = axisUnit.cross(rWorld).scale(omega)
-        return anchorVel.add(tangent)
+    // Partial tick zero normally interpolates the rotation only. The
+    // final argument selects Create's previous anchor for translation.
+    fun previousToWorld(local: Vec3): Vec3 {
+        if (entity.isPrevPosInvalid) return toWorld(local)
+        return ContraptionSlideSpaces.previousPose(entity)?.toWorld(local) ?: entity.toGlobalVector(local, 0f, true)
     }
+
+    fun previousWorldToLocal(world: Vec3): Vec3 {
+        if (entity.isPrevPosInvalid) return worldToLocal(world)
+        return ContraptionSlideSpaces.previousPose(entity)?.toLocal(world) ?: entity.toLocalVector(world, 0f, true)
+    }
+
+    override fun worldVelocityAt(localPos: Vec3): Vec3 =
+        toWorld(localPos).subtract(previousToWorld(localPos)).scale(20.0)
 }

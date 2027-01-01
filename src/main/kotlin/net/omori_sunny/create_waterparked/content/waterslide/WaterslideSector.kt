@@ -69,7 +69,7 @@ class WaterslideSectorConfig {
         val copy = WaterslideSectorConfig()
         copy.nextId = nextId
         copy.startAngle = startAngle
-        copy.sectors += sectors.map { it.copy() }
+        copy.sectors.addAll(sectors)
         return copy
     }
 
@@ -154,11 +154,13 @@ object WaterslideSectorLayout {
 
     fun place(config: WaterslideSectorConfig): List<PlacedSector> {
         val sectors = config.sectors
-        val fixedSum = sectors
-            .filter { it.type == SectorType.FIXED }
-            .sumOf { it.widthDegrees.toDouble() }
-            .toFloat()
-        val autoCount = sectors.count { it.type == SectorType.AUTO }
+        var total = 0.0
+        var autoCount = 0
+        for (sector in sectors) {
+            if (sector.type == SectorType.FIXED) total += sector.widthDegrees
+            if (sector.type == SectorType.AUTO) autoCount++
+        }
+        val fixedSum = total.toFloat()
         val remaining = (FULL_CIRCLE - fixedSum).coerceAtLeast(0f)
         val autoWidth = if (autoCount > 0) remaining / autoCount else 0f
 

@@ -1,0 +1,10 @@
+{
+  "parent": "create_waterparked:block/furniture/yellow_sun_lounger_raised",
+  "display": {
+    "gui": {
+      "rotation": [24,211,0],
+      "translation": [0,-1,0],
+      "scale": [0.69,0.69,0.69]
+    }
+  }
+}

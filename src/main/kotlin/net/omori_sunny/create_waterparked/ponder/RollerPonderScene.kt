@@ -7,6 +7,8 @@ import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import net.minecraft.world.phys.Vec3
 import net.omori_sunny.create_waterparked.client.ponder.catalog.Lesson.*
 import net.omori_sunny.create_waterparked.client.ponder.scenes.*
@@ -42,17 +44,66 @@ internal object RollerPonderScene {
                 }
             }
             R1 -> {
-                val head = BlockPos(3,3,5);val pivot = head.east().center();val rail = head.center().add(.46,0.0,0.0)
-                val run = world.showIndependentSection(util.select().fromTo(head,head.north(2)),Direction.DOWN)
-                world.configureCenterOfRotation(run,pivot);waitFor(15)
-                beat(rail) { click(rail,AllBlocks.SHAFT.get());world.modifyBlock(head,{ it.setValue(RollerConveyorBlock.HINGE,RollerHinge.Side.RIGHT) },false) }
-                beat(pivot) { show(head.east(2).below(2),head.east(2));show(head.east());line(head.center(),pivot.add(1.0,0.0,0.0)) }
-                beat(rail) { world.setKineticSpeed(util.select().fromTo(head.east(),head.east(2)),16f);world.rotateSection(run,18.0,0.0,0.0,45) }
-                beat(rail,118) {
-                    click(rail,AllItems.WRENCH.get());world.rotateSection(run,-47.0,0.0,0.0,32);waitFor(32)
-                    world.rotateSection(run,12.0,0.0,0.0,18);waitFor(18)
-                    val top = Vec3(3.5,4.03,5.32);val bottom = Vec3(3.5,3.33,3.05)
-                    val load = stack(top,Items.COPPER_INGOT);move(load,top,bottom,46);remove(load,50)
+                val head = BlockPos(3, 3, 5)
+                val drive = head.east()
+                val motor = head.east(2)
+                val rail = head.center().add(.46, .0, .0)
+                val shaft = AllBlocks.SHAFT.get()
+                val run = world.showIndependentSection(util.select().fromTo(head, head.north(2)), Direction.DOWN)
+                world.configureCenterOfRotation(run, head.center())
+                waitFor(15)
+
+                beat(rail) {
+                    click(rail, shaft)
+                    world.modifyBlock(head, { it.setValue(RollerConveyorBlock.HINGE, RollerHinge.Side.RIGHT) }, false)
+                }
+                beat(drive.center()) {
+                    show(motor.below(2), motor)
+                    // The hinge is on the roller. The builder supplies a separate Create shaft next to it.
+                    world.setBlock(drive, shaft.defaultBlockState().setValue(BlockStateProperties.AXIS, Direction.Axis.X), false)
+                    show(drive)
+                    line(head.center(), motor.center())
+                }
+                beat(rail) {
+                    world.setKineticSpeed(util.select().fromTo(drive, motor), 16f)
+                    world.rotateSection(run, 18.0, .0, .0, 45)
+                }
+                beat(head.center(), 118) {
+                    click(head.center(), AllItems.WRENCH.get())
+                    world.rotateSection(run, -47.0, .0, .0, 32)
+                    waitFor(32)
+                    world.rotateSection(run, 12.0, .0, .0, 18)
+                    waitFor(18)
+                    val top = Vec3(3.5, 4.03, 5.32)
+                    val bottom = Vec3(3.5, 3.33, 3.05)
+                    val load = stack(top, Items.COPPER_INGOT)
+                    move(load, top, bottom, 46)
+                    remove(load, 50)
+                }
+
+                fun collectShaft(pos: BlockPos) {
+                    val start = pos.center().add(.0, .22, .0)
+                    val item = stack(start, shaft)
+                    move(item, start, start.add(.7, .85, .65), 22, arc = .28)
+                    remove(item, 23)
+                }
+                beat(drive.center()) {
+                    world.setKineticSpeed(util.select().fromTo(drive, motor), 0f)
+                    focus(drive.center(), BLUE, .94, 35)
+                    click(drive.center(), AllItems.WRENCH.get(), sneak = true)
+                    waitFor(15)
+                    world.setBlock(drive, Blocks.AIR.defaultBlockState(), false)
+                    collectShaft(drive)
+                }
+                beat(head.center()) {
+                    focus(head.center(), GREEN, .94, 42)
+                    click(head.center(), AllItems.WRENCH.get(), sneak = true)
+                    waitFor(15)
+                    world.modifyBlock(head, { it.setValue(RollerConveyorBlock.HINGE, RollerHinge.Side.NONE) }, false)
+                    world.rotateSection(run, 17.0, .0, .0, 22)
+                    collectShaft(head)
+                    waitFor(23)
+                    scene.effects().indicateSuccess(head)
                 }
             }
             R2 -> {

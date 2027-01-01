@@ -1,0 +1,34 @@
+newmtl paint
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #panels
+
+newmtl copper
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #copper
+
+newmtl steel
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #steel
+
+newmtl brass
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #brass
+
+newmtl casing
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #casing
+
+newmtl cog
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #cog
+
+newmtl core
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #core

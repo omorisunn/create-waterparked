@@ -57,6 +57,7 @@ object WaterparkedCreativeTabLayout {
             attachments.forEach { if (it !== blade) add(it.item.get()) }
             addAll(MicroRegistry.orderedCreativeItems())
             addAll(net.omori_sunny.create_waterparked.content.parkwork.ParkworkRegistry.orderedCreativeItems())
+            ModItems.poolArchitecture.mapTo(this) { it.get() }
         }.distinct()
         val gear = listOf(ModItems.SLIDE_SKETCH, ModItems.BRASS_PLIER, ModItems.INFLATABLE_BOAT_1X2,
             ModItems.INFLATABLE_BOAT_2X2, ModItems.COKE_TUBE_DRINK) + ModItems.parkGear
@@ -74,9 +75,10 @@ object WaterparkedCreativeTabLayout {
     internal fun isBlade(stack: ItemStack) = stack.item === catalogs().blade
 
     @JvmStatic fun isSimulatedCoastersTab(tab: CreativeModeTab) = tab === SimulatedCoasters.MAIN_CREATIVE_TAB.get()
-    @JvmStatic fun sectionOf(stack: ItemStack): Section? {
+    @JvmStatic fun sectionOf(stack: ItemStack): Section? = sectionOf(stack, catalogs().full)
+
+    private fun sectionOf(stack: ItemStack, data: CreativeCatalog<Item>): Section? {
         if (stack.isEmpty) return null
-        val data = catalogs().full
         val rank = data.ranks[stack.item] ?: return null
         return if (rank < data.building.size) Section.BUILDING else Section.ITEMS
     }
@@ -91,8 +93,9 @@ object WaterparkedCreativeTabLayout {
     /** Locate each first member in the actual menu, not the tab's original item collection. */
     @JvmStatic fun bannerRows(stacks: List<ItemStack>): Map<Section,Int> {
         val rows = java.util.EnumMap<Section,Int>(Section::class.java)
+        val data = catalogs().full
         for (i in stacks.indices) {
-            val section = sectionOf(stacks[i]) ?: continue
+            val section = sectionOf(stacks[i], data) ?: continue
             if (section in rows) continue
             rows[section] = if (i >= 9 && i % 9 == 0 && (i-9 until i).all { stacks[it].isEmpty }) i/9-1 else -1
             if (rows.size == Section.entries.size) break

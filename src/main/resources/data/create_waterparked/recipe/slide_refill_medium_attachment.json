@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    {
+      "item": "create_waterparked:slide_refill_micro_attachment"
+    },
+    {
+      "item": "create:spout"
+    },
+    {
+      "item": "create:copper_sheet"
+    }
+  ],
+  "result": {
+    "id": "create_waterparked:slide_refill_medium_attachment",
+    "count": 1
+  }
+}

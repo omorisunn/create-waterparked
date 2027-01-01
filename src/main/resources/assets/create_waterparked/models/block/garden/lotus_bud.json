@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {"all":"create_waterparked:block/pool/garden/lotus","particle":"#all"},
+  "elements": [
+    {"from":[6.35,0.68,6.35],"to":[9.65,6.9,9.65],"faces":{"north":{"texture":"#all","uv":[13.5,9.25,14.325,10.805]},"east":{"texture":"#all","uv":[13.5,9.25,14.325,10.805]},"south":{"texture":"#all","uv":[13.5,9.25,14.325,10.805]},"west":{"texture":"#all","uv":[13.5,9.25,14.325,10.805]},"up":{"texture":"#all","uv":[9.5,9.5,10.325,10.325]}}},
+    {"from":[5.65,0.7,4.15],"to":[10.35,6.45,5.8],"rotation":{"origin":[8,0.7,5.4],"axis":"x","angle":22.5},"faces":{"north":{"texture":"#all","uv":[1.5,13.25,2.675,14.6875]},"east":{"texture":"#all","uv":[5.75,13.25,6.1625,14.6875]},"south":{"texture":"#all","uv":[5.5,13.25,6.675,14.6875]},"west":{"texture":"#all","uv":[5.75,13.25,6.1625,14.6875]},"up":{"texture":"#all","uv":[1.5,5.75,2.675,6.1625]},"down":{"texture":"#all","uv":[5.5,5.75,6.675,6.1625]}}},
+    {"from":[10.2,0.7,5.65],"to":[11.85,6.45,10.35],"rotation":{"origin":[10.6,0.7,8],"axis":"z","angle":22.5},"faces":{"north":{"texture":"#all","uv":[5.75,13.25,6.1625,14.6875]},"east":{"texture":"#all","uv":[1.5,13.25,2.675,14.6875]},"south":{"texture":"#all","uv":[5.75,13.25,6.1625,14.6875]},"west":{"texture":"#all","uv":[5.5,13.25,6.675,14.6875]},"up":{"texture":"#all","uv":[1.5,5.75,2.675,6.1625],"rotation":90},"down":{"texture":"#all","uv":[5.5,5.75,6.675,6.1625],"rotation":90}}},
+    {"from":[5.65,0.7,10.2],"to":[10.35,6.45,11.85],"rotation":{"origin":[8,0.7,10.6],"axis":"x","angle":-22.5},"faces":{"north":{"texture":"#all","uv":[5.5,13.25,6.675,14.6875]},"east":{"texture":"#all","uv":[5.75,13.25,6.1625,14.6875]},"south":{"texture":"#all","uv":[1.5,13.25,2.675,14.6875]},"west":{"texture":"#all","uv":[5.75,13.25,6.1625,14.6875]},"up":{"texture":"#all","uv":[1.5,5.75,2.675,6.1625],"rotation":180},"down":{"texture":"#all","uv":[5.5,5.75,6.675,6.1625],"rotation":180}}},
+    {"from":[4.15,0.7,5.65],"to":[5.800000000000001,6.45,10.35],"rotation":{"origin":[5.4,0.7,8],"axis":"z","angle":-22.5},"faces":{"north":{"texture":"#all","uv":[5.75,13.25,6.1625,14.6875]},"east":{"texture":"#all","uv":[5.5,13.25,6.675,14.6875]},"south":{"texture":"#all","uv":[5.75,13.25,6.1625,14.6875]},"west":{"texture":"#all","uv":[1.5,13.25,2.675,14.6875]},"up":{"texture":"#all","uv":[1.5,5.75,2.675,6.1625],"rotation":270},"down":{"texture":"#all","uv":[5.5,5.75,6.675,6.1625],"rotation":270}}}
+  ],
+  "render_type": "minecraft:cutout"
+}

@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "textures": {"particle":"#trim","trim":"create_waterparked:block/pool/glasshouse/hardware"},
+  "elements": [
+    {"from":[15.625,7.55,0.45],"to":[16,8.45,8],"rotation":{"origin":[8,8,8],"axis":"x","angle":45,"rescale":true},"faces":{"north":{"uv":[6,1.75,6.09375,2.068198052],"texture":"#trim"},"east":{"uv":[12.75,9.75,15.419328099,10.068198052],"texture":"#trim"},"west":{"uv":[12.75,9.75,15.419328099,10.068198052],"texture":"#trim"},"up":{"uv":[6,0.75,6.09375,3.419328099],"texture":"#trim"},"down":{"uv":[6,0.75,6.09375,3.419328099],"texture":"#trim"}}},
+    {"from":[15.625,7.55,8],"to":[16,8.45,15.55],"rotation":{"origin":[8,8,8],"axis":"x","angle":45,"rescale":true},"faces":{"east":{"uv":[12.75,9.75,15.419328099,10.068198052],"texture":"#trim"},"south":{"uv":[6,1.75,6.09375,2.068198052],"texture":"#trim"},"west":{"uv":[12.75,9.75,15.419328099,10.068198052],"texture":"#trim"},"up":{"uv":[6,0.75,6.09375,3.419328099],"texture":"#trim"},"down":{"uv":[6,0.75,6.09375,3.419328099],"texture":"#trim"}}}
+  ]
+}

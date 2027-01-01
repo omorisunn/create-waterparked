@@ -27,8 +27,9 @@ internal class LaunchReservations {
     }
 }
 
-internal fun permitsLaunch(reactions: Boolean, ragdolls: Boolean, creative: Boolean, affectCreative: Boolean) =
-    reactions && ragdolls && (!creative || affectCreative)
+internal inline fun permitsLaunch(inSlide: Boolean, ragdolls: Boolean, creative: Boolean,
+                                  reactions: () -> Boolean, affectCreative: () -> Boolean) =
+    ragdolls && (inSlide || reactions() && (!creative || affectCreative()))
 
 internal fun ordinaryAfterRefusal(enabled: Boolean, cancelled: Boolean, occupied: Boolean, uncertain: Boolean) =
     !uncertain && !occupied && (!enabled || cancelled)

@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "BCB",
+    "I I",
+    "A A"
+  ],
+  "key": {
+    "C": {
+      "item": "minecraft:cyan_carpet"
+    },
+    "B": {
+      "item": "create:brass_sheet"
+    },
+    "I": {
+      "item": "minecraft:iron_bars"
+    },
+    "A": {
+      "item": "create:andesite_alloy"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_deck_handrail",
+    "count": 2
+  }
+}

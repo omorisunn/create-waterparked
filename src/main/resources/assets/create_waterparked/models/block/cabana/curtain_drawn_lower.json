@@ -1,0 +1,79 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "hardware": "create_waterparked:block/pool/terrace/hardware",
+    "particle": "#cloth",
+    "sign": "create_waterparked:block/pool/cabana/indicator"
+  },
+  "elements": [
+    {
+      "name": "pleated curtain",
+      "from": [0,0,7],
+      "to": [16,16,9],
+      "faces": {
+        "north": {"uv": [10,10.75,14,14.75], "texture": "#cloth"},
+        "east": {"uv": [10.25,10.75,10.75,14.75], "texture": "#cloth"},
+        "south": {"uv": [10,10.75,14,14.75], "texture": "#cloth"},
+        "west": {"uv": [10.25,10.75,10.75,14.75], "texture": "#cloth"},
+        "down": {"uv": [6,7.5,14,8.5], "texture": "#hardware"}
+      }
+    },
+    {
+      "name": "raised fold",
+      "from": [0.5,0,6.55],
+      "to": [3,16,9.45],
+      "faces": {
+        "north": {"uv": [13.25,10.75,13.875,14.75], "texture": "#cloth"},
+        "east": {"uv": [10.25,10.75,10.975,14.75], "texture": "#cloth"},
+        "south": {"uv": [10.125,10.75,10.75,14.75], "texture": "#cloth"},
+        "west": {"uv": [10.25,10.75,10.975,14.75], "texture": "#cloth"}
+      }
+    },
+    {
+      "name": "raised fold",
+      "from": [4.5,0,6.55],
+      "to": [7,16,9.45],
+      "faces": {
+        "north": {"uv": [12.25,10.75,12.875,14.75], "texture": "#cloth"},
+        "east": {"uv": [10.25,10.75,10.975,14.75], "texture": "#cloth"},
+        "south": {"uv": [11.125,10.75,11.75,14.75], "texture": "#cloth"},
+        "west": {"uv": [10.25,10.75,10.975,14.75], "texture": "#cloth"}
+      }
+    },
+    {
+      "name": "raised fold",
+      "from": [8.5,0,6.55],
+      "to": [11,16,9.45],
+      "faces": {
+        "north": {"uv": [11.25,10.75,11.875,14.75], "texture": "#cloth"},
+        "east": {"uv": [10.25,10.75,10.975,14.75], "texture": "#cloth"},
+        "south": {"uv": [12.125,10.75,12.75,14.75], "texture": "#cloth"},
+        "west": {"uv": [10.25,10.75,10.975,14.75], "texture": "#cloth"}
+      }
+    },
+    {
+      "name": "raised fold",
+      "from": [12.5,0,6.55],
+      "to": [15,16,9.45],
+      "faces": {
+        "north": {"uv": [10.25,10.75,10.875,14.75], "texture": "#cloth"},
+        "east": {"uv": [10.25,10.75,10.975,14.75], "texture": "#cloth"},
+        "south": {"uv": [13.125,10.75,13.75,14.75], "texture": "#cloth"},
+        "west": {"uv": [10.25,10.75,10.975,14.75], "texture": "#cloth"}
+      }
+    },
+    {
+      "name": "drawn tab",
+      "from": [9.75,10.5,5],
+      "to": [15.75,14,11],
+      "faces": {
+        "north": {"uv": [3,2,9,5.5], "texture": "#sign"},
+        "east": {"uv": [8.5,7,11.5,8.75], "texture": "#hardware"},
+        "south": {"uv": [3,2,9,5.5], "texture": "#sign"},
+        "west": {"uv": [8.5,7,11.5,8.75], "texture": "#hardware"},
+        "up": {"uv": [11.5,0.5,14.5,3.5], "texture": "#hardware"},
+        "down": {"uv": [11.5,0.5,14.5,3.5], "texture": "#hardware"}
+      }
+    }
+  ]
+}

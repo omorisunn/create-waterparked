@@ -5,6 +5,7 @@ import net.minecraft.network.Connection
 import net.minecraft.world.level.Level
 import net.neoforged.neoforge.network.PacketDistributor
 import net.omori_sunny.create_waterparked.CreateWaterparked
+import net.omori_sunny.create_waterparked.client.SlideClientSession
 import net.omori_sunny.create_waterparked.client.water.WaterFlowSimulation as Store
 import net.omori_sunny.create_waterparked.game.flow.api.*
 import net.omori_sunny.create_waterparked.network.WaterslideWaterSyncPayload
@@ -14,7 +15,6 @@ import net.omori_sunny.create_waterparked.network.flow.*
 object FlowReceiver {
     private class Pending(val revision: Long, count: Int, val started: Long) {
         val pages = FlowPages.Assembly(count)
-        var complete: ByteArray? = null
     }
     private val pending = LinkedHashMap<FlowSpaceKey.World, Pending>()
     private val applied = HashMap<FlowSpaceKey.World, Long>()
@@ -38,10 +38,11 @@ object FlowReceiver {
         if (prev != null && prev.revision > p.revision) return
         if (prev == null && pending.size >= 128) { defer(p.space); return }
         val slot = if (prev?.revision == p.revision) prev else Pending(p.revision, p.count, ticks).also { pending[p.space] = it }
-        if (slot.complete != null) return
+        if (slot.pages.complete) return
         try {
-            require(slot.pages.count == p.count && pending.values.sumOf { it.pages.bytes } + p.bytes.size <= FlowPages.MAX_TOTAL * 2)
-            slot.complete = slot.pages.accept(p.index, p.bytes)
+            require(slot.pages.count == p.count)
+            val remaining = FlowPages.MAX_TOTAL * 2 - pending.values.sumOf { it.pages.bytes }
+            slot.pages.offer(p.index, p.bytes, remaining)
         } catch (bad: IllegalArgumentException) {
             pending.remove(p.space); defer(p.space)
         }
@@ -51,9 +52,11 @@ object FlowReceiver {
         if (attached(c) && k.dimension == Minecraft.getInstance().level?.dimension()?.location() && k.epoch == Store.currentEpoch()) ClientFxEvents.offer(e)
     }
     private fun defer(k: FlowSpaceKey.World) {
-        if (retry.size < 1024) retry.putIfAbsent(k,Retry(ticks+1))
+        if (retry.size < 1024 && !SlideClientSession.isReplayView()) retry.putIfAbsent(k,Retry(ticks+1))
     }
     private fun replay(level: Level) {
+        // A recording can supply later pages, but cannot answer a resend request.
+        if (SlideClientSession.isReplayView()) return retry.clear()
         if (ticks < nextRequest || pending.size >= 128) return
         val now = level.dimension().location()
         val it = retry.entries.iterator()
@@ -88,15 +91,14 @@ object FlowReceiver {
                 if (age > 200) it.remove()
                 continue
             }
-            val bytes = slot.complete
-            if (bytes == null) {
+            if (!slot.pages.complete) {
                 if (age > 80) { it.remove(); defer(k) }
                 continue
             }
             it.remove()
             if (Store.hasEpoch() && k.epoch != Store.currentEpoch()) continue
             try {
-                Store.publish(k, FlowWire.decode(level.registryAccess(), k, bytes))
+                Store.publish(k, FlowWire.decodePages(level.registryAccess(), k, slot.pages))
                 applied[k] = slot.revision
                 retry.remove(k)
             } catch (bad: RuntimeException) {

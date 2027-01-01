@@ -1,5 +1,6 @@
 package net.omori_sunny.create_waterparked.content.attachment
 
+import net.omori_sunny.create_waterparked.feedback.ParkFeedback
 import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock
 import com.simibubi.create.foundation.block.IBE
 import net.minecraft.core.BlockPos
@@ -21,14 +22,29 @@ import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.shapes.CollisionContext
 import net.minecraft.world.phys.shapes.Shapes
 import net.minecraft.world.phys.shapes.VoxelShape
+import net.omori_sunny.create_waterparked.content.attachment.station.Instrument
+import net.omori_sunny.create_waterparked.content.attachment.refill.RefillSize
+import net.omori_sunny.create_waterparked.content.attachment.portal.SlidePortal
+import net.omori_sunny.create_waterparked.content.attachment.station.RideStation
 
 // what rotation means is up to the attachment type
-class SlideAttachmentBlock(
+open class SlideAttachmentBlock(
     properties: Properties,
     private val typeRef: () -> SlideAttachmentType
 ) : RotatedPillarKineticBlock(properties), IBE<SlideAttachmentBlockEntity> {
 
+    init {
+        // The first value of a BooleanProperty can be true. Placing an unbound hub
+        // must never emit a one-tick pulse into the machinery beside it.
+        registerDefaultState(defaultBlockState().setValue(POWERED, false))
+    }
+
     fun type(): SlideAttachmentType = typeRef()
+
+    internal val instrument: Instrument? by lazy {
+        val id = type().id
+        if (id.namespace == net.omori_sunny.create_waterparked.CreateWaterparked.ID) Instrument.byId(id.path) else null
+    }
 
     override fun getBlockEntityClass(): Class<SlideAttachmentBlockEntity> =
         SlideAttachmentBlockEntity::class.java
@@ -70,7 +86,11 @@ class SlideAttachmentBlock(
                     !com.simibubi.create.AllItems.WRENCH.isIn(stack))) {
                 if (!level.isClientSide) {
                     if (stack.isEmpty) port.take(player) else {
-                        val rest = port.receive(stack, false) ?: return ItemInteractionResult.FAIL
+                        val rest = port.receive(stack, false) ?: run {
+                            ParkFeedback.error(player)
+                            return ItemInteractionResult.FAIL
+                        }
+                        if (rest.count == stack.count) ParkFeedback.error(player)
                         if (!player.isCreative) stack.shrink(stack.count - rest.count)
                     }
                 }
@@ -119,6 +139,17 @@ class SlideAttachmentBlock(
         hitResult: BlockHitResult
     ): InteractionResult {
         val be = level.getBlockEntity(pos) as? SlideAttachmentBlockEntity ?: return InteractionResult.PASS
+        if (player.mainHandItem.isEmpty && player.offhandItem.isEmpty) {
+            val attachment = be.attachment()
+            if (attachment !is RideStation && attachment !is SlidePortal) return InteractionResult.PASS
+            if (player.isSpectator || !player.isAlive || !player.mayBuild() || !level.mayInteract(player, pos))
+                return InteractionResult.FAIL
+            if (level is net.minecraft.server.level.ServerLevel) when (attachment) {
+                is SlidePortal -> attachment.adjust(level,be,player)
+                is RideStation -> attachment.adjust(level,be,player)
+            }
+            return InteractionResult.sidedSuccess(level.isClientSide)
+        }
         if (player.isShiftKeyDown || !be.hasCustomMaterial() || !com.simibubi.create.AllItems.WRENCH.isIn(player.mainHandItem)) return InteractionResult.PASS
         if (level.isClientSide) return InteractionResult.SUCCESS
         val returned = be.resetAttachmentMaterial()
@@ -136,6 +167,14 @@ class SlideAttachmentBlock(
     }
 
     override fun isSignalSource(state: BlockState): Boolean = true
+
+    override fun hasAnalogOutputSignal(state: BlockState) =
+        instrument != null && instrument != Instrument.BELL || RefillSize.byId(type().id.path) != null
+
+    override fun getAnalogOutputSignal(state: BlockState, level: Level, pos: BlockPos): Int {
+        val host = level.getBlockEntity(pos) as? SlideAttachmentBlockEntity ?: return 0
+        return (host.attachment() as? RideStation)?.comparator ?: 0
+    }
 
     override fun getSignal(state: BlockState, level: BlockGetter, pos: BlockPos, direction: Direction): Int =
         if (state.getValue(POWERED)) 15 else 0

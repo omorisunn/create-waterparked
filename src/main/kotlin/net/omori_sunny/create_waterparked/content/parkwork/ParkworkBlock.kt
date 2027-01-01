@@ -34,6 +34,7 @@ import net.minecraft.world.phys.shapes.VoxelShape
 import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.event.level.BlockEvent
 import net.neoforged.neoforge.fluids.FluidUtil
+import net.omori_sunny.create_waterparked.content.park.BeachBallItem
 
 internal fun BlockPos.plusCell(c: Cell) = offset(c.x,c.y,c.z)
 internal fun BlockGetter.machine(pos: BlockPos) = (getBlockEntity(pos) as? WorkHost)?.work
@@ -82,6 +83,8 @@ abstract class WorkPart(properties: Properties) : Block(properties), IWrenchable
             }
         }
         val root = if (expandable) level.spillAt(pos)?.root()?.pos ?: return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION else anchor(pos,state)
+        if (stack.item is BeachBallItem && !expandable && level.isLoaded(root) && level.machine(root)?.spec?.kind == WorkKind.BALL_SPOUT)
+            return BallFeeder.load(level,root,player,hand,stack,hit)
         if (stack.isEmpty || !level.isLoaded(root) || !player.mayBuild() || !level.mayInteract(player,root))
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION
         val work = level.machine(root) ?: return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION
@@ -103,9 +106,12 @@ abstract class WorkPart(properties: Properties) : Block(properties), IWrenchable
         val host = level.getBlockState(root)
         if (host.block !is ParkworkBlock) return InteractionResult.PASS
         if (!level.isClientSide) {
+            val fixture = host.block as? FixtureBlock
+            if (fixture != null && !fixture.clearToRotate(level,root,host,player)) return InteractionResult.FAIL
             if (host.block is FountainBlock) {
                 if (level.setBlockAndUpdate(root,FountainBlock.turn(host))) level.machine(root)?.resetJetPaths()
-            } else level.setBlockAndUpdate(root,host.rotate(Rotation.CLOCKWISE_90))
+            } else if (level.setBlockAndUpdate(root,host.rotate(Rotation.CLOCKWISE_90)) &&
+                (host.block as ParkworkBlock).spec.kind.fixture != null) level.machine(root)?.resetJetPaths()
             IWrenchable.playRotateSound(level,root)
         }
         return InteractionResult.sidedSuccess(level.isClientSide)
@@ -122,6 +128,12 @@ open class ParkworkBlock(val spec: WorkSpec, properties: Properties) : WorkPart(
         if (spec.isWheel) WheelEntity(pos,state) else ParkworkBlockEntity(pos,state)
 
     override fun <T : BlockEntity> getTicker(level: Level, state: BlockState, type: BlockEntityType<T>): BlockEntityTicker<T>? {
+        if (level.isClientSide && spec.kind == WorkKind.BUBBLE_LIFT) return BlockEntityTicker { world,_,_,be ->
+            if (!be.isRemoved && be is WorkHost) with(be.work) { bubble?.client(world,facing,ends,displayRpm) }
+        }
+        if (level.isClientSide && spec.kind == WorkKind.WHIRLPOOL_JET) return BlockEntityTicker { world,_,_,be ->
+            if (!be.isRemoved && be is WorkHost) with(be.work) { whirlpool?.pulse(world,facing,spec.jets,ends) }
+        }
         if (level.isClientSide && !spec.isWheel) return null
         return BlockEntityTicker { world,_,_,be ->
             if (be is WheelEntity) be.tick()
@@ -129,8 +141,9 @@ open class ParkworkBlock(val spec: WorkSpec, properties: Properties) : WorkPart(
         }
     }
 
+    internal open val frame get() = ParkworkRegistry.proxy.get()
     private val shell by lazy {
-        spec.cells.filter { it != Cell.ORIGIN && !spec.expandable }.associateWith { ParkworkRegistry.proxy.get().part(it,spec.size,spec.flume) }
+        spec.cells.filter { it != Cell.ORIGIN && !spec.expandable }.associateWith { frame.part(it,spec.size,spec.flume) }
     }
     override fun getStateForPlacement(context: BlockPlaceContext): BlockState? {
         val world = context.level
@@ -140,12 +153,21 @@ open class ParkworkBlock(val spec: WorkSpec, properties: Properties) : WorkPart(
             if (!SpillwayTransaction.canPlace(context,SpillwayLayout(spec.size,kind=spec.kind).oriented(face.turn),face)) return null
             return defaultBlockState().setValue(FACING,face)
         }
+        // Pool-wall paddles and floor diffusers fit in plain still water.
+        // Do not clear seagrass, bubble columns or waterlogged blocks.
+        val submerged = spec.kind == WorkKind.WAVE_MAKER || spec.kind == WorkKind.BUBBLE_LIFT
+        fun blocked(state: BlockState) = when {
+            state.isAir -> false
+            submerged && state.`is`(Blocks.WATER) && state.fluidState.isSource -> false
+            else -> spec.kind == WorkKind.BUBBLE_LIFT || !state.fluidState.isEmpty
+        }
+        if (submerged && (!world.isLoaded(context.clickedPos) || blocked(world.getBlockState(context.clickedPos)))) return null
         for ((cell,part) in shell) {
             val p = context.clickedPos.plusCell(cell)
             if (!world.isLoaded(p) || world.isOutsideBuildHeight(p) || !world.worldBorder.isWithinBounds(p)) return null
             if (player != null && (!world.mayInteract(player,p) || !player.mayUseItemAt(p,context.clickedFace,context.itemInHand))) return null
             val old = world.getBlockState(p)
-            if (old.hasBlockEntity() || !old.canBeReplaced() || !old.fluidState.isEmpty ||
+            if (old.hasBlockEntity() || !old.canBeReplaced() || blocked(old) ||
                 !world.isUnobstructed(part,p,CollisionContext.empty())) return null
         }
         return defaultBlockState().setValue(FACING,context.horizontalDirection.opposite)
@@ -190,7 +212,7 @@ class WheelBlock(spec: WorkSpec, properties: Properties) : ParkworkBlock(spec,pr
     override fun hasShaftTowards(world: LevelReader, pos: BlockPos, state: BlockState, face: Direction) = face == Direction.DOWN
 }
 
-class ParkworkProxyBlock(properties: Properties) : WorkPart(properties), IProxyHoveringInformation {
+open class ParkworkProxyBlock(properties: Properties) : WorkPart(properties), IProxyHoveringInformation {
     init { registerDefaultState(defaultBlockState().setValue(FLUME,false)) }
     companion object {
         private val INDEX = IntegerProperty.create("cell",0,17)

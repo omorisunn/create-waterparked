@@ -1,0 +1,7 @@
+{
+  "parent": "create_waterparked:block/terrace/awning",
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "cloth": "create_waterparked:block/pool/terrace/awning_red"
+  }
+}

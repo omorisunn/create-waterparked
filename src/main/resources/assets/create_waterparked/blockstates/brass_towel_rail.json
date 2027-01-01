@@ -1,0 +1,36 @@
+{
+  "variants": {
+    "facing=north,folded=false": {
+      "model": "create_waterparked:block/cabana/towel_long",
+      "y": 0
+    },
+    "facing=east,folded=false": {
+      "model": "create_waterparked:block/cabana/towel_long",
+      "y": 90
+    },
+    "facing=south,folded=false": {
+      "model": "create_waterparked:block/cabana/towel_long",
+      "y": 180
+    },
+    "facing=west,folded=false": {
+      "model": "create_waterparked:block/cabana/towel_long",
+      "y": 270
+    },
+    "facing=north,folded=true": {
+      "model": "create_waterparked:block/cabana/towel_folded",
+      "y": 0
+    },
+    "facing=east,folded=true": {
+      "model": "create_waterparked:block/cabana/towel_folded",
+      "y": 90
+    },
+    "facing=south,folded=true": {
+      "model": "create_waterparked:block/cabana/towel_folded",
+      "y": 180
+    },
+    "facing=west,folded=true": {
+      "model": "create_waterparked:block/cabana/towel_folded",
+      "y": 270
+    }
+  }
+}

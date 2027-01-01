@@ -1,0 +1,35 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:composite",
+  "textures": {
+    "particle": "create:block/industrial_iron_block"
+  },
+  "children": {
+    "housing": {
+      "parent": "create_waterparked:block/instrument/passage_divider"
+    },
+    "axle": {
+      "parent": "create_waterparked:block/instrument/axle"
+    },
+    "tens": {
+      "parent": "create_waterparked:block/instrument/passage_divider_tens"
+    },
+    "units": {
+      "parent": "create_waterparked:block/instrument/passage_divider_units"
+    }
+  },
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "scale": [
+        0.65,
+        0.65,
+        0.65
+      ]
+    }
+  }
+}

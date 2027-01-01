@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    " G ",
+    "BSB",
+    "TCT"
+  ],
+  "key": {
+    "G": {
+      "item": "minecraft:glass"
+    },
+    "B": {
+      "item": "create:brass_sheet"
+    },
+    "S": {
+      "item": "create:mechanical_saw"
+    },
+    "T": {
+      "item": "create_waterparked:cyan_pool_tiles"
+    },
+    "C": {
+      "item": "create:shaft"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_ice_shaver",
+    "count": 1
+  }
+}

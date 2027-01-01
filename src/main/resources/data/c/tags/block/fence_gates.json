@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    "create_waterparked:brass_turnstile",
+    "create_waterparked:brass_swing_gate"
+  ]
+}

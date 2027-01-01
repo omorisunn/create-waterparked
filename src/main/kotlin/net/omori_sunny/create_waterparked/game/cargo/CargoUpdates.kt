@@ -10,9 +10,15 @@ import net.omori_sunny.create_waterparked.network.SlideCargoPayloads
 import java.util.WeakHashMap
 
 internal object CargoUpdates {
-    private data class Known(val edge: SlideEdgeKey, val count: Int, val moving: Boolean)
+    private class Known(val edge: SlideEdgeKey, val rev: Long, val count: Int, val projection: CargoProjection)
     private val observers = WeakHashMap<ServerPlayer, MutableMap<Long, Known>>()
     fun clear() = observers.clear()
+    fun unload(space: FlowSpaceKey.Main) {
+        observers.entries.removeIf { (_, known) ->
+            known.values.removeIf { it.edge.space == space }
+            known.isEmpty()
+        }
+    }
 
     fun send(level: ServerLevel, space: FlowSpaceKey.Main, parcels: Collection<Parcel>) {
         for (player in level.players()) {
@@ -23,12 +29,15 @@ internal object CargoUpdates {
                 if (player.distanceToSqr(p.lastSafe) > 96 * 96 || p.orphan) continue
                 gone.remove(p.id)
                 val old = known[p.id]
-                val state = Known(p.edge, p.stack.count, p.moving)
-                if (state == old && (level.gameTime + p.id) % 10 != 0L) continue
-                val full = old == null || old.count != state.count || old.edge.space != space || (level.gameTime + p.id) % 100 == 0L
-                known[p.id] = state
+                val rev = ServerFlowViews.field(p.edge)?.geometryRev ?: -1L
+                val tick = level.gameTime
+                if (old != null && old.count == p.stack.count && old.projection.moving == p.moving &&
+                    old.edge == p.edge && old.edge.primaryDirection == p.edge.primaryDirection && old.rev == rev &&
+                    (tick + p.id) % 10 != 0L && (!p.moving || !old.projection.diverges(tick, p.lastSafe))) continue
+                val full = old == null || old.count != p.stack.count || old.edge.space != space || (tick + p.id) % 100 == 0L
+                known[p.id] = Known(p.edge, rev, p.stack.count, CargoProjection(tick, p.lastSafe, p.moving, old?.projection))
                 changes += SlideCargoPayloads.Change(p.id, SlideCargoPayloads.State(p.edge,
-                    ServerFlowViews.field(p.edge)?.geometryRev ?: -1L, p.s, if (p.moving) p.v else 0.0, p.spin, p.lastSafe,
+                    rev, p.s, if (p.moving) p.v else 0.0, p.spin, p.lastSafe,
                     if (full) ItemStack(p.stack.item, p.stack.count).also { icon ->
                         p.stack.get(DataComponents.CUSTOM_MODEL_DATA)?.let { icon.set(DataComponents.CUSTOM_MODEL_DATA, it) }
                         p.stack.get(DataComponents.DYED_COLOR)?.let { icon.set(DataComponents.DYED_COLOR, it) }

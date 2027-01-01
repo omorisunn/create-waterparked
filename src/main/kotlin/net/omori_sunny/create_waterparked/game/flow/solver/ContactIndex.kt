@@ -1,5 +1,6 @@
 package net.omori_sunny.create_waterparked.game.flow.solver
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.Vec3
 import net.minecraft.world.phys.AABB
@@ -116,6 +117,7 @@ internal class JetIndex(fields: Collection<SlideSurfaceField>,geometry: Map<Slid
         for (v in exit.flight) box = box.minmax(AABB(v.position,v.position))
         Jet(box.inflate(reach+1),exit,reach,ribbon)
     } }
+    val isEmpty get() = jets.isEmpty()
     fun nearby(consume: (AABB)->Unit) { for (jet in jets) consume(jet.box.inflate(5.0)) }
     fun at(p: Vec3,radius: Double): SlideFluidSpec? {
         for ((box,exit,r,ribbon) in jets) {
@@ -137,30 +139,89 @@ internal class JetIndex(fields: Collection<SlideSurfaceField>,geometry: Map<Slid
     }
 }
 
-/** One hash per published space. All overlapping bends are tested; the nearest dry axis cannot hide a wet one. */
+/** One index per published space. A dry bend cannot hide a wet one at the same position. */
 internal class ContactIndex(geometry: Map<SlideEdgeKey,FrozenEdge>,fields: Map<SlideEdgeKey,SlideSurfaceField>) {
-    private data class Segment(val edge: FrozenEdge,val field: SlideSurfaceField,val i: Int)
-    private val cells = HashMap<Long,MutableList<Segment>>()
-    private val bounds = HashMap<Long,AABB>()
-    private fun cell(x: Double) = floor(x/8.0).toInt()
-    init {
-        for ((key,field) in fields) {
-            if (field.wetSpans.isEmpty()) continue
-            val edge = geometry.getValue(key)
-            for (i in 1..edge.frames.lastIndex) {
-                if (field.wetSpans.none { it.s0 < edge.arc[i] && it.s1 > edge.arc[i-1] }) continue
-                val a = edge.frames[i-1]; val b = edge.frames[i]
-                val r = max(a.radius*a.maxMultiplier,b.radius*b.maxMultiplier)+1.5
-                val c = a.center.lerp(b.center,.5)
-                val key = BlockPos.asLong(floor(c.x/32).toInt(),floor(c.y/32).toInt(),floor(c.z/32).toInt())
-                val box = AABB(a.center,b.center).inflate(r+5)
-                bounds[key] = bounds[key]?.minmax(box) ?: box
-                val seg = Segment(edge,field,i)
-                for (x in cell(c.x-r)..cell(c.x+r)) for (y in cell(c.y-r)..cell(c.y+r)) for (z in cell(c.z-r)..cell(c.z+r))
-                    cells.getOrPut(BlockPos.asLong(x,y,z)) { ArrayList() }.add(seg)
+    private companion object { const val PROJECTION_MARGIN = .025 }
+
+    private class Segment(val edge: FrozenEdge, val field: SlideSurfaceField, val i: Int, val order: Int) {
+        val start = edge.frames[i - 1].center
+        val delta = edge.frames[i].center.subtract(start)
+        val lengthSquared = delta.lengthSqr()
+    }
+    // Normal troughs stay in eight-block cells. Put an exceptionally broad or
+    // long segment in just one coarser grid so no segment fills more than 4³ bins.
+    private class Grid(private val width: Double) {
+        private val cells = Long2ObjectOpenHashMap<MutableList<Segment>>()
+        var larger: Grid? = null
+            private set
+
+        private fun cell(x: Double) = floor(x / width).toInt()
+
+        fun add(box: AABB, segment: Segment) {
+            if (maxOf(box.xsize, box.ysize, box.zsize) > 3 * width) {
+                val next = larger ?: Grid(width * 4).also { larger = it }
+                next.add(box, segment)
+                return
+            }
+            val x0 = cell(box.minX); val x1 = cell(box.maxX)
+            val y0 = cell(box.minY); val y1 = cell(box.maxY)
+            val z0 = cell(box.minZ); val z1 = cell(box.maxZ)
+            for (x in x0..x1) for (y in y0..y1) for (z in z0..z1) {
+                val key = BlockPos.asLong(x,y,z)
+                val bin = cells.get(key) ?: ArrayList<Segment>(4).also { cells.put(key, it) }
+                bin.add(segment)
             }
         }
+
+        /** Drop empty levels before publication, including an unused fine grid. */
+        fun compact(): Grid? {
+            larger = larger?.compact()
+            return if (cells.isEmpty()) larger else this
+        }
+
+        fun candidates(p: Vec3): List<Segment>? = cells.get(BlockPos.asLong(cell(p.x), cell(p.y), cell(p.z)))
     }
+
+    private val grid: Grid?
+    private val bounds = HashMap<Long,AABB>()
+
+    init {
+        var first: Grid? = null
+        var order = 0
+        for ((key,field) in fields) {
+            val spans = field.wetSpans
+            if (spans.isEmpty()) continue
+            val root = first ?: Grid(8.0).also { first = it }
+            val edge = geometry.getValue(key)
+            var run = 0
+            var lastFrame = -1
+            var lastMultiplier = 1f
+            // The spans are non-overlapping and sorted, and arc distances strictly
+            // increase. Skip past dry breaks without rescanning earlier runs.
+            for (i in 1..edge.frames.lastIndex) {
+                while (run < spans.size && spans[run].s1 <= edge.arc[i-1]) run++
+                if (run == spans.size) break
+                if (spans[run].s0 >= edge.arc[i]) continue
+                val a = edge.frames[i-1]; val b = edge.frames[i]
+                val ma = if (lastFrame == i - 1) lastMultiplier else a.maxMultiplier
+                lastFrame = i
+                lastMultiplier = b.maxMultiplier
+                val r = sweptWallRadius(a,b,ma,lastMultiplier) + 1.5
+                val c = a.center.lerp(b.center,.5)
+                val group = BlockPos.asLong(floor(c.x/32).toInt(),floor(c.y/32).toInt(),floor(c.z/32).toInt())
+                // Include both endpoints and the projection tolerance accepted by at().
+                val seg = Segment(edge, field, i, order++)
+                val delta = seg.delta
+                val swept = AABB(a.center, b.center).inflate(r + abs(delta.x) * PROJECTION_MARGIN,
+                    r + abs(delta.y) * PROJECTION_MARGIN, r + abs(delta.z) * PROJECTION_MARGIN)
+                val box = swept.inflate(5.0)
+                bounds[group] = bounds[group]?.minmax(box) ?: box
+                root.add(swept, seg)
+            }
+        }
+        grid = first?.compact()
+    }
+    val isEmpty get() = grid == null
     fun nearby(access: SlideSpaceAccess,consume: (AABB) -> Unit) {
         for (box in bounds.values) {
             if (access is MainSlideSpaceAccess) { consume(box); continue }
@@ -173,22 +234,40 @@ internal class ContactIndex(geometry: Map<SlideEdgeKey,FrozenEdge>,fields: Map<S
         }
     }
     fun at(p: Vec3,radius: Double): FilmContact? {
-        val candidates = cells[BlockPos.asLong(cell(p.x),cell(p.y),cell(p.z))] ?: return null
         var nearest: FilmContact? = null
-        for ((edge,field,i) in candidates) {
-            val a = edge.frames[i-1]; val b = edge.frames[i]
-            val delta = b.center.subtract(a.center)
-            val t = p.subtract(a.center).dot(delta)/delta.lengthSqr()
-            if (t !in -.025..1.025) continue
-            val s = edge.arc[i-1] + (edge.arc[i]-edge.arc[i-1])*t.coerceIn(.0,1.0)
-            val span = field.sample(s) ?: continue
-            val section = SurfaceProfileBuilder.interpolate(span,s) ?: continue
-            val f = edge.frame(s)
-            val v = p.subtract(f.center)
-            val x = FilmGeometry.fraction(edge,f,section,v,radius) ?: continue
-            val sample = SurfaceProfileBuilder.surface(edge,field,s,x) ?: continue
-            val depth = FilmGeometry.depth(p,radius,sample.surface,sample.bottom,sample.normal) ?: continue
-            if (depth > (nearest?.depth ?: -1.0)) nearest = FilmContact(sample.surface,sample.tangent,sample.signedV,sample.fluid,depth)
+        var first = Int.MAX_VALUE
+        var current: Grid? = grid
+        while (current != null) {
+            val candidates = current.candidates(p)
+            current = current.larger
+            if (candidates == null) continue
+            for (n in candidates.indices) {
+                val segment = candidates[n]
+                val i = segment.i
+                val edge = segment.edge
+                val field = segment.field
+                val a = segment.start
+                val d = segment.delta
+                val t = ((p.x-a.x)*d.x + (p.y-a.y)*d.y + (p.z-a.z)*d.z) / segment.lengthSquared
+                if (t !in -PROJECTION_MARGIN..(1.0 + PROJECTION_MARGIN)) continue
+                val s = edge.arc[i-1] + (edge.arc[i]-edge.arc[i-1])*t.coerceIn(.0,1.0)
+                val span = field.sample(s) ?: continue
+                val section = SurfaceProfileBuilder.interpolate(span,s) ?: continue
+                // A body probe needs one point, not the left and right rim samples.
+                // Retain the same junction blend and frame used by the renderer.
+                val row = SurfaceProfileBuilder.SurfaceRow(edge, field, span, section)
+                val f = row.frame
+                val x = FilmGeometry.fraction(edge, f, section, p.subtract(f.center), radius) ?: continue
+                if (x !in .0..1.0) continue
+                val sample = row.at(x)
+                val depth = FilmGeometry.depth(p, radius, sample.surface, sample.bottom, sample.normal) ?: continue
+                // Grids can be visited in a different order from insertion. Retain
+                // the original tie break for coincident films with different fluids.
+                if (nearest == null || depth > nearest.depth || depth == nearest.depth && segment.order < first) {
+                    nearest = FilmContact(sample.surface, f.tangent, section.speed * span.flowSign, span.fluid, depth)
+                    first = segment.order
+                }
+            }
         }
         return nearest
     }

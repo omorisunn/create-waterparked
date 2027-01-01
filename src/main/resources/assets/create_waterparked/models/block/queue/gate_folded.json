@@ -1,0 +1,368 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "crest": "create_waterparked:block/pool/queue/sunrise",
+    "foot": "create:block/industrial_iron_block",
+    "metal": "create:block/brass_block",
+    "post": "create_waterparked:block/pool/queue/post",
+    "particle": "#metal"
+  },
+  "elements": [
+    {
+      "name": "gate post",
+      "from": [
+        0,
+        0,
+        5.5
+      ],
+      "to": [
+        3,
+        16,
+        10.5
+      ],
+      "faces": {
+        "east": {
+          "texture": "#post",
+          "uv": [
+            5,
+            0,
+            10.0,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#post",
+          "uv": [
+            5,
+            0,
+            10.0,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#metal",
+          "uv": [
+            6.5,
+            5.5,
+            9.5,
+            10.5
+          ]
+        },
+        "down": {
+          "texture": "#foot",
+          "uv": [
+            6.5,
+            5.5,
+            9.5,
+            10.5
+          ],
+          "cullface": "down"
+        }
+      }
+    },
+    {
+      "name": "gate face",
+      "from": [
+        0,
+        0,
+        5.5
+      ],
+      "to": [
+        3,
+        12,
+        10.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#post",
+          "uv": [
+            0,
+            0,
+            3,
+            12
+          ]
+        },
+        "south": {
+          "texture": "#post",
+          "uv": [
+            0,
+            0,
+            3,
+            12
+          ]
+        }
+      }
+    },
+    {
+      "name": "cap",
+      "from": [
+        0,
+        15,
+        5.5
+      ],
+      "to": [
+        3,
+        16,
+        10.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#metal",
+          "uv": [
+            6.5,
+            7.5,
+            9.5,
+            8.5
+          ]
+        },
+        "south": {
+          "texture": "#metal",
+          "uv": [
+            6.5,
+            7.5,
+            9.5,
+            8.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "folded leaf",
+      "from": [
+        0.5,
+        4,
+        1.5
+      ],
+      "to": [
+        2.5,
+        13,
+        6.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#foot",
+          "uv": [
+            7.0,
+            3.5,
+            9.0,
+            12.5
+          ]
+        },
+        "east": {
+          "texture": "#crest",
+          "uv": [
+            3,
+            0,
+            8.0,
+            9
+          ]
+        },
+        "west": {
+          "texture": "#crest",
+          "uv": [
+            8,
+            0,
+            13.0,
+            9
+          ]
+        },
+        "up": {
+          "texture": "#foot",
+          "uv": [
+            7.0,
+            5.5,
+            9.0,
+            10.5
+          ]
+        },
+        "down": {
+          "texture": "#foot",
+          "uv": [
+            7.0,
+            5.5,
+            9.0,
+            10.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "gate post",
+      "from": [
+        13,
+        0,
+        5.5
+      ],
+      "to": [
+        16,
+        16,
+        10.5
+      ],
+      "faces": {
+        "east": {
+          "texture": "#post",
+          "uv": [
+            5,
+            0,
+            10.0,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#post",
+          "uv": [
+            5,
+            0,
+            10.0,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#metal",
+          "uv": [
+            6.5,
+            5.5,
+            9.5,
+            10.5
+          ]
+        },
+        "down": {
+          "texture": "#foot",
+          "uv": [
+            6.5,
+            5.5,
+            9.5,
+            10.5
+          ],
+          "cullface": "down"
+        }
+      }
+    },
+    {
+      "name": "gate face",
+      "from": [
+        13,
+        0,
+        5.5
+      ],
+      "to": [
+        16,
+        12,
+        10.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#post",
+          "uv": [
+            0,
+            0,
+            3,
+            12
+          ]
+        },
+        "south": {
+          "texture": "#post",
+          "uv": [
+            0,
+            0,
+            3,
+            12
+          ]
+        }
+      }
+    },
+    {
+      "name": "cap",
+      "from": [
+        13,
+        15,
+        5.5
+      ],
+      "to": [
+        16,
+        16,
+        10.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#metal",
+          "uv": [
+            6.5,
+            7.5,
+            9.5,
+            8.5
+          ]
+        },
+        "south": {
+          "texture": "#metal",
+          "uv": [
+            6.5,
+            7.5,
+            9.5,
+            8.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "folded leaf",
+      "from": [
+        13.5,
+        4,
+        1.5
+      ],
+      "to": [
+        15.5,
+        13,
+        6.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#foot",
+          "uv": [
+            7.0,
+            3.5,
+            9.0,
+            12.5
+          ]
+        },
+        "east": {
+          "texture": "#crest",
+          "uv": [
+            3,
+            0,
+            8.0,
+            9
+          ]
+        },
+        "west": {
+          "texture": "#crest",
+          "uv": [
+            8,
+            0,
+            13.0,
+            9
+          ]
+        },
+        "up": {
+          "texture": "#foot",
+          "uv": [
+            7.0,
+            5.5,
+            9.0,
+            10.5
+          ]
+        },
+        "down": {
+          "texture": "#foot",
+          "uv": [
+            7.0,
+            5.5,
+            9.0,
+            10.5
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_source": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#create_waterparked:changing_curtains"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_source"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "create_waterparked:red_changing_curtain_from_dyeing",
+      "create_waterparked:cyan_changing_curtain_from_dyeing",
+      "create_waterparked:yellow_changing_curtain_from_dyeing"
+    ]
+  }
+}

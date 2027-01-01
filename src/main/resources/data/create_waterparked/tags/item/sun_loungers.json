@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    "create_waterparked:red_sun_lounger",
+    "create_waterparked:cyan_sun_lounger",
+    "create_waterparked:yellow_sun_lounger"
+  ]
+}

@@ -1,5 +1,8 @@
 package net.omori_sunny.create_waterparked
 
+import net.omori_sunny.create_waterparked.content.current.CurrentFlow
+import net.omori_sunny.create_waterparked.content.dock.BrassRaftDockBlockEntity
+import net.omori_sunny.create_waterparked.content.food.BrassIceShaverBlockEntity
 import com.simibubi.create.api.stress.BlockStressValues
 import net.omori_sunny.create_waterparked.client.CreateWaterparkedClient
 import net.minecraft.server.level.ServerPlayer
@@ -12,9 +15,12 @@ import net.neoforged.neoforge.server.ServerLifecycleHooks
 import net.omori_sunny.create_waterparked.compat.ragdoll.RagdollSlideCompat
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentManager
 import net.omori_sunny.create_waterparked.content.attachment.logistics.SlideLogistics
+import net.omori_sunny.create_waterparked.content.attachment.refill.RefillPipe
+import net.omori_sunny.create_waterparked.game.ServerLevelResources
 import net.omori_sunny.create_waterparked.game.cargo.SlideCargoServer
 import net.omori_sunny.create_waterparked.game.water.ServerWaterSimulation
 import net.omori_sunny.create_waterparked.network.flow.FlowNetwork
+import net.omori_sunny.create_waterparked.network.flow.FlowWire
 import net.omori_sunny.create_waterparked.config.ModClientConfig
 import net.omori_sunny.create_waterparked.config.ModConfig
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentTypes
@@ -31,8 +37,12 @@ import net.omori_sunny.create_waterparked.content.registry.ModMenus
 import net.omori_sunny.create_waterparked.content.registry.ModParticles
 import net.omori_sunny.create_waterparked.content.registry.ModSounds
 import net.omori_sunny.create_waterparked.content.registry.CoasterCreativeTabIntegration
+import net.omori_sunny.create_waterparked.content.registry.LegacyPoolBlocks
 import net.omori_sunny.create_waterparked.content.raft.ModRecipeSerializers
 import net.omori_sunny.create_waterparked.content.raft.InflatableBoat1x2Entity
+import net.omori_sunny.create_waterparked.content.pool.BrassParasolStandBlockEntity
+import net.omori_sunny.create_waterparked.content.pool.HoopContacts
+import net.omori_sunny.create_waterparked.content.pool.BrassRinseShowerBlockEntity
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlockEntity
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorInteraction
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSupportInteraction
@@ -63,9 +73,12 @@ object CreateWaterparked {
     private var flowFxHandle: AutoCloseable? = null
 
     init {
+        LegacyPoolBlocks.registerAliases()
+        NeoForge.EVENT_BUS.addListener(LegacyPoolBlocks::onChunkRead)
         ModBlocks.REGISTRY.register(MOD_BUS)
         ModBlockEntities.REGISTRY.register(MOD_BUS)
         ModItems.REGISTRY.register(MOD_BUS)
+        CurrentFlow.REGISTRY.register(MOD_BUS)
         MicroRegistry.register(MOD_BUS)
         net.omori_sunny.create_waterparked.content.pump.CreativePumpRegistry.register(MOD_BUS)
         net.omori_sunny.create_waterparked.content.parkwork.ParkworkRegistry.register(MOD_BUS, NeoForge.EVENT_BUS)
@@ -76,6 +89,7 @@ object CreateWaterparked {
         ModEntityTypes.REGISTRY.register(MOD_BUS)
         ModRecipeSerializers.REGISTRY.register(MOD_BUS)
         ModDataComponents.REGISTRY.register(MOD_BUS)
+        HoopContacts.REGISTRY.register(MOD_BUS)
         ModMenus.REGISTRY.register(MOD_BUS)
         ModSounds.REGISTRY.register(MOD_BUS)
         ModParticles.REGISTRY.register(MOD_BUS)
@@ -89,6 +103,8 @@ object CreateWaterparked {
         MOD_BUS.addListener(CreateWaterparkedDataGen::gatherData)
 
         NeoForge.EVENT_BUS.addListener(PlayerSlideController::onServerTick)
+        NeoForge.EVENT_BUS.addListener(ServerLevelResources::onUnload)
+        NeoForge.EVENT_BUS.addListener(CurrentFlow::onTick)
         NeoForge.EVENT_BUS.addListener<net.neoforged.neoforge.event.tick.LevelTickEvent.Post> { event ->
             (event.level as? net.minecraft.server.level.ServerLevel)?.let(
                 net.omori_sunny.create_waterparked.content.parkwork.SpillwayRows::tick
@@ -99,6 +115,9 @@ object CreateWaterparked {
         NeoForge.EVENT_BUS.addListener(
             net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentManager::onServerTick
         )
+        NeoForge.EVENT_BUS.addListener<net.neoforged.neoforge.event.tick.ServerTickEvent.Pre> { event ->
+            RagdollSlideCompat.refresh(event.server)
+        }
         NeoForge.EVENT_BUS.addListener<ServerStartingEvent> { event ->
             flowFxHandle = FlowNetwork.installFx()
             SlideCargoServer.start(event.server, ServerWaterSimulation::epochFor, ServerWaterSimulation::arcAt)
@@ -109,12 +128,14 @@ object CreateWaterparked {
         }
         NeoForge.EVENT_BUS.addListener<ServerStoppedEvent> { event ->
             RagdollSlideCompat.stop(event.server)
+            PlayerSlideController.clear()
             SlideCargoServer.stop()
             SlideAttachmentManager.clear()
             try {
                 flowFxHandle?.close()
             } finally {
                 flowFxHandle = null
+                FlowWire.releaseScratch()
                 ServerWaterSimulation.clear()
             }
         }
@@ -126,6 +147,10 @@ object CreateWaterparked {
             WaterslideAnchorInteraction::onRightClickBlock
         )
         MOD_BUS.addListener(WaterslideAnchorBlockEntity::registerCapabilities)
+        MOD_BUS.addListener(BrassRinseShowerBlockEntity::registerCapabilities)
+        MOD_BUS.addListener(RefillPipe::register)
+        MOD_BUS.addListener(BrassIceShaverBlockEntity::registerCapabilities)
+        MOD_BUS.addListener(BrassRaftDockBlockEntity::registerCapabilities)
         MOD_BUS.addListener(
             net.omori_sunny.create_waterparked.content.roller.RollerConveyorBlockEntity::registerItemCapability
         )
@@ -172,6 +197,11 @@ object CreateWaterparked {
         LOGGER.info("Create Waterparked loaded.")
         registerStressValues()
         ModDisplaySources.bindToBlocks()
+        BrassParasolStandBlockEntity.registerSchematicProcessor()
+        BrassRinseShowerBlockEntity.registerSchematicProcessor()
+        RefillPipe.schematicProcessors()
+        BrassIceShaverBlockEntity.registerSchematicProcessor()
+        BrassRaftDockBlockEntity.registerSchematicProcessor()
         WaterslideContraptionIntegration.register()
         WaterparkedCommands.register()
     }
@@ -188,6 +218,14 @@ object CreateWaterparked {
             )
             LOGGER.debug("Stress impact {} x RPM for {}", type.stressImpact, type.id)
         }
+        BlockStressValues.IMPACTS.register(
+            ModBlocks.BRASS_ICE_SHAVER.get(),
+            java.util.function.DoubleSupplier { ModConfig.iceShaverStressImpact() }
+        )
+        BlockStressValues.IMPACTS.register(
+            ModBlocks.BRASS_CURRENT_JET.get(),
+            java.util.function.DoubleSupplier { ModConfig.currentJetStressImpact() }
+        )
         BlockStressValues.IMPACTS.register(
             ModBlocks.ROLLER_CONVEYOR,
             java.util.function.DoubleSupplier { ModConfig.rollerConveyorStressImpact() }

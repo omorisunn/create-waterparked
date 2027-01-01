@@ -1,6 +1,7 @@
 package net.omori_sunny.create_waterparked.game
 
 import com.simibubi.create.content.trains.track.BezierConnection
+import dev.silvergold.simulatedcoasters.track.CoasterPeerCurveHandleLengths
 import dev.silvergold.simulatedcoasters.track.CoasterBezierRailFrames
 import dev.silvergold.simulatedcoasters.track.CoasterOpenEndExtension
 import dev.silvergold.simulatedcoasters.track.anchor.CoasterAnchorpointBlockEntity
@@ -13,6 +14,7 @@ import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorLay
 import net.omori_sunny.create_waterparked.game.physics.SlideSpaceAccess
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.util.Mth
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
@@ -22,6 +24,7 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 object SlideCurveGeometry {
 
@@ -54,6 +57,85 @@ object SlideCurveGeometry {
 
     fun sectorConfig(access: SlideSpaceAccess, anchor: BlockPos, peer: BlockPos): WaterslideSectorConfig? =
         (access.getBlockEntity(anchor) as? WaterslideAnchorBlockEntity)?.sectorConfigFor(peer)
+
+    @JvmStatic
+    fun unitTangentAt(curve: BezierConnection, t: Float): Vec3 =
+        cubicTangent(curve.starts.first, CoasterPeerCurveHandleLengths.controlPointWorld(curve, 0),
+            CoasterPeerCurveHandleLengths.controlPointWorld(curve, 1), curve.starts.second, t)
+
+    /** Snapshot the editable end handles once when sampling a whole tube.
+     * Do not keep this across frames or edits. */
+    internal class TangentSampler(curve: BezierConnection) {
+        private val start = curve.starts.first
+        private val end = curve.starts.second
+        private val first = CoasterPeerCurveHandleLengths.controlPointWorld(curve, 0)
+        private val last = CoasterPeerCurveHandleLengths.controlPointWorld(curve, 1)
+
+        operator fun invoke(t: Float) = cubicTangent(start, first, last, end, t)
+
+        fun sameCurve(other: TangentSampler) = start == other.start && end == other.end &&
+            first == other.first && last == other.last
+    }
+
+    // Differentiate in local coordinates. Float weights applied to absolute positions can
+    // turn a straight slide sideways near the world border or in a remote sub-level plot.
+    internal fun cubicTangent(a: Vec3, b: Vec3, c: Vec3, d: Vec3, t: Float): Vec3 {
+        val u = t.toDouble()
+        val v = 1.0 - u
+        val first = 3.0 * v * v
+        val middle = 6.0 * u * v
+        val last = 3.0 * u * u
+        fun component(p: Double, q: Double, r: Double, s: Double) =
+            (q - p) * first + (r - q) * middle + (s - r) * last
+        val tangent = Vec3(component(a.x, b.x, c.x, d.x), component(a.y, b.y, c.y, d.y), component(a.z, b.z, c.z, d.z))
+        val length = tangent.lengthSqr()
+        return if (length < ZERO_EPS || !length.isFinite()) Vec3(.0, 1.0, .0) else tangent.scale(1.0 / sqrt(length))
+    }
+
+    /** Same piecewise cubic and orthonormal frame as waterslide_tube.vert.
+     * Keep the construction shared with placement and transport on the server. */
+    internal inline fun <T> tubeSection(
+        prevSpine: Vec3, currSpine: Vec3, prevTangent: Vec3, currTangent: Vec3,
+        prevLateral: Vec3, currLateral: Vec3, t: Float,
+        result: (Vec3, Vec3, Vec3, Vec3) -> T
+    ): T {
+        val td = t.toDouble()
+        val omt = 1.0 - td
+        val chord = currSpine.subtract(prevSpine)
+        val chordLen = chord.length()
+        val handle = chordLen / 3.0
+        val c0 = prevSpine
+        val c1 = prevSpine.add(prevTangent.scale(handle))
+        val c2 = currSpine.subtract(currTangent.scale(handle))
+        val c3 = currSpine
+        val spine = c0.scale(omt * omt * omt)
+            .add(c1.scale(3.0 * omt * omt * td))
+            .add(c2.scale(3.0 * omt * td * td))
+            .add(c3.scale(td * td * td))
+        val deriv = c1.subtract(c0).scale(3.0 * omt * omt)
+            .add(c2.subtract(c1).scale(6.0 * omt * td))
+            .add(c3.subtract(c2).scale(3.0 * td * td))
+        val dLenSq = deriv.lengthSqr()
+        val tangent = if (dLenSq > 1.0E-12) deriv.scale(1.0 / sqrt(dLenSq))
+        else if (chord.lengthSqr() > 1.0E-12) chord.normalize()
+        else Vec3(0.0, 0.0, 1.0)
+        val latLin = prevLateral.scale(omt).add(currLateral.scale(td))
+        val latPerp = latLin.subtract(tangent.scale(latLin.dot(tangent)))
+        val lateral = if (latPerp.lengthSqr() > 1.0E-12) latPerp.normalize()
+        else {
+            val fallback = if (abs(tangent.y) < 0.9) Vec3(0.0, 1.0, 0.0)
+            else Vec3(1.0, 0.0, 0.0)
+            fallback.subtract(tangent.scale(fallback.dot(tangent))).normalize()
+        }
+        val faceUp = tangent.cross(lateral).normalize()
+        return result(spine,tangent,lateral,faceUp)
+    }
+
+    internal fun railLateral(bc: BezierConnection, t: Float, tangent: Vec3, level: Level): Vec3 {
+        val side = CoasterBezierRailFrames.lateralAt(bc,t,tangent,level)
+        val area = tangent.cross(side).lengthSqr()
+        return if (!area.isFinite() || area < 1.0E-12) stableFrame(tangent).first else side.normalize()
+    }
 
     fun stableFrame(tangent: Vec3): Pair<Vec3, Vec3> {
         var ref = Vec3(0.0, 1.0, 0.0)
@@ -96,6 +178,13 @@ object SlideCurveGeometry {
             if (i == 0) 0f else if (i == count) 1f else bc.getSegmentT(i)
         }
         val sectionAt = sectionSampler(level, bc, access, profiles)
+        val tangentAt = TangentSampler(bc)
+        fun frameAt(t: Float): Frame {
+            val tangent = tangentAt(t)
+            val (lateral, up) = stableFrame(tangent)
+            return Frame(t, bc.getPosition(t.toDouble()), tangent, lateral, up, Mth.lerp(t, r0, r1), sectionAt(t))
+        }
+
         fun extension(first: Boolean): Float {
             if (!includeExtensions) return 0f
             if (access == null) return openEndExtension(level,bc,first)
@@ -107,14 +196,14 @@ object SlideCurveGeometry {
         val coarse = ArrayList<Frame>(count + 3)
         val ext0 = extension(true)
         if (ext0 > 0.01f) {
-            val first = frameAt(level, bc, 0f, r0, r1, sectionAt(0f))
+            val first = frameAt(0f)
             coarse += Frame(0f, first.center.subtract(first.tangent.scale(ext0.toDouble())),
                 first.tangent, first.lateral, first.up, r0, first.profile)
         }
-        for (t in ts) coarse += frameAt(level, bc, t, r0, r1, sectionAt(t))
+        for (t in ts) coarse += frameAt(t)
         val ext1 = extension(false)
         if (ext1 > 0.01f) {
-            val last = frameAt(level, bc, 1f, r0, r1, sectionAt(1f))
+            val last = frameAt(1f)
             coarse += Frame(1f, last.center.add(last.tangent.scale(ext1.toDouble())),
                 last.tangent, last.lateral, last.up, r1, last.profile)
         }
@@ -143,7 +232,7 @@ object SlideCurveGeometry {
                 val f = j.toDouble() / steps
                 val t = a.t + (b.t - a.t) * f.toFloat()
                 push(if (a.t == b.t) a.copy(center = a.center.lerp(b.center,f))
-                    else frameAt(level, bc, t, r0, r1, sectionAt(t)))
+                    else frameAt(t))
             }
             push(b)
         }
@@ -189,22 +278,6 @@ object SlideCurveGeometry {
         }
     }
 
-    private fun frameAt(
-        level: Level,
-        bc: BezierConnection,
-        t: Float,
-        r0: Float,
-        r1: Float,
-        profile: FloatArray? = null
-    ): Frame {
-        val center = bc.getPosition(t.toDouble())
-        var tangent = CoasterBezierRailFrames.unitTangentAt(bc, t)
-        if (tangent.lengthSqr() < ZERO_EPS) tangent = Vec3(0.0, 1.0, 0.0)
-        tangent = tangent.normalize()
-        val (lat, up) = stableFrame(tangent)
-        return Frame(t, center, tangent, lat, up, Mth.lerp(t, r0, r1), profile)
-    }
-
     fun curveProfile(level: Level, bc: BezierConnection): SlideProfile? {
         val a = bc.bePositions.first
         val b = bc.bePositions.second
@@ -212,13 +285,22 @@ object SlideCurveGeometry {
         return (level.getBlockEntity(b) as? WaterslideAnchorBlockEntity)?.curveProfileFor(a)
     }
 
-    private fun neighborProfile(be: WaterslideAnchorBlockEntity?, peer: BlockPos, profiles: Map<BlockPos, SlideProfile>): SlideProfile? {
-        if (be == null) return null
-        val key = peer.immutable()
-        return be.anchorPeerCurvesView.keys
-            .filter { it != key }
-            .sortedBy { it.asLong() }
-            .firstNotNullOfOrNull { profiles[it] }
+    internal fun neighborProfile(
+        be: WaterslideAnchorBlockEntity?, peer: BlockPos, profiles: Map<BlockPos, SlideProfile>
+    ): SlideProfile? {
+        if (be == null || profiles.isEmpty()) return null
+        var first: SlideProfile? = null
+        var order = Long.MAX_VALUE
+        for (next in be.anchorPeerCurvesView.keys) {
+            if (next == peer) continue
+            val value = profiles[next] ?: continue
+            val packed = next.asLong()
+            if (first == null || packed < order) {
+                first = value
+                order = packed
+            }
+        }
+        return first
     }
 
     private fun transitionOf(own: SlideProfile?, neighbor: SlideProfile?): Double =
@@ -252,9 +334,15 @@ object SlideCurveGeometry {
         val placed = WaterslideSectorLayout.place(config)
         val sector = WaterslideSectorLayout.sectorAt(placed, bottomAngle) ?: return 0.0
         if (sector.sector.material == SectorMaterial.OPEN) return 0.0
-        val blockId = sector.sector.blockId ?: return 0.0
-        val block = BuiltInRegistries.BLOCK.get(blockId) ?: return 0.0
-        return PhysicsBlockPropertyHelper.getFriction(block.defaultBlockState())
+        return wallFriction(sector.sector.blockId ?: return 0.0)
+    }
+
+    /** Sable's coefficient belongs to the material, not the anchor. Read it
+     * on contact, so a property reload also affects an existing slide. */
+    internal fun wallFriction(id: ResourceLocation): Double {
+        val block = BuiltInRegistries.BLOCK.getOptional(id).orElse(null) ?: return .0
+        val friction = PhysicsBlockPropertyHelper.getFriction(block.defaultBlockState())
+        return if (friction.isFinite() && friction > .0) friction else .0
     }
 
     fun sectorConfig(level: Level, anchor: BlockPos, peer: BlockPos): WaterslideSectorConfig? =

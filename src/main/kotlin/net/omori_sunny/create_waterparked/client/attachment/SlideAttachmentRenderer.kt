@@ -1,5 +1,6 @@
 package net.omori_sunny.create_waterparked.client.attachment
 
+import com.mojang.blaze3d.vertex.ByteBufferBuilder
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.blaze3d.vertex.VertexConsumer
 import net.createmod.catnip.animation.AnimationTickHolder
@@ -9,34 +10,61 @@ import net.minecraft.client.renderer.LevelRenderer
 import net.minecraft.client.renderer.LightTexture
 import net.minecraft.client.renderer.MultiBufferSource
 import net.minecraft.client.renderer.RenderType
-import net.minecraft.client.renderer.texture.TextureAtlas
 import net.minecraft.client.renderer.texture.TextureAtlasSprite
 import net.minecraft.client.renderer.texture.OverlayTexture
 import net.minecraft.core.Direction
 import net.minecraft.core.BlockPos
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.util.RandomSource
+import net.minecraft.world.inventory.InventoryMenu
 import net.minecraft.world.phys.Vec3
 import net.neoforged.api.distmarker.Dist
 import net.neoforged.api.distmarker.OnlyIn
+import net.omori_sunny.create_waterparked.client.editor.SlideAttachmentEdit
+import net.omori_sunny.create_waterparked.client.editor.controlpoint.SlideAttachmentEditorRegistry
+import net.omori_sunny.create_waterparked.client.editor.controlpoint.SlideControlPointEditor
+import net.omori_sunny.create_waterparked.content.attachment.ModSlideAttachments
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentBlockEntity
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentGeometry
+import net.omori_sunny.create_waterparked.client.flywheel.PortalTubeLighting
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentModelContext
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentModelProvider
 import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentTypes
+import net.omori_sunny.create_waterparked.content.attachment.SlideBandProvider
+import net.omori_sunny.create_waterparked.content.attachment.accelerator.AcceleratorDistanceEditor
+import net.omori_sunny.create_waterparked.content.attachment.accelerator.AcceleratorProvider
 import net.omori_sunny.create_waterparked.content.attachment.cross_blade.CrossBladeModelProvider
 import net.omori_sunny.create_waterparked.content.registry.CoasterCreativeTabIntegration
 import net.omori_sunny.create_waterparked.content.attachment.door.MechanicalDoorAttachment
+import net.omori_sunny.create_waterparked.content.attachment.door.MechanicalDoorMode
+import net.omori_sunny.create_waterparked.content.attachment.door.MechanicalDoorProvider
+import net.omori_sunny.create_waterparked.content.attachment.grab_bar.GrabBarProvider
 
 @OnlyIn(Dist.CLIENT)
 object SlideAttachmentRenderer {
 
+    private val GRAB_BAR = ResourceLocation.fromNamespaceAndPath("create", "block/andesite_block")
+    private val DOOR_FRAME = ResourceLocation.fromNamespaceAndPath("create","block/brass_block")
+    private val DOOR_PANEL = ResourceLocation.fromNamespaceAndPath("create","block/copper_door_bottom")
+    private val COPPER = ResourceLocation.fromNamespaceAndPath("create","block/copper_underside")
+
+    // Only our solid bands must be on the depth buffer before Flywheel draws
+    // its colour-only glass. Never flush another mod's queued transparency.
+    private class BeltBatch {
+        val storage = ByteBufferBuilder(128 * 1024)
+        val buffers = MultiBufferSource.immediate(storage)
+    }
+    private var belts: BeltBatch? = null
+
     @JvmStatic fun clear() {
+        belts?.storage?.close()
+        belts = null
         tiledRenderTypes.clear()
+        SlideBandProvider.clearCache()
+        AcceleratorSurface.clear()
         CrossBladeRenderer.clear()
         CoasterCreativeTabIntegration.invalidateVisibility()
     }
-
-    @JvmStatic fun tickCrossBlades() = CrossBladeRenderer.tick()
 
     private val ATTACH_TRI_CUTOUT: RenderType = RenderType.create(
         "create_waterparked:attachment_tri_cutout",
@@ -66,13 +94,27 @@ object SlideAttachmentRenderer {
             .createCompositeState(true)
     )
 
-    fun renderAll(poseStack: PoseStack, buffers: MultiBufferSource, origin: Vec3, partialTick: Float) {
-        for (be in SlideAttachmentClientIndex.all()) {
-            if (be.isRemoved || be.level is PonderLevel) continue
-            val at = Vec3.atCenterOf(be.blockPos)
-            val world = renderTransform(be.level ?: continue,be.entry?.curveA ?: continue)?.point(at) ?: at
-            if (world.distanceToSqr(origin) > 144.0*144.0) continue
-            renderOne(be, poseStack, buffers, origin, partialTick)
+    internal enum class Pass {
+        BEFORE_GLASS, AFTER_GLASS;
+
+        fun accepts(belt: Boolean, editing: Boolean) = (belt && !editing) == (this == BEFORE_GLASS)
+    }
+
+    internal fun renderAll(pass: Pass, poseStack: PoseStack, buffers: MultiBufferSource, origin: Vec3, partialTick: Float) {
+        try {
+            SlideAttachmentClientIndex.forEachLoaded { be ->
+                val type = be.type()
+                if (be.level is PonderLevel || type === ModSlideAttachments.PORTAL) return@forEachLoaded
+                val belt = type === ModSlideAttachments.SLIDE_ACCELERATOR
+                val preview = belt && (SlideAttachmentEdit.isEditing(be) || SlideControlPointEditor.isEditingAt(be.blockPos))
+                if (!pass.accepts(belt,preview)) return@forEachLoaded
+                val out = if (pass == Pass.BEFORE_GLASS) (belts ?: BeltBatch().also { belts = it }).buffers else buffers
+                renderOne(be, poseStack, out, origin, partialTick)
+            }
+        } finally {
+            // Every view, including a nested or cropped portal, owns its current
+            // camera and render target. Submit the last texture before either changes.
+            if (pass == Pass.BEFORE_GLASS) belts?.buffers?.endBatch()
         }
     }
 
@@ -85,36 +127,52 @@ object SlideAttachmentRenderer {
     ) {
         val entry = be.entry ?: return
         val type = SlideAttachmentTypes.byTypeIdString(entry.typeId) ?: return
+        if (type === ModSlideAttachments.PORTAL) return
         val level = be.level ?: return
         val scene = level is PonderLevel
         val resolved = SlideAttachmentGeometry.resolve(
             level, entry.curveA, entry.curveB, entry.t, entry.angle, be.blockPos, entry.data,
             if (scene) null else renderTransform(level, entry.curveA)
         ) ?: return
-        // PonderDoorSweepInstruction already interpolates the opening; no client packet smoothing here.
-        val actual = if (scene || !entry.data.contains(MechanicalDoorAttachment.TAG_OPEN)) resolved.context else {
-            val data = entry.data.copy()
-            data.putFloat(MechanicalDoorAttachment.TAG_OPEN,be.doorOpen(partialTick,data.getFloat(MechanicalDoorAttachment.TAG_OPEN)))
-            resolved.context.copy(data=data)
-        }
+        // The base can be several chunks away. Cull the model where it is actually drawn.
+        if (!scene && resolved.context.position.distanceToSqr(origin) > 144.0 * 144.0) return
         val provider = type.providerFactory()
+        val editingTarget = !scene && SlideAttachmentEdit.isEditing(be)
+        val actual = when {
+            scene -> resolved.context // Ponder already interpolates its door sweeps.
+            editingTarget && provider is AcceleratorProvider -> {
+                val editor = SlideAttachmentEditorRegistry.lookup(be.blockPos) as? AcceleratorDistanceEditor
+                editor?.preview(entry.data, level.gameTime)?.let { resolved.context.copy(data = it) } ?: resolved.context
+            }
+            entry.data.contains(MechanicalDoorAttachment.TAG_OPEN) -> {
+                val data = entry.data.copy()
+                data.putFloat(MechanicalDoorAttachment.TAG_OPEN,be.doorOpen(partialTick,data.getFloat(MechanicalDoorAttachment.TAG_OPEN)))
+                resolved.context.copy(data=data)
+            }
+            else -> resolved.context
+        }
         val (x,y,z) = SlideAttachmentGeometry.basis(actual)
-        // Keep CPU clipping, the vertex buffer and normals in one small, right-handed local frame.
-        val ctx = actual.copy(position=Vec3.ZERO,lateral=Vec3(1.0,0.0,0.0),up=Vec3(0.0,1.0,0.0),tangent=Vec3(0.0,0.0,1.0),
-            radialOut=Vec3(actual.radialOut.dot(x),actual.radialOut.dot(y),actual.radialOut.dot(z)))
-        val basis = SlideAttachmentGeometry.basis(ctx)
-        val light = LevelRenderer.getLightColor(level,BlockPos.containing(actual.position))
+        val band = if (provider is SlideBandProvider && Minecraft.useAmbientOcclusion()) provider.mesh(actual) else null
+        val lighting = band?.lighting
+        val light = lighting?.sample(actual.position, x, y, z, PortalTubeLighting.on(level, actual.curve)) {
+            LevelRenderer.getLightColor(level, it)
+        }
+            ?: LevelRenderer.getLightColor(level, BlockPos.containing(actual.position))
 
-        val sprite = try {
+        val defaultDoor = provider is MechanicalDoorProvider && !be.hasCustomMaterial()
+        val sprite = if (defaultDoor) null else if (provider is AcceleratorProvider && !be.hasCustomMaterial()) {
+            Minecraft.getInstance().getTextureAtlas(InventoryMenu.BLOCK_ATLAS).apply(COPPER)
+        } else if (provider is GrabBarProvider && !be.hasCustomMaterial()) {
+            // The copycat placeholder has cutouts wider than the handrail.
+            Minecraft.getInstance().getTextureAtlas(InventoryMenu.BLOCK_ATLAS).apply(GRAB_BAR)
+        } else try {
             net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeMesh
                 .supportSprite(be.attachmentMaterial)
         } catch (_: Exception) {
             null
         }
 
-        val editing = !scene && (net.omori_sunny.create_waterparked.client.editor.controlpoint
-            .SlideControlPointEditor.isEditingAt(be.blockPos) ||
-            net.omori_sunny.create_waterparked.client.editor.SlideAttachmentEdit.isEditing(be))
+        val editing = editingTarget || (!scene && SlideControlPointEditor.isEditingAt(be.blockPos))
         val alpha = if (editing) (0.35f * 255).toInt() else 255
         val prevAlpha = editAlpha
         editAlpha = alpha
@@ -128,15 +186,36 @@ object SlideAttachmentRenderer {
                     sprite?.takeIf { be.hasCustomMaterial() })
                 return
             }
+            if (defaultDoor) {
+                // The copycat placeholder has transparent holes. Give physical
+                // panels solid skins. A player's applied material takes precedence.
+                val atlas = Minecraft.getInstance().getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
+                val frame = atlas.apply(DOOR_FRAME)
+                val iris = actual.data.getInt(MechanicalDoorAttachment.TAG_MODE) == MechanicalDoorMode.APERTURE.ordinal
+                val panel = atlas.apply(if (iris) COPPER else DOOR_PANEL)
+                val consumer = buffers.getBuffer(if (editing) ATTACH_TRI_TRANSLUCENT else ATTACH_TRI_CUTOUT)
+                val pose = poseStack.last()
+                for ((i,part) in provider.parts(actual).withIndex()) {
+                    if (part !is SlideAttachmentModelProvider.PolygonPart) continue
+                    for (q in part.quads) {
+                        val texture = if (i == 0 || q.nz == .0) frame else panel
+                        emitManualQuad(q,texture,light,pose,consumer,0f)
+                    }
+                }
+                return
+            }
+            // Keep CPU clipping, the vertex buffer and normals in one small, right-handed local frame.
+            val ctx = actual.copy(position=Vec3.ZERO,lateral=Vec3(1.0,0.0,0.0),up=Vec3(0.0,1.0,0.0),tangent=Vec3(0.0,0.0,1.0),
+                radialOut=Vec3(actual.radialOut.dot(x),actual.radialOut.dot(y),actual.radialOut.dot(z)))
             var polys = ArrayList<net.omori_sunny.create_waterparked.client.render.WaterslideGhostCsg.Polygon>()
-            val manualQuads = ArrayList<SlideAttachmentModelProvider.Quad>()
+            val manualParts = ArrayList<SlideAttachmentModelProvider.PolygonPart>()
             val tiledParts = ArrayList<SlideAttachmentModelProvider.TiledPart>()
-            for (part in provider.parts(actual)) {
+            for (part in band?.parts ?: provider.parts(actual)) {
                 when (part) {
                     is SlideAttachmentModelProvider.BoxPart ->
                         polys.addAll(drawBox(part, ctx, sprite, light))
                     is SlideAttachmentModelProvider.PolygonPart ->
-                        manualQuads.addAll(part.quads)
+                        manualParts.add(part)
                     is SlideAttachmentModelProvider.ModelPart ->
                         drawModel(part, ctx, poseStack, buffers, light)
                     is SlideAttachmentModelProvider.TiledPart -> tiledParts.add(part)
@@ -158,10 +237,11 @@ object SlideAttachmentRenderer {
                     polys
                 }
             }
-            if (manualQuads.isNotEmpty()) {
+            if (manualParts.isNotEmpty()) {
                 val consumer2 = buffers.getBuffer(if (editing) ATTACH_TRI_TRANSLUCENT else ATTACH_TRI_CUTOUT)
-                for (q in manualQuads) {
-                    emitManualQuad(q, sprite, basis, ctx.position, light, poseStack.last(), consumer2)
+                val border = net.omori_sunny.create_waterparked.config.ModConfig.sectorBorderPx().toFloat()
+                for (part in manualParts) for (q in part.quads) {
+                    emitManualQuad(q,sprite,light,poseStack.last(),consumer2,border,lighting)
                 }
             }
             val consumer = buffers.getBuffer(if (editing) ATTACH_TRI_TRANSLUCENT else ATTACH_TRI_CUTOUT)
@@ -173,12 +253,22 @@ object SlideAttachmentRenderer {
                 }
             }
             for (part in tiledParts) {
-                val type = tiledRenderType(part.texture)
+                // A belt is a solid face of the band. Use the standard entity
+                // quad pass for depth and shader compatibility, even under water.
+                val texture = if (provider is AcceleratorProvider && be.hasCustomMaterial() && sprite != null)
+                    AcceleratorSurface.texture(sprite, part.texture) else part.texture
+                val type = when {
+                    !part.opaque -> tiledRenderType(texture)
+                    editing -> RenderType.entityTranslucent(texture)
+                    else -> RenderType.entityCutout(texture)
+                }
                 val consumer3 = buffers.getBuffer(type)
-                val ticks = if (scene) AnimationTickHolder.getRenderTime(level) else level.gameTime + partialTick
-                val scroll = part.scroll * (ticks / 20.0f)
+                val ticks = if (scene) AnimationTickHolder.getRenderTime(level).toDouble()
+                    else level.gameTime.toDouble() + partialTick
+                val scroll = part.offset(ticks)
                 for (q in part.quads) {
-                    emitTiledQuad(q, basis, ctx.position, light, poseStack.last(), consumer3, scroll)
+                    emitQuad(q, q.u0 + scroll, q.v0, q.u1 + scroll, q.v1, q.u2 + scroll, q.v2, q.u3 + scroll, q.v3,
+                        light, poseStack.last(), consumer3, asQuad = part.opaque, lighting = lighting)
                 }
             }
         } finally { poseStack.popPose(); editAlpha = prevAlpha }
@@ -302,97 +392,60 @@ object SlideAttachmentRenderer {
     private fun emitManualQuad(
         q: SlideAttachmentModelProvider.Quad,
         sprite: TextureAtlasSprite?,
-        basis: Triple<Vec3, Vec3, Vec3>,
-        origin: Vec3,
         light: Int,
-        pose: com.mojang.blaze3d.vertex.PoseStack.Pose,
-        consumer: VertexConsumer
-    ) {
-        val u0 = if (sprite != null) borderU(sprite, q.u0) else 0.5f
-        val v0 = if (sprite != null) borderV(sprite, q.v0) else 0.5f
-        val u1 = if (sprite != null) borderU(sprite, q.u1) else 0.5f
-        val v1 = if (sprite != null) borderV(sprite, q.v1) else 0.5f
-        val u2 = if (sprite != null) borderU(sprite, q.u2) else 0.5f
-        val v2 = if (sprite != null) borderV(sprite, q.v2) else 0.5f
-        val u3 = if (sprite != null) borderU(sprite, q.u3) else 0.5f
-        val v3 = if (sprite != null) borderV(sprite, q.v3) else 0.5f
-        emitQuad(q, u0, v0, u1, v1, u2, v2, u3, v3, basis, origin, light, pose, consumer)
-    }
-
-    private fun emitTiledQuad(
-        q: SlideAttachmentModelProvider.Quad,
-        basis: Triple<Vec3, Vec3, Vec3>,
-        origin: Vec3,
-        light: Int,
-        pose: com.mojang.blaze3d.vertex.PoseStack.Pose,
+        pose: PoseStack.Pose,
         consumer: VertexConsumer,
-        scroll: Float
+        border: Float,
+        lighting: BandLighting? = null
     ) {
-        emitQuad(
-            q, q.u0 + scroll, q.v0, q.u1 + scroll, q.v1,
-            q.u2 + scroll, q.v2, q.u3 + scroll, q.v3,
-            basis, origin, light, pose, consumer
-        )
+        if (sprite == null) {
+            emitQuad(q,.5f,.5f,.5f,.5f,.5f,.5f,.5f,.5f,light,pose,consumer,lighting = lighting)
+            return
+        }
+        val du = border/sprite.contents().width()
+        val dv = border/sprite.contents().height()
+        fun u(f: Float) = sprite.getU(du + f.coerceIn(0f,1f)*(1f-2*du))
+        fun v(f: Float) = sprite.getV(dv + f.coerceIn(0f,1f)*(1f-2*dv))
+        emitQuad(q,u(q.u0),v(q.v0),u(q.u1),v(q.v1),u(q.u2),v(q.v2),u(q.u3),v(q.v3),light,pose,consumer,
+            lighting = lighting)
     }
 
+    /** The pose stack already contains the complete attachment transform. Submit
+     * local vertices directly and omit the second triangle for triangular faces. */
     private fun emitQuad(
         q: SlideAttachmentModelProvider.Quad,
         u0: Float, v0: Float, u1: Float, v1: Float,
         u2: Float, v2: Float, u3: Float, v3: Float,
-        basis: Triple<Vec3, Vec3, Vec3>,
-        origin: Vec3,
         light: Int,
-        pose: com.mojang.blaze3d.vertex.PoseStack.Pose,
+        pose: PoseStack.Pose,
         consumer: VertexConsumer,
+        asQuad: Boolean = false,
+        lighting: BandLighting? = null
     ) {
-        val (lat, up, tan) = basis
-        fun vx(i: Int): Double = when (i) {
-            0 -> q.x0
-            1 -> q.x1
-            2 -> q.x2
-            else -> q.x3
-        }
-
-        fun vy(i: Int): Double = when (i) {
-            0 -> q.y0
-            1 -> q.y1
-            2 -> q.y2
-            else -> q.y3
-        }
-
-        fun vz(i: Int): Double = when (i) {
-            0 -> q.z0
-            1 -> q.z1
-            2 -> q.z2
-            else -> q.z3
-        }
-
-        fun uu(i: Int): Float = when (i) {
-            0 -> u0
-            1 -> u1
-            2 -> u2
-            else -> u3
-        }
-
-        fun vv(i: Int): Float = when (i) {
-            0 -> v0
-            1 -> v1
-            2 -> v2
-            else -> v3
-        }
-
-        for (i in QUAD_INDICES) {
-            val p = origin.add(lat.scale(vx(i))).add(up.scale(vy(i))).add(tan.scale(vz(i)))
-            consumer.addVertex(pose, p.x.toFloat(), p.y.toFloat(), p.z.toFloat())
-                .setColor(255, 255, 255, editAlpha)
-                .setUv(uu(i), vv(i))
+        val scale = if (lighting == null) 1.0 else BandLighting.normalScale(q)
+        val nx = (q.nx * scale).toFloat()
+        val ny = (q.ny * scale).toFloat()
+        val nz = (q.nz * scale).toFloat()
+        fun vertex(x: Double,y: Double,z: Double,u: Float,v: Float,packed: Int) {
+            consumer.addVertex(pose,x.toFloat(),y.toFloat(),z.toFloat())
+                .setColor(255,255,255,editAlpha)
+                .setUv(u,v)
                 .setOverlay(OverlayTexture.NO_OVERLAY)
-                .setLight(light)
-                .setNormal(pose, q.nx.toFloat(), q.ny.toFloat(), q.nz.toFloat())
+                .setLight(packed)
+                .setNormal(pose,nx,ny,nz)
         }
+        val l0 = lighting?.at(q, 0) ?: light
+        val l2 = lighting?.at(q, 2) ?: light
+        vertex(q.x0,q.y0,q.z0,u0,v0,l0)
+        vertex(q.x1,q.y1,q.z1,u1,v1,lighting?.at(q, 1) ?: light)
+        vertex(q.x2,q.y2,q.z2,u2,v2,l2)
+        if (!asQuad) {
+            if (q.x2 == q.x3 && q.y2 == q.y3 && q.z2 == q.z3) return
+            vertex(q.x0,q.y0,q.z0,u0,v0,l0)
+            vertex(q.x2,q.y2,q.z2,u2,v2,l2)
+        }
+        vertex(q.x3,q.y3,q.z3,u3,v3,lighting?.at(q, 3) ?: light)
     }
-
-    private val QUAD_INDICES = intArrayOf(0, 1, 2, 0, 2, 3)
 
     private fun emitTri(
         consumer: VertexConsumer,

@@ -11,17 +11,18 @@ import net.neoforged.neoforge.network.handling.IPayloadContext
 import net.omori_sunny.create_waterparked.CreateWaterparked
 import net.omori_sunny.create_waterparked.client.SlideClientSession
 import net.omori_sunny.create_waterparked.game.physics.PlayerSlideController
+import net.omori_sunny.create_waterparked.game.physics.SlidePassage
 import net.omori_sunny.create_waterparked.game.physics.SlideSample
 import java.util.UUID
 
 data class SlideSampleWire(
     val time: Float,
-    val cx: Float,
-    val cy: Float,
-    val cz: Float,
-    val tcx: Float,
-    val tcy: Float,
-    val tcz: Float,
+    val cx: Double,
+    val cy: Double,
+    val cz: Double,
+    val tcx: Double,
+    val tcy: Double,
+    val tcz: Double,
     val tx: Float,
     val ty: Float,
     val tz: Float,
@@ -31,7 +32,8 @@ data class SlideSampleWire(
     val radius: Float,
     val speed: Float,
     val inTube: Boolean,
-    val watered: Boolean
+    val watered: Boolean,
+    val passage: SlidePassage? = null
 ) {
     fun toSample(offset: Vec3? = null): SlideSample =
         SlideSample(
@@ -43,15 +45,16 @@ data class SlideSampleWire(
             radius,
             speed.toDouble(),
             inTube,
-            watered
+            watered,
+            passage = passage
         )
 
-    private fun offsetOrZero(x: Float, y: Float, z: Float, offset: Vec3?): Vec3 =
-        if (offset == null) Vec3(x.toDouble(), y.toDouble(), z.toDouble())
+    private fun offsetOrZero(x: Double, y: Double, z: Double, offset: Vec3?): Vec3 =
+        if (offset == null) Vec3(x,y,z)
         else Vec3(x + offset.x, y + offset.y, z + offset.z)
 
     companion object {
-        // positions are relative to the plot center for float32
+        // Keep plot offsets in doubles until the packet origin has been selected.
         fun from(s: SlideSample, offset: Vec3? = null): SlideSampleWire =
             SlideSampleWire(
                 s.time.toFloat(),
@@ -66,11 +69,11 @@ data class SlideSampleWire(
                 s.radius,
                 s.speed.toFloat(),
                 s.inTube,
-                s.watered
+                s.watered,
+                s.passage
             )
 
-        private fun relCoord(value: Double, offset: Double?): Float =
-            (value - (offset ?: 0.0)).toFloat()
+        private fun relCoord(value: Double, offset: Double?) = value - (offset ?: 0.0)
     }
 }
 
@@ -192,9 +195,9 @@ class SlideCancelPayload(val sessionId: Long) : CustomPacketPayload {
 class SlideEndPayload(
     val sessionId: Long,
     val reason: Byte,
-    val x: Float,
-    val y: Float,
-    val z: Float,
+    val x: Double,
+    val y: Double,
+    val z: Double,
     val vx: Float,
     val vy: Float,
     val vz: Float
@@ -218,9 +221,9 @@ class SlideEndPayload(
                 { buf, p ->
                     buf.writeLong(p.sessionId)
                     buf.writeByte(p.reason.toInt())
-                    buf.writeFloat(p.x)
-                    buf.writeFloat(p.y)
-                    buf.writeFloat(p.z)
+                    buf.writeDouble(p.x)
+                    buf.writeDouble(p.y)
+                    buf.writeDouble(p.z)
                     buf.writeFloat(p.vx)
                     buf.writeFloat(p.vy)
                     buf.writeFloat(p.vz)
@@ -228,7 +231,7 @@ class SlideEndPayload(
                 { buf ->
                     SlideEndPayload(
                         buf.readLong(), buf.readByte(),
-                        buf.readFloat(), buf.readFloat(), buf.readFloat(),
+                        buf.readDouble(), buf.readDouble(), buf.readDouble(),
                         buf.readFloat(), buf.readFloat(), buf.readFloat()
                     )
                 }
@@ -237,14 +240,16 @@ class SlideEndPayload(
 }
 
 // Periodic server time correction; timeScale carries attachment speed
-// effects (e.g. a closing door braking the rider).
-class SlideSyncPayload(val sessionId: Long, val elapsedTicks: Int, val timeScale: Float = 1f) : CustomPacketPayload {
+// effects (e.g. a closing door braking the rider). With timeScale zero,
+// a negative stop means wait for a replacement path, not a physical gate.
+class SlideSyncPayload(val sessionId: Long, val elapsedTicks: Int, val timeScale: Float = 1f,
+                       val stopTicks: Float = -1f) : CustomPacketPayload {
 
     override fun type(): CustomPacketPayload.Type<out CustomPacketPayload> = TYPE
 
     fun handleOnClient(ctx: IPayloadContext) {
         ctx.enqueueWork {
-            SlideClientSession.sync(sessionId, elapsedTicks, timeScale)
+            SlideClientSession.sync(sessionId, elapsedTicks, timeScale, stopTicks)
         }
     }
 
@@ -259,8 +264,9 @@ class SlideSyncPayload(val sessionId: Long, val elapsedTicks: Int, val timeScale
                     buf.writeLong(p.sessionId)
                     buf.writeInt(p.elapsedTicks)
                     buf.writeFloat(p.timeScale)
+                    buf.writeFloat(p.stopTicks)
                 },
-                { buf -> SlideSyncPayload(buf.readLong(), buf.readInt(), buf.readFloat()) }
+                { buf -> SlideSyncPayload(buf.readLong(), buf.readInt(), buf.readFloat(), buf.readFloat()) }
             )
     }
 }
@@ -287,15 +293,20 @@ private fun RegistryFriendlyByteBuf.writeNullableInt(value: Int?) {
 
 private fun RegistryFriendlyByteBuf.readNullableInt(): Int? = if (readBoolean()) readInt() else null
 
-private fun RegistryFriendlyByteBuf.writeSamples(samples: List<SlideSampleWire>) =
+// One double precision origin per path keeps adjacent samples continuous
+// even at the world border. Only a portal arrival adds two unit vectors.
+internal fun RegistryFriendlyByteBuf.writeSamples(samples: List<SlideSampleWire>) {
+    val first = samples.firstOrNull()
+    val origin = if (first == null) Vec3.ZERO else Vec3(first.cx,first.cy,first.cz)
+    writeVec3(origin)
     writeCollection(samples) { b, s ->
         b.writeFloat(s.time)
-        b.writeFloat(s.cx)
-        b.writeFloat(s.cy)
-        b.writeFloat(s.cz)
-        b.writeFloat(s.tcx)
-        b.writeFloat(s.tcy)
-        b.writeFloat(s.tcz)
+        b.writeFloat((s.cx-origin.x).toFloat())
+        b.writeFloat((s.cy-origin.y).toFloat())
+        b.writeFloat((s.cz-origin.z).toFloat())
+        b.writeFloat((s.tcx-origin.x).toFloat())
+        b.writeFloat((s.tcy-origin.y).toFloat())
+        b.writeFloat((s.tcz-origin.z).toFloat())
         b.writeFloat(s.tx)
         b.writeFloat(s.ty)
         b.writeFloat(s.tz)
@@ -305,17 +316,37 @@ private fun RegistryFriendlyByteBuf.writeSamples(samples: List<SlideSampleWire>)
         b.writeFloat(s.radius)
         b.writeFloat(s.speed)
         b.writeBoolean(s.inTube)
-        b.writeBoolean(s.watered)
+        b.writeByte((if (s.watered) 1 else 0) or (if (s.passage != null) 2 else 0))
+        s.passage?.let {
+            b.writeVector3f(it.departure.toVector3f())
+            b.writeVector3f(it.arrival.toVector3f())
+        }
     }
 
-private fun RegistryFriendlyByteBuf.readSamples(): List<SlideSampleWire> =
-    readCollection({ ArrayList() }) { b ->
-        SlideSampleWire(
-            b.readFloat(), b.readFloat(), b.readFloat(), b.readFloat(),
-            b.readFloat(), b.readFloat(), b.readFloat(),
-            b.readFloat(), b.readFloat(), b.readFloat(),
-            b.readFloat(), b.readFloat(), b.readFloat(),
-            b.readFloat(), b.readFloat(),
-            b.readBoolean(), b.readBoolean()
-        )
+}
+
+internal fun RegistryFriendlyByteBuf.readSamples(): List<SlideSampleWire> {
+    val origin = readVec3()
+    return readCollection({ ArrayList() }) { b ->
+        val time = b.readFloat()
+        val x = origin.x + b.readFloat()
+        val y = origin.y + b.readFloat()
+        val z = origin.z + b.readFloat()
+        val tx = origin.x + b.readFloat()
+        val ty = origin.y + b.readFloat()
+        val tz = origin.z + b.readFloat()
+        val vx = b.readFloat()
+        val vy = b.readFloat()
+        val vz = b.readFloat()
+        val ux = b.readFloat()
+        val uy = b.readFloat()
+        val uz = b.readFloat()
+        val radius = b.readFloat()
+        val speed = b.readFloat()
+        val inTube = b.readBoolean()
+        val flags = b.readUnsignedByte().toInt()
+        val portal = if (flags and 2 != 0) SlidePassage(
+            Vec3(b.readVector3f()).normalize(),Vec3(b.readVector3f()).normalize()) else null
+        SlideSampleWire(time,x,y,z,tx,ty,tz,vx,vy,vz,ux,uy,uz,radius,speed,inTube,flags and 1 != 0,portal)
     }
+}

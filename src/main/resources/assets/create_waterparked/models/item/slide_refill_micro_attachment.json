@@ -1,0 +1,34 @@
+{
+  "parent": "create_waterparked:block/slide_refill_micro_attachment/nozzle",
+  "display": {
+    "gui": {
+      "rotation": [
+        140,
+        215,
+        0
+      ],
+      "translation": [
+        0,
+        -5.4,
+        0
+      ],
+      "scale": [
+        1.35,
+        1.35,
+        1.35
+      ]
+    },
+    "fixed": {
+      "rotation": [
+        90,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    }
+  }
+}

@@ -1,0 +1,285 @@
+import groovy.json.JsonOutput
+
+// Each glaze shares the same tile templates. Each pictogram fits three sign mounts.
+// The original pixel art and hardware models live in the editable resource pack.
+@CacheableTask
+abstract class GeneratePoolResources extends DefaultTask {
+    @Input abstract Property<String> getNamespace()
+    @InputDirectory @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getGlazes()
+    @InputDirectory @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getSignFaces()
+    @OutputDirectory abstract DirectoryProperty getOutputDirectory()
+
+    @TaskAction
+    void generate() {
+        def colors = glazes.get().asFile.listFiles()
+            .findAll { it.name.endsWith('.png') }
+            .collect { it.name - '.png' }.sort()
+        if (colors.size() != 16) throw new GradleException("Expected 16 pool tile glazes, found ${colors.size()}")
+        def symbols = signFaces.get().asFile.listFiles()
+            .findAll { it.name.endsWith('.png') }
+            .collect { it.name - '.png' }.sort()
+        File output = outputDirectory.get().asFile
+        output.deleteDir()
+        new PoolTileResources(output, namespace.get()).write(colors, symbols)
+    }
+}
+
+class PoolTileResources {
+    private final File assets
+    private final File data
+    private final String mod
+
+    PoolTileResources(File root, String namespace) {
+        assets = new File(root, "assets/${namespace}")
+        data = new File(root, "data/${namespace}")
+        mod = namespace
+    }
+
+    private static void json(File base, String path, Map contents) {
+        File target = new File(base, "${path}.json")
+        target.parentFile.mkdirs()
+        target.setText(JsonOutput.toJson(contents) + '\n', 'UTF-8')
+    }
+
+    private void model(String id, String parent, Map textures) {
+        json(assets, "models/block/${id}", [parent: "minecraft:block/${parent}", textures: textures])
+    }
+
+    private void block(String id, Map variants, boolean slab = false) {
+        json(assets, "blockstates/${id}", [variants: variants])
+        json(assets, "models/item/${id}", [parent: "${mod}:block/${id}"])
+        def pool = [rolls: 1, entries: [[type: 'minecraft:item', name: "${mod}:${id}"]]]
+        if (slab) {
+            pool.functions = [
+                [function: 'minecraft:set_count', count: 2, conditions: [[
+                    condition: 'minecraft:block_state_property', block: "${mod}:${id}", properties: [type: 'double']
+                ]]],
+                [function: 'minecraft:explosion_decay']
+            ]
+        } else {
+            pool.conditions = [[condition: 'minecraft:survives_explosion']]
+        }
+        json(data, "loot_table/blocks/${id}", [type: 'minecraft:block', pools: [pool]])
+    }
+
+    private Map stairVariants(String stairs) {
+        // The stair templates face east. Flipping a corner also reverses its handedness.
+        def variants = [:]
+        [east: 0, south: 90, west: 180, north: 270].each { facing, yaw ->
+            ['bottom', 'top'].each { half ->
+                ['straight', 'inner_left', 'inner_right', 'outer_left', 'outer_right'].each { shape ->
+                    boolean top = half == 'top'
+                    String suffix = shape == 'straight' ? '' : '_' + shape.split('_')[0]
+                    int y = yaw + (shape.endsWith('_left') ? 270 : 0) + (top && suffix ? 90 : 0)
+                    def key = "facing=${facing},half=${half},shape=${shape}"
+                    variants[key] = [model: "${mod}:block/${stairs}${suffix}", x: top ? 180 : 0, y: y % 360, uvlock: true]
+                }
+            }
+        }
+        return variants
+    }
+
+    private void craft(String id, int count, String group, List pattern, Map key, String suffix = '') {
+        json(data, "recipe/${id}${suffix}", [
+            type: 'minecraft:crafting_shaped', category: 'building', group: "${mod}:${group}", pattern: pattern,
+            key: key, result: [id: "${mod}:${id}", count: count]
+        ])
+    }
+
+    private void cut(String source, String id, int count) {
+        json(data, "recipe/${id}_from_stonecutting", [
+            type: 'minecraft:stonecutting', ingredient: [item: source], result: [id: "${mod}:${id}", count: count]
+        ])
+    }
+
+    private void unlock(String name, String ingredient, List recipes) {
+        json(data, "advancement/recipes/building_blocks/${name}", [
+            parent: 'minecraft:recipes/root',
+            criteria: [has_source: [trigger: 'minecraft:inventory_changed', conditions: [items: [[items: ingredient]]]]],
+            requirements: [['has_source']], rewards: [recipes: recipes.collect { "${mod}:${it}" }]
+        ])
+    }
+
+    private void signs(List<String> symbols) {
+        def variants = [:]
+        symbols.each { symbol ->
+            def reverse = [left: 'right', right: 'left'][symbol] ?: symbol
+            ['floor', 'wall', 'ceiling'].each { face ->
+                def id = "pool_sign/${face}_${symbol}"
+                json(assets, "models/block/${id}", [
+                    parent: "${mod}:block/pool_sign/${face}",
+                    textures: [front: "${mod}:block/pool/sign/${symbol}", reverse: "${mod}:block/pool/sign/${reverse}"]
+                ])
+                [north: 0, east: 90, south: 180, west: 270].each { facing, yaw ->
+                    variants["face=${face},facing=${facing},symbol=${symbol}"] = [model: "${mod}:block/${id}", y: yaw]
+                }
+            }
+        }
+        json(assets, 'blockstates/brass_pool_sign', [variants: variants])
+    }
+
+    // Window atlas cells encode adjoining panes in top/right/bottom/left bit order.
+    // Opposite faces share an edge mask with one UV axis reversed. Exactly three
+    // two-face parts match every block state, independent of the size of the wall.
+    private void galleryWindow() {
+        // PoolDecorSprites packs four 16-texel cells per row in a 64px atlas.
+        int columns = 4
+        int cell = 16.intdiv(columns)
+        def parts = []
+        def itemFaces = [:]
+        def textures = [particle: "${mod}:block/pool/terrace/hardware", glass: "${mod}:block/pool/terrace/window"]
+        def cube = { faces ->
+            [parent: 'minecraft:block/block', render_type: 'minecraft:cutout', textures: textures,
+             elements: [[from: [0, 0, 0], to: [16, 16, 16], faces: faces]]]
+        }
+        [
+            ['north', 'south', ['up', 'west', 'down', 'east']],
+            ['west', 'east', ['up', 'south', 'down', 'north']],
+            ['up', 'down', ['north', 'east', 'south', 'west']]
+        ].each { front, back, edges ->
+            (0..<16).each { mask ->
+                def match = [:]
+                edges.eachWithIndex { edge, bit -> match[edge] = ((mask & (1 << bit)) != 0).toString() }
+                def id = "block/terrace/window/${front}_${mask}"
+                int u = (mask % columns) * cell
+                int v = mask.intdiv(columns) * cell
+                def reverse = front == 'up' ? [u, v + cell, u + cell, v] : [u + cell, v, u, v + cell]
+                def faces = [
+                    (front): [texture: '#glass', uv: [u, v, u + cell, v + cell], cullface: front],
+                    (back): [texture: '#glass', uv: reverse, cullface: back]
+                ]
+                if (mask == 0) itemFaces.putAll(faces)
+                json(assets, "models/${id}", cube(faces))
+                parts << [when: match, apply: [model: "${mod}:${id}"]]
+            }
+        }
+        json(assets, 'blockstates/brass_pool_window', [multipart: parts])
+        json(assets, 'models/item/brass_pool_window', cube(itemFaces))
+    }
+
+    // The cabinet is shared by every score and by the three target colours.
+    // Powered counters retain their points. Only a target needs a second lit face.
+    private void court() {
+        def fronts = [:]
+        String art = "${mod}:block/pool/court"
+        def cabinet = { id, front ->
+            model(id, 'orientable', [front: "${art}/${front}", top: "${art}/inlay", side: "${art}/vents"])
+        }
+        (0..15).each { score ->
+            String id = score ? "court/counter_${score}" : 'brass_rally_counter'
+            cabinet(id, "points_${score}")
+            [north: 0, east: 90, south: 180, west: 270].each { facing, yaw ->
+                fronts["facing=${facing},points=${score}"] = [model: "${mod}:block/${id}", y: yaw]
+            }
+        }
+        block('brass_rally_counter', fronts)
+        ['red', 'cyan', 'yellow'].each { color ->
+            String id = "${color}_beach_target"
+            def variants = [:]
+            [false, true].each { hit ->
+                String face = hit ? "court/${color}_hit" : id
+                cabinet(face, "${color}_" + (hit ? 'hit' : 'target'))
+                [north: 0, east: 90, south: 180, west: 270].each { facing, yaw ->
+                    variants["facing=${facing},triggered=${hit}"] = [model: "${mod}:block/${face}", y: yaw]
+                }
+            }
+            block(id, variants)
+            craft(id, 1, 'beach_targets', [' D ', 'BTB', ' R '], [
+                D: [tag: "c:dyes/${color}"], T: [item: 'minecraft:target'],
+                B: [item: 'create:brass_nugget'], R: [item: 'minecraft:redstone']
+            ])
+        }
+        unlock('beach_targets', 'minecraft:target', ['red_beach_target', 'cyan_beach_target', 'yellow_beach_target'])
+    }
+
+    // A painted face moves with each score. All cabinets share the same three-dimensional frame.
+    private void gallery() {
+        def faces = { String name, String property, int last ->
+            String id = "brass_${name}"
+            def variants = [:]
+            (0..last).each { index ->
+                String model = index ? "gallery/${name}_${index}" : id
+                String art = "${mod}:block/pool/gallery"
+                def textures = [front: "${art}/${name}_${index}"]
+                boolean race = name == 'duck_race'
+                if (race) textures.count = "${art}/race_roll_${index}"
+                else textures.contact = "${art}/contact${index ? '_on' : ''}"
+                json(assets, "models/block/${model}", [
+                    parent: "${mod}:block/gallery/${race ? 'duck' : 'frame'}", textures: textures
+                ])
+                [north: 0, east: 90, south: 180, west: 270].each { facing, yaw ->
+                    variants["facing=${facing},${property}=${index}"] = [model: "${mod}:block/${model}", y: yaw]
+                }
+            }
+            block(id, variants)
+        }
+        faces('duck_race', 'points', 15)
+        faces('splash_target', 'ring', 3)
+        def lamps = [:]
+        (0..15).each { power ->
+            String model = power ? "gallery/lamp_${Math.min(power, 3)}" : 'brass_tide_lamp'
+            lamps["power=${power}"] = [model: "${mod}:block/${model}"]
+        }
+        block('brass_tide_lamp', lamps)
+    }
+
+    void write(List<String> colors, List<String> symbols) {
+        galleryWindow()
+        signs(symbols)
+        court()
+        gallery()
+        ['pool_tiles', 'pool_tile_slab', 'pool_tile_stairs'].each { family ->
+            def tag = [replace: false, values: colors.collect { "${mod}:${it}_${family}" }]
+            String name = family == 'pool_tile_slab' ? 'pool_tile_slabs' : family
+            json(data, "tags/block/${name}", tag)
+            json(data, "tags/item/${name}", tag)
+        }
+        unlock('pool_tiles', 'minecraft:terracotta', colors.collect { "${it}_pool_tiles" })
+        unlock('dye_pool_tiles', "#${mod}:pool_tiles", colors.collect { "${it}_pool_tiles_from_dyeing" })
+
+        colors.each { color ->
+            String tiles = "${color}_pool_tiles"
+            String slab = "${color}_pool_tile_slab"
+            String stairs = "${color}_pool_tile_stairs"
+            String texture = "${mod}:block/pool/tiles/${color}"
+            def faces = [bottom: texture, top: texture, side: texture]
+            model(tiles, 'cube_all', [all: texture])
+            block(tiles, ['': [model: "${mod}:block/${tiles}"]])
+            model(slab, 'slab', faces)
+            model("${slab}_top", 'slab_top', faces)
+            block(slab, [
+                'type=bottom': [model: "${mod}:block/${slab}"],
+                'type=top': [model: "${mod}:block/${slab}_top"],
+                'type=double': [model: "${mod}:block/${tiles}"]
+            ], true)
+            model(stairs, 'stairs', faces)
+            model("${stairs}_inner", 'inner_stairs', faces)
+            model("${stairs}_outer", 'outer_stairs', faces)
+            block(stairs, stairVariants(stairs))
+
+            def dye = [tag: "c:dyes/${color}"]
+            def tile = [item: "${mod}:${tiles}"]
+            String terracotta = "minecraft:${color}_terracotta"
+            craft(tiles, 4, 'pool_tiles', [' T ', 'TDT', ' T '], [T: [item: 'minecraft:terracotta'], D: dye])
+            craft(tiles, 8, 'dye_pool_tiles', ['TTT', 'TDT', 'TTT'], [T: [tag: "${mod}:pool_tiles"], D: dye], '_from_dyeing')
+            craft(slab, 6, 'pool_tile_slabs', ['TTT'], [T: tile])
+            craft(stairs, 4, 'pool_tile_stairs', ['T  ', 'TT ', 'TTT'], [T: tile])
+            cut(terracotta, tiles, 1)
+            cut(tile.item, slab, 2)
+            cut(tile.item, stairs, 1)
+            unlock("${tiles}_from_stonecutting", terracotta, ["${tiles}_from_stonecutting"])
+            unlock("${tiles}_shapes", tile.item, [slab, stairs, "${slab}_from_stonecutting", "${stairs}_from_stonecutting"])
+        }
+    }
+}
+
+def generatePoolResources = tasks.register('generatePoolResources', GeneratePoolResources) {
+    namespace = project.mod_id
+    glazes = layout.projectDirectory.dir("src/main/resources/assets/${project.mod_id}/textures/block/pool/tiles")
+    signFaces = layout.projectDirectory.dir("src/main/resources/assets/${project.mod_id}/textures/block/pool/sign")
+    outputDirectory = layout.buildDirectory.dir('generated/resources/pool')
+}
+sourceSets.main.resources.srcDir generatePoolResources
+neoForge.ideSyncTask generatePoolResources

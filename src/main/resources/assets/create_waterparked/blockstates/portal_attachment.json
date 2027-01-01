@@ -1,0 +1,40 @@
+{
+  "variants": {
+    "axis=x,connection=unpaired": {
+      "model": "create_waterparked:block/portal_attachment",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y,connection=unpaired": {
+      "model": "create_waterparked:block/portal_attachment"
+    },
+    "axis=z,connection=unpaired": {
+      "model": "create_waterparked:block/portal_attachment",
+      "x": 90
+    },
+    "axis=x,connection=forward": {
+      "model": "create_waterparked:block/portal_attachment_forward",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y,connection=forward": {
+      "model": "create_waterparked:block/portal_attachment_forward"
+    },
+    "axis=z,connection=forward": {
+      "model": "create_waterparked:block/portal_attachment_forward",
+      "x": 90
+    },
+    "axis=x,connection=reverse": {
+      "model": "create_waterparked:block/portal_attachment_reverse",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y,connection=reverse": {
+      "model": "create_waterparked:block/portal_attachment_reverse"
+    },
+    "axis=z,connection=reverse": {
+      "model": "create_waterparked:block/portal_attachment_reverse",
+      "x": 90
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "axis=x": {"model":"create_waterparked:block/glasshouse/lintel","y":90},
+    "axis=y": {"model":"create_waterparked:block/glasshouse/upright"},
+    "axis=z": {"model":"create_waterparked:block/glasshouse/lintel"}
+  }
+}

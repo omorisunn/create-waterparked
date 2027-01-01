@@ -1,0 +1,10 @@
+{
+  "parent": "create_waterparked:block/cabana/towel_long",
+  "display": {
+    "gui": {
+      "rotation": [20,208,0],
+      "translation": [2,1,0],
+      "scale": [0.91,0.91,0.91]
+    }
+  }
+}

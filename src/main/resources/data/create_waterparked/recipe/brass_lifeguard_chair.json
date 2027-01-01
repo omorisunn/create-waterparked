@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    " W ",
+    "ABA",
+    "SRS"
+  ],
+  "key": {
+    "W": {
+      "item": "create_waterparked:red_pool_awning"
+    },
+    "A": {
+      "item": "create:brass_nugget"
+    },
+    "B": {
+      "item": "create_waterparked:slatted_pool_bench"
+    },
+    "S": {
+      "item": "create_waterparked:brass_pool_railing"
+    },
+    "R": {
+      "item": "minecraft:redstone"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_lifeguard_chair",
+    "count": 1
+  }
+}

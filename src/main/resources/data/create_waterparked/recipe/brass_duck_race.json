@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    " F ",
+    "YCY",
+    " W "
+  ],
+  "key": {
+    "W": {
+      "item": "create:cogwheel"
+    },
+    "Y": {
+      "tag": "c:dyes/yellow"
+    },
+    "C": {
+      "item": "create:brass_casing"
+    },
+    "F": {
+      "item": "minecraft:feather"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_duck_race",
+    "count": 1
+  }
+}

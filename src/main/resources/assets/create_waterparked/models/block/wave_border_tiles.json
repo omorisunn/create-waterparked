@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "create_waterparked:block/pool/tiles/white",
+    "side": "create_waterparked:block/pool/wave_border_tiles",
+    "bottom": "create_waterparked:block/pool/tiles/white"
+  }
+}

@@ -14,7 +14,22 @@ class RaftPose private constructor(val right: Vec3, val up: Vec3, val forward: V
         private val Y = Vec3(0.0, 1.0, 0.0)
         private val Z = Vec3(0.0, 0.0, 1.0)
 
-        fun flat(yaw: Float) = from(Z.yRot(-yaw * 0.017453292f), Y)
+        // The same fixed headings drive the hull, its seats and the inlet sweep.
+        // Share the immutable basis only at an exact quarter turn.
+        private val south = horizontal(0f)
+        private val west = horizontal(90f)
+        private val north = horizontal(180f)
+        private val east = horizontal(-90f)
+
+        fun flat(yaw: Float): RaftPose = when (yaw) {
+            0f -> south
+            -90f, 270f -> east
+            90f, -270f -> west
+            180f, -180f -> north
+            else -> horizontal(yaw)
+        }
+
+        private fun horizontal(yaw: Float) = from(Z.yRot(-yaw * 0.017453292f), Y)
 
         fun from(tangent: Vec3, normal: Vec3, previous: RaftPose? = null): RaftPose {
             val f = tangent.normalize().takeUnless { it.lengthSqr() < 1e-8 } ?: previous?.forward ?: Z

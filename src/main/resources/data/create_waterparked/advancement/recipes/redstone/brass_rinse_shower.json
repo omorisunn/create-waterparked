@@ -1,0 +1,25 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_showerhead": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "create_waterparked:showerhead_medium"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_showerhead"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "create_waterparked:brass_rinse_shower"
+    ]
+  }
+}

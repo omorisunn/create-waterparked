@@ -63,8 +63,13 @@ object SlideFxController : SlideFxSink {
             fx = FxEmitter(); sources = FxSources(fx)
         }
         world = null; player = null; epoch = Long.MIN_VALUE; clock.clear()
-        grid.clear(); spare.clear(); incoming.fill(null); reading.fill(null); seen.fill(null)
-        queued = 0; cursor = 0; commandCount = 0; steps = 0; pressure = 0; averageMs = 16.0; frameTime = 0
+        grid.clear(); spare.clear(); clearPending()
+        steps = 0; pressure = 0; averageMs = 16.0; frameTime = 0
+    }
+
+    private fun clearPending() {
+        incoming.fill(null); reading.fill(null); seen.fill(null)
+        queued = 0; cursor = 0; commandCount = 0
         entryTick = Long.MIN_VALUE; entrySpeed = .0
     }
 
@@ -78,10 +83,15 @@ object SlideFxController : SlideFxSink {
         val level = mc.level ?: return false
         val local = mc.player ?: return false
         val generation = inputs.epoch()
-        if (level !== world || local !== player || epoch != generation || clock.discontinuity(level.gameTime)) {
+        if (level !== world || local !== player || epoch != generation) {
             clear(); world = level; player = local; epoch = generation
             fx.input = inputs; fx.level = level; fx.camera = mc.gameRenderer.mainCamera
             budget.frame(Config.splashMaxVisible(), Config.splashMaxQuads())
+        } else if (clock.resync(level.gameTime)) {
+            // A slow frame can span a server clock correction. Expire contacts
+            // and queued bursts without rebuilding the pools or restarting sound.
+            // The same frame still owns its birth limit, frustum and detail level.
+            fx.reset(); sources.clear(); clearPending()
         }
         return !mc.isPaused
     }

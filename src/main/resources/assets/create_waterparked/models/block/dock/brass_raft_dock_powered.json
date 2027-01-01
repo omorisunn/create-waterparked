@@ -1,0 +1,6 @@
+{
+  "parent": "create_waterparked:block/dock/brass_raft_dock",
+  "textures": {
+    "signal": "create_waterparked:block/pool/dock/signal_lit"
+  }
+}

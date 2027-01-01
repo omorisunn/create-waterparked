@@ -1,0 +1,70 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "metal": "create:block/brass_block",
+    "signal": "create_waterparked:block/pool/queue/signals",
+    "particle": "#metal"
+  },
+  "elements": [
+    {
+      "name": "clasp setting",
+      "from": [
+        6,
+        15,
+        6
+      ],
+      "to": [
+        10,
+        16,
+        10
+      ],
+      "faces": {
+        "north": {
+          "texture": "#metal",
+          "uv": [
+            6.0,
+            7.5,
+            10.0,
+            8.5
+          ]
+        },
+        "south": {
+          "texture": "#metal",
+          "uv": [
+            6.0,
+            7.5,
+            10.0,
+            8.5
+          ]
+        },
+        "east": {
+          "texture": "#metal",
+          "uv": [
+            6.0,
+            7.5,
+            10.0,
+            8.5
+          ]
+        },
+        "west": {
+          "texture": "#metal",
+          "uv": [
+            6.0,
+            7.5,
+            10.0,
+            8.5
+          ]
+        },
+        "up": {
+          "texture": "#signal",
+          "uv": [
+            4,
+            8,
+            8,
+            12
+          ]
+        }
+      }
+    }
+  ]
+}

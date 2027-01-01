@@ -1,0 +1,15 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_swim_ring": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {"items": [{"items": "create_waterparked:striped_swim_ring"}]}
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": {"recipe": "create_waterparked:rescue_ring"}
+    }
+  },
+  "requirements": [["has_swim_ring", "has_the_recipe"]],
+  "rewards": {"recipes": ["create_waterparked:rescue_ring"]}
+}

@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "equipment",
+  "ingredients": [
+    {"item": "create_waterparked:striped_swim_ring"},
+    {"item": "minecraft:lead"},
+    {"item": "minecraft:red_dye"},
+    {"item": "minecraft:white_wool"}
+  ],
+  "result": {"id": "create_waterparked:rescue_ring", "count": 1}
+}

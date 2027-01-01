@@ -1,5 +1,6 @@
 package net.omori_sunny.create_waterparked.content.attachment.logistics
 
+import net.omori_sunny.create_waterparked.feedback.ParkFeedback
 import net.omori_sunny.create_waterparked.content.attachment.*
 
 import com.simibubi.create.content.trains.track.BezierConnection
@@ -13,6 +14,8 @@ import net.minecraft.world.level.ClipContext
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
+import net.omori_sunny.create_waterparked.content.attachment.portal.PortalSection
+import net.omori_sunny.create_waterparked.game.flow.api.SlideAnchorLiftContract
 import net.omori_sunny.create_waterparked.content.registry.ModDataComponents
 import net.omori_sunny.create_waterparked.content.waterslide.*
 import java.util.WeakHashMap
@@ -25,6 +28,14 @@ object AttachmentAccess {
     private val selected = WeakHashMap<ServerPlayer, Selection>()
     private val sequences = WeakHashMap<ServerPlayer, Long>()
     fun clear() { selected.clear(); sequences.clear() }
+    internal fun unload(level: ServerLevel) {
+        selected.values.removeIf { ticket ->
+            if (ticket.level !== level) return@removeIf false
+            ticket.stack.remove(ModDataComponents.SLIDE_ATTACHMENT_POS)
+            true
+        }
+    }
+
     fun expire(level: ServerLevel) {
         selected.entries.removeIf { (player, ticket) ->
             if (ticket.level !== level) return@removeIf false
@@ -60,6 +71,11 @@ object AttachmentAccess {
         return clip.type == HitResult.Type.MISS || clip.location.distanceTo(target) < .35
     }
 
+    fun withinRange(type: SlideAttachmentType, host: BlockPos, mount: Vec3): Boolean {
+        val range = type.maxHostDistance
+        return host.center.distanceToSqr(mount) <= range * range
+    }
+
     fun resolve(level: Level, type: SlideAttachmentType, pos: SlideAttachmentPos, host: BlockPos? = null,
                 except: SlideAttachmentBlockEntity? = null): SlideAttachmentGeometry.Resolved? {
         if (pos.site != type.site || pos.curveA == pos.curveB || !pos.angle.isFinite()) return null
@@ -71,12 +87,21 @@ object AttachmentAccess {
         if (host != null && (!level.isLoaded(host) || Sable.HELPER.getContaining(level, host) !== sub)) return null
         val peer = level.getBlockEntity(pos.curveB) as? WaterslideAnchorBlockEntity ?: return null
         if (pos.curveA !in peer.anchorPeerCurvesView) return null
-        val r = SlideAttachmentGeometry.resolve(level,pos.curveA,pos.curveB,pos.t,pos.angle,host ?: pos.curveA) ?: return null
+        val site = SlideAttachmentGeometry.resolve(level,pos.curveA,pos.curveB,pos.t,pos.angle,host ?: pos.curveA) ?: return null
+        val r = if (type === ModSlideAttachments.PORTAL) PortalSection.aligned(site,pos.angle) else site
         if (r.curve.bePositions.getFirst() != pos.curveA || r.curve.bePositions.getSecond() != pos.curveB) return null
         if (type === ModSlideAttachments.CROSS_BLADE && !net.omori_sunny.create_waterparked.content.attachment.cross_blade.CrossBladeModelProvider.fits(r.context)) return null
         val config = r.context.sectorConfig
         if (config != null && WaterslideSectorLayout.sectorAt(WaterslideSectorLayout.place(config),pos.angle)?.sector?.material != SectorMaterial.BLOCK) return null
-        if (host != null && Vec3.atCenterOf(host).distanceTo(r.context.position) > type.maxHostDistance) return null
+        if (host != null && !withinRange(type, host, r.context.position)) return null
+        if (type === ModSlideAttachments.PORTAL && level is ServerLevel) {
+            val table = SlideAttachmentGeometry.arcTable(r.curve)
+            val s = table.distance(pos.t.toDouble())
+            if (SlideAttachmentManager.onEdge(level,pos.curveA,pos.curveB).any { other ->
+                    other !== except && !other.isRemoved && other.type() === type &&
+                        other.entry?.let { kotlin.math.abs(table.distance(it.t.toDouble())-s) < .25 } == true
+                }) return null
+        }
         if (endpoint) {
             if (except == null && type === ModSlideAttachments.GRAB_BAR &&
                 net.omori_sunny.create_waterparked.content.attachment.grab_bar.GrabBarAttachment.chord(r.context, 0.0) == null) return null
@@ -95,13 +120,25 @@ object AttachmentAccess {
         if ((stack.item as? SlideAttachmentBlockItem)?.type() !== type || seq <= (sequences[player] ?: Long.MIN_VALUE)) return
         sequences[player] = seq
         if (cancel) { forget(player); stack.remove(ModDataComponents.SLIDE_ATTACHMENT_POS); return }
-        if (!canEdit(player,level,point.curveA) || !canEdit(player,level,point.curveB)) return
-        val r = resolve(level,type,point) ?: return
+        if (!canEdit(player,level,point.curveA) || !canEdit(player,level,point.curveB)) return ParkFeedback.error(player)
+        val r = resolve(level,type,point) ?: return ParkFeedback.error(player)
         if (stamp(r.curve) != shape) return
-        val hit = SlideAttachmentGeometry.contextAt(level, point.curveA, r.curve, rawT, point.angle)
-        if (!visible(player,level,point.curveA,hit.position,true)) return
+        if (type === ModSlideAttachments.PORTAL) {
+            // The tool can aim at either skin of the rendered wall. Aiming
+            // obliquely from inside may miss the outer surface by a full block.
+            val ctx = r.context
+            val center = r.center
+            val inner = SlideAnchorLiftContract.innerRadius(ctx.baseRadius.toDouble(),ctx.sectionMultAt(point.angle).toDouble())
+            if (!visible(player,level,point.curveA,ctx.position,true) &&
+                !visible(player,level,point.curveA,center.add(ctx.radialOut.scale(inner)),true)) return ParkFeedback.error(player)
+        } else {
+            val hit = SlideAttachmentGeometry.contextAt(level, point.curveA, r.curve, rawT, point.angle)
+            if (!visible(player,level,point.curveA,hit.position,true)) return ParkFeedback.error(player)
+        }
         forget(player)
-        selected[player] = Selection(level,stack,hand,player.inventory.selected,point,r.curve,shape,level.gameTime+600)
+        // Allow a walking player to reach a distant base without changing the normal 30 s window.
+        val lifetime = maxOf(600L, 120L + kotlin.math.ceil(type.maxHostDistance * 5).toLong())
+        selected[player] = Selection(level,stack,hand,player.inventory.selected,point,r.curve,shape,level.gameTime+lifetime)
         stack.set(ModDataComponents.SLIDE_ATTACHMENT_POS, point)
     }
 

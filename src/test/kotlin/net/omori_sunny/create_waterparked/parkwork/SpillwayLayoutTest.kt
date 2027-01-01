@@ -29,7 +29,8 @@ object SpillwayLayoutTest {
         }
         val inlets=Direction.entries.filter { it!=Direction.NORTH }
         val steps=Direction.entries.associateWith { Cell(it.stepX,it.stepY,it.stepZ) }
-        fun verify(row: List<SpillwayLayout>,ports: List<Direction>) {
+        fun verify(row: List<SpillwayLayout>,ports: List<Direction>): Int {
+            var faces=0
             val label="$row ports=$ports"
             val solid=hashSetOf<Cell>()
             val emitted=hashMapOf<Cell,Int>()
@@ -63,8 +64,15 @@ object SpillwayLayoutTest {
                         }
                     }
                     mesh.build { dir,verts,_ ->
+                        faces++
                         val axis=dir.axis.ordinal
                         fun pixel(i: Int,a: Int)=(Float.fromBits(verts[8*i+a])*16).roundToInt()
+                        // A clipped half-panel must keep the original texel pitch.
+                        for (i in 0..3) for (channel in 0..1) {
+                            val expected=(pixel(i,(axis+channel+1)%3)+16)/64f
+                            val actual=Float.fromBits(verts[8*i+4+channel])
+                            check(abs(expected-actual)<1e-6f) { "$label: stretched UV on $dir" }
+                        }
                         val lo=IntArray(3) { a -> (0..3).minOf { pixel(it,a) } }
                         val hi=IntArray(3) { a -> (0..3).maxOf { pixel(it,a) } }
                         for (a in 0..2) check(lo[a]>=0 && hi[a]<=16 && (if (a==axis) lo[a]==hi[a] else lo[a]<hi[a])) { "$label: invalid $dir quad" }
@@ -92,6 +100,7 @@ object SpillwayLayoutTest {
                 }
             }
             check(emitted.isEmpty()) { "$label: face on empty voxel ${emitted.keys.first()}" }
+            return faces
         }
         val large=SpillwayLayout(WorkSize.LARGE)
         val bridge=large.copy(bridgeLeft=true,bridgeRight=true)
@@ -99,9 +108,15 @@ object SpillwayLayoutTest {
         val rows=listOf(listOf(SpillwayLayout(WorkSize.MEDIUM)),listOf(large),listOf(large.copy(left=1,right=1)),
             listOf(bridge),listOf(large.bridge(1)!!,bridge,large.bridge(-1)!!),listOf(jumbo),listOf(jumbo.copy(left=1,right=2)))
         for (row in rows) {
-            verify(row,emptyList())
+            val bare=verify(row,emptyList())
             for (d in inlets) verify(row,listOf(d))
-            verify(row,inlets)
+            val piped=verify(row,inlets)
+            val n=row.first().size.span
+            if (row.size==1 && row.first().width==16*n) {
+                check(bare<=listOf(40,120,140)[n-1] && piped<=listOf(110,760,500)[n-1]) {
+                    "Spillway $n rendered $bare faces ($piped with all pipes)"
+                }
+            }
         }
         println("PASS: closed spillway meshes for ${rows.size} layouts, bare, individual and combined inlets")
     }
@@ -126,6 +141,11 @@ object SpillwayLayoutTest {
                 else -> i>=2
             }
             data[8*i+a]=((if (high) hi[a] else lo[a])/16f).toRawBits()
+        }
+        // Affine UVs in a subregion of an atlas, independent of winding.
+        for (i in 0..3) for (channel in 0..1) {
+            val pos=Float.fromBits(data[8*i+(axis+channel+1)%3])
+            data[8*i+4+channel]=((pos+1f)/4f).toRawBits()
         }
         return data
     }

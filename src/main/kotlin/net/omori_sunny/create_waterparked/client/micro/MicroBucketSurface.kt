@@ -12,38 +12,49 @@ import kotlin.math.*
 /** Intersect the drum with a horizontal world plane. X is the pivot axis, so a YZ section suffices. */
 object MicroBucketSurface {
     data class End(val y: Double, val z: Double)
-    private val cavity = listOf(End(4.28,4.28),End(12.72,4.28),End(12.72,11.72),End(4.28,11.72))
+    private val cavity = arrayOf(End(4.28,4.28),End(12.72,4.28),End(12.72,11.72),End(4.28,11.72))
 
     fun chord(degrees: Double, fraction: Double): Pair<End,End>? {
         if (fraction <= 0) return null
         val theta = Math.toRadians(degrees)
         val cos = cos(theta); val sin = sin(theta)
-        fun height(p: End) = p.y*cos-p.z*sin
-        fun crossings(h: Double, includeBottom: Boolean): List<End> = buildList {
+        val heights = DoubleArray(cavity.size) { i -> cavity[i].y*cos-cavity[i].z*sin }
+        // Clipping the rectangle by one plane adds at most one vertex. Reuse
+        // the same YZ pairs for all trial levels and the final two crossings.
+        val yz = DoubleArray(2*(cavity.size+1))
+        fun clip(h: Double, includeBottom: Boolean): Int {
+            var n = 0
             for (i in cavity.indices) {
-                val a = cavity[i]; val b = cavity[(i+1)%4]
-                val ha = height(a); val hb = height(b)
-                if (includeBottom && ha < h) add(a)
+                val j = if (i == cavity.lastIndex) 0 else i+1
+                val a = cavity[i]; val b = cavity[j]
+                val ha = heights[i]; val hb = heights[j]
+                if (includeBottom && ha < h) {
+                    yz[n++] = a.y
+                    yz[n++] = a.z
+                }
                 if ((ha < h) != (hb < h)) {
                     val t = (h-ha)/(hb-ha)
-                    add(End(a.y+(b.y-a.y)*t,a.z+(b.z-a.z)*t))
+                    yz[n++] = a.y+(b.y-a.y)*t
+                    yz[n++] = a.z+(b.z-a.z)*t
                 }
             }
+            return n
         }
-        var lo = cavity.minOf(::height)
-        var hi = cavity.maxOf(::height)
+        var lo = heights.min()
+        var hi = heights.max()
         val target = 8.44*7.44*fraction.coerceAtMost(.9999)
         repeat(16) {
             val h = (lo+hi)/2
-            val polygon = crossings(h,true)
-            val area = abs(polygon.indices.sumOf { i ->
-                val a = polygon[i]; val b = polygon[(i+1)%polygon.size]
-                a.y*b.z-b.y*a.z
-            })/2
-            if (area < target) lo = h else hi = h
+            val n = clip(h,true)
+            var twiceArea = .0
+            for (i in 0 until n step 2) {
+                val j = if (i+2 == n) 0 else i+2
+                twiceArea += yz[i]*yz[j+1]-yz[j]*yz[i+1]
+            }
+            if (abs(twiceArea)/2 < target) lo = h else hi = h
         }
-        val ends = crossings((lo+hi)/2,false)
-        return if (ends.size == 2) ends[0] to ends[1] else null
+        if (clip((lo+hi)/2,false) != 4) return null
+        return End(yz[0],yz[1]) to End(yz[2],yz[3])
     }
 }
 

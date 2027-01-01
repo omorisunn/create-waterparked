@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    " S ",
+    "BCB",
+    " T "
+  ],
+  "key": {
+    "S": {
+      "item": "minecraft:comparator"
+    },
+    "B": {
+      "item": "create:brass_nugget"
+    },
+    "C": {
+      "item": "create:brass_casing"
+    },
+    "T": {
+      "item": "minecraft:redstone_torch"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_rally_counter",
+    "count": 1
+  }
+}

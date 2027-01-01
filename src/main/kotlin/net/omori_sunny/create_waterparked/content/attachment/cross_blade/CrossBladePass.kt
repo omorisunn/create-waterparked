@@ -1,5 +1,6 @@
 package net.omori_sunny.create_waterparked.content.attachment.cross_blade
 
+import net.omori_sunny.create_waterparked.content.attachment.SlideSweep
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.core.particles.ParticleTypes
@@ -33,8 +34,8 @@ internal object CrossBladePass {
             rider !is LivingEntity || !eligible(level, rider) ||
             rider.isPassenger && rider.vehicle !is SlideSitEntity || !state.active.add(rider.uuid)) return false
         try {
-            val sweep = Sweep(state, level, access, rider, false)
-            BladeSweep.walk(trajectory, oldTime, newTime) { a, b ->
+            val sweep = Sweep(state, level, access, rider)
+            SlideSweep.walk(trajectory, oldTime, newTime) { a, b ->
                 val first = a.flowEdge ?: return@walk false
                 val second = b.flowEdge ?: return@walk false
                 sweep.segment(first, a.arc, second, b.arc, a.flowGeneration, b.flowGeneration)
@@ -43,23 +44,21 @@ internal object CrossBladePass {
         } finally { state.active.remove(rider.uuid) }
     }
 
-    fun commitBody(
-        level: ServerLevel,
-        access: SlideSpaceAccess,
-        player: ServerPlayer,
-        fromEdge: SlideEdgeKey,
-        fromArc: Double,
-        toEdge: SlideEdgeKey,
-        toArc: Double
-    ): Boolean {
-        val state = BladeIndex[level] ?: return false
-        if (access.level !== level || access.space is SlideSpace.Contraption ||
-            !eligible(level, player) || !state.active.add(player.uuid)) return false
+    /** Accepted rigid contacts are delivered on the server scan, outside physics iteration. */
+    fun commitContact(
+        player: ServerPlayer, edge: SlideEdgeKey, blade: BladeIndex.Station, point: Vec3, rpm: Float
+    ) {
+        val level = player.serverLevel()
+        val state = BladeIndex[level] ?: return
+        val budget = state.budget
+        val id = player.uuid
+        if (!point.lengthSqr().isFinite() || !eligible(level,player) || !state.active.add(id)) return
         try {
-            val sweep = Sweep(state, level, access, player, true)
-            sweep.segment(fromEdge, fromArc, toEdge, toArc)
-            return sweep.result
-        } finally { state.active.remove(player.uuid) }
+            if (!budget.candidate(id,level.gameTime) || !blade.valid(level,edge) ||
+                !budget.reserve(id,blade.host,blade.revision,level.gameTime)) return
+            if (player.hurt(level.damageSources().generic(),BladeRules.damage(rpm)) && budget.effect())
+                effects(level,point,false)
+        } finally { state.active.remove(id) }
     }
 
     // No persistent cursor: the caller supplies both ends. Never clear a live re-entry
@@ -81,7 +80,7 @@ internal object CrossBladePass {
     }
 
     private class Sweep(val state: BladeIndex.State, val level: ServerLevel, val access: SlideSpaceAccess,
-                        val rider: LivingEntity, val body: Boolean) {
+                        val rider: LivingEntity) {
         val space = ServerWaterSimulation.spaceKey(access)
         val originalSeat = rider.vehicle
         var result = false
@@ -93,7 +92,7 @@ internal object CrossBladePass {
             val second = if (from == to) first else ServerFlowViews.field(to) ?: return false
             if (first.primaryDirection != from.primaryDirection || second.primaryDirection != to.primaryDirection ||
                 generationA != null && generationA != first.generation || generationB != null && generationB != second.generation) return false
-            return BladeSweep.spans(first.edge, a, first.length, second.edge, b, second.length) { edge, start, end ->
+            return SlideSweep.spans(first.edge, a, first.length, second.edge, b, second.length) { edge, start, end ->
                 cut(if (edge === first.edge) first else second, start, end)
             }
         }
@@ -113,21 +112,21 @@ internal object CrossBladePass {
                 val boat = rider is InflatableBoat1x2Entity
                 val hit = if (rider is InflatableBoat1x2Entity) BladeBoat.burst(level, rider)
                     else rider.hurt(level.damageSources().generic(), BladeRules.damage(blade.be.speed))
-                if (hit && budget.effect()) effects(center, boat)
+                if (hit && budget.effect()) effects(level, center, boat)
                 val invalid = !rider.isAlive || rider.isRemoved || rider.level() !== level || rider.vehicle !== originalSeat ||
                     level.getEntity(rider.uuid) !== rider
-                result = if (body) hit else invalid || boat && hit
+                result = invalid || boat && hit
                 result || !eligible(level, rider) || invalid || boat || BladeIndex[level] !== state
             }
         }
+    }
 
-        private fun effects(at: Vec3, boat: Boolean) {
-            level.playSound(null, at.x, at.y, at.z, SoundEvents.TRIDENT_HIT, SoundSource.BLOCKS, .85f, 1.35f)
-            level.sendParticles(ParticleTypes.CRIT, at.x, at.y, at.z, 7, .18, .18, .18, .12)
-            if (boat) {
-                level.playSound(null, at.x, at.y, at.z, SoundEvents.ITEM_BREAK, SoundSource.BLOCKS, 1f, .8f)
-                level.sendParticles(ParticleTypes.SPLASH, at.x, at.y, at.z, 9, .32, .18, .32, .14)
-            }
+    private fun effects(level: ServerLevel, at: Vec3, boat: Boolean) {
+        level.playSound(null, at.x, at.y, at.z, SoundEvents.TRIDENT_HIT, SoundSource.BLOCKS, .85f, 1.35f)
+        level.sendParticles(ParticleTypes.CRIT, at.x, at.y, at.z, 7, .18, .18, .18, .12)
+        if (boat) {
+            level.playSound(null, at.x, at.y, at.z, SoundEvents.ITEM_BREAK, SoundSource.BLOCKS, 1f, .8f)
+            level.sendParticles(ParticleTypes.SPLASH, at.x, at.y, at.z, 9, .32, .18, .32, .14)
         }
     }
 }

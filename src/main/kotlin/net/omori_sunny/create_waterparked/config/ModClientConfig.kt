@@ -10,7 +10,9 @@ object ModClientConfig {
 
     private val BUILDER = ModConfigSpec.Builder()
 
-    lateinit var SHOW_SLIDE_EXIT_HINT: ModConfigSpec.BooleanValue
+    const val DEFAULT_PORTAL_NESTING = 3
+    const val MAX_PORTAL_NESTING = 8
+    val PORTAL_NESTING_DEPTH: ModConfigSpec.IntValue
     val SHOW_CROSS_BLADE_IN_CREATIVE_TAB: ModConfigSpec.BooleanValue
     val MICRO_WATER_MODE: ModConfigSpec.EnumValue<MicroWaterMode>
     lateinit var CAMERA_SMOOTHING: ModConfigSpec.DoubleValue
@@ -52,9 +54,6 @@ object ModClientConfig {
             .define("showCrossBladeInCreativeTab", false)
 
         BUILDER.push("slide")
-        SHOW_SLIDE_EXIT_HINT = BUILDER
-            .comment("Show the \"Shift to exit\" hint while sliding.")
-            .define("showSlideExitHint", true)
         CAMERA_SMOOTHING = BUILDER
             .comment("Camera smoothing strength while sliding. 0 = off, higher = smoother.")
             .defineInRange("cameraSmoothing", 0.9, 0.0, 0.9)
@@ -64,6 +63,11 @@ object ModClientConfig {
         BUILDER.pop()
 
         BUILDER.push("rendering")
+        PORTAL_NESTING_DEPTH = BUILDER
+            .comment("Additional slide portals visible through the first one. 0 keeps only the first view.",
+                "Larger values can increase rendering time and video memory usage. Does not affect travel.")
+            .translation("create_waterparked.configuration.portalNestingDepth")
+            .defineInRange("portalNestingDepth", DEFAULT_PORTAL_NESTING, 0, MAX_PORTAL_NESTING)
         POLYGON_SCALE = BUILDER
             .comment("Mesh polygon density scale. Lower = fewer faces.")
             .defineInRange("polygonScale", 0.5, 0.05, 2.0)
@@ -169,9 +173,10 @@ object ModClientConfig {
 
     fun showSkeletonWhenTranslucent(): Boolean = SHOW_SKELETON_WHEN_TRANSLUCENT.safeGet()
 
-    fun showSlideExitHint(): Boolean = SHOW_SLIDE_EXIT_HINT.safeGet()
     fun showCrossBladeInCreativeTab(): Boolean = SHOW_CROSS_BLADE_IN_CREATIVE_TAB.safeGet()
     fun microWaterMode(): MicroWaterMode = MICRO_WATER_MODE.safeGet()
+
+    fun portalNestingDepth(): Int = PORTAL_NESTING_DEPTH.safeGet().coerceIn(0, MAX_PORTAL_NESTING)
 
     fun cameraSmoothing(): Float = CAMERA_SMOOTHING.safeGet().toFloat().coerceIn(0f, 0.9f)
 

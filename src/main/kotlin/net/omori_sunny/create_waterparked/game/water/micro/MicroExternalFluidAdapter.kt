@@ -28,9 +28,18 @@ class StackKey private constructor(private val sample: FluidStack): FluidKey {
     override fun hashCode() = FluidStack.hashFluidAndComponents(sample)
     fun copy(n: Int) = sample.copyWithAmount(n)
     companion object {
+        private fun plain(s: FluidStack) = s.fluid === Fluids.WATER && s.isComponentsPatchEmpty
+
+        /** Compare an offered stack without copying its components or retaining a capability-owned stack. */
+        internal fun matches(key: FluidKey?, s: FluidStack): Boolean = when {
+            s.isEmpty -> false
+            plain(s) -> key === PlainWater
+            else -> key is StackKey && FluidStack.isSameFluidSameComponents(key.sample,s)
+        }
+
         fun of(s: FluidStack): FluidKey? = when {
             s.isEmpty -> null
-            s.fluid === Fluids.WATER && s.isComponentsPatchEmpty -> PlainWater
+            plain(s) -> PlainWater
             else -> StackKey(s.copyWithAmount(1))
         }
     }
@@ -70,17 +79,20 @@ object MicroExternalFluidAdapter {
             override fun getTanks() = 1
             override fun getTankCapacity(tank: Int) = if (tank == 0 && valid()) 1000 else 0
             override fun getFluidInTank(tank: Int) = cell.content.stack(if (tank == 0 && valid()) cell.water else 0)
-            override fun isFluidValid(tank: Int, stack: FluidStack) = tank == 0 && valid() && !cell.mode &&
-                StackKey.of(stack)?.let(cell::accepts) == true &&
-                (cell.content != null || MicroStatePayload.acceptsSample(be.level!!.registryAccess(),stack))
+            override fun isFluidValid(tank: Int, stack: FluidStack): Boolean {
+                if (tank != 0 || !valid() || cell.mode) return false
+                val key = cell.content
+                return if (key != null) StackKey.matches(key,stack)
+                    else MicroStatePayload.acceptsSample(be.level!!.registryAccess(),stack)
+            }
             override fun fill(resource: FluidStack, action: FluidAction): Int {
                 if (!isFluidValid(0,resource) || action.execute() && be.level !is ServerLevel) return 0
                 val n = minOf(resource.amount,1000-cell.water)
-                if (action.execute() && n > 0) transfer(be,cell,n,requireNotNull(StackKey.of(resource)))
+                if (action.execute() && n > 0) transfer(be,cell,n,cell.content ?: requireNotNull(StackKey.of(resource)))
                 return n
             }
             override fun drain(resource: FluidStack, action: FluidAction) =
-                if (!resource.isEmpty && StackKey.of(resource) == cell.content) drain(resource.amount,action) else FluidStack.EMPTY
+                if (StackKey.matches(cell.content,resource)) drain(resource.amount,action) else FluidStack.EMPTY
             override fun drain(maxDrain: Int, action: FluidAction): FluidStack {
                 if (!valid() || !cell.mode || maxDrain <= 0 || action.execute() && be.level !is ServerLevel) return FluidStack.EMPTY
                 val key = cell.content ?: return FluidStack.EMPTY
@@ -150,11 +162,11 @@ object MicroExternalFluidAdapter {
                 else -> {
                     if (c.content == null) key = StackKey.of(other.drain(amount,FluidAction.SIMULATE)) ?: return
                     val s = other.drain(key.stack(amount),FluidAction.SIMULATE)
-                    if (StackKey.of(s) != key || !valid() ||
+                    if (!StackKey.matches(key,s) || !valid() ||
                         (c.content == null && !MicroStatePayload.acceptsSample(world.registryAccess(),s))) return
                     val n = minOf(s.amount,amount)
                     val result = other.drain(key.stack(n),FluidAction.EXECUTE)
-                    if (StackKey.of(result) == key) result.amount.coerceIn(0,n) else 0
+                    if (StackKey.matches(key,result)) result.amount.coerceIn(0,n) else 0
                 }
             }
             if (delta != 0 && !be.isRemoved && be.grid[i] === c && be.revision == version) transfer(be,c,delta,key)

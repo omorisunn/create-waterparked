@@ -69,7 +69,6 @@ public abstract class CoasterBezierHandleEditMixin {
         if (!WaterslideTrackPlacement.canCommitPreview(player, be, preview, false)) return;
         be.setLiftBlocks(lift);
         applyPreviewResult(level, preview);
-        player.displayClientMessage(CoasterBezierHandleEdit.liftMetersComponent(lift).withColor(0xffdd55), true);
     }
 
     @Inject(method = "commitTilt", at = @At("HEAD"), cancellable = true)
@@ -88,7 +87,6 @@ public abstract class CoasterBezierHandleEditMixin {
         if (!WaterslideTrackPlacement.canCommitPreview(player, be, preview, false)) return;
         be.setJointBankRadians(bank.floatValue());
         applyPreviewResult(level, preview);
-        player.displayClientMessage(CoasterBezierHandleEdit.jointBankDegreesComponent(bank).withColor(0xffdd55), true);
     }
 
     @Inject(method = "commit", at = @At("HEAD"), cancellable = true)

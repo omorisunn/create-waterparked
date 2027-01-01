@@ -1,0 +1,17 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#plank",
+    "bracket": "create:block/railway_casing_side",
+    "plank": "create:block/signal_box_top",
+    "signal": "create_waterparked:block/pool/station/signal"
+  },
+  "elements": [
+    {"from": [0, 10, 2], "to": [2, 12, 13], "faces": {"north": {"texture": "#signal", "uv": [11, 5, 13, 7]}, "east": {"texture": "#plank", "uv": [2, 1, 13, 3]}, "west": {"texture": "#plank", "uv": [2, 13, 13, 15]}, "up": {"texture": "#plank", "uv": [2, 2, 4, 13]}, "down": {"texture": "#plank", "uv": [4, 2, 6, 13]}}, "name": "armrest"},
+    {"from": [0.5, 12, 3], "to": [1.5, 16, 4], "faces": {"north": {"texture": "#bracket", "uv": [1, 4, 2, 8]}, "east": {"texture": "#bracket", "uv": [1, 4, 2, 8]}, "south": {"texture": "#bracket", "uv": [1, 4, 2, 8]}, "west": {"texture": "#bracket", "uv": [1, 4, 2, 8]}, "up": {"texture": "#bracket", "uv": [1, 1, 2, 2]}}, "name": "flagstaff"},
+    {"from": [0.5, 13, 4], "to": [1.5, 16, 10], "faces": {"east": {"texture": "#signal", "uv": [0, 0, 6, 3]}, "south": {"texture": "#signal", "uv": [5, 0, 6, 3]}, "west": {"texture": "#signal", "uv": [0, 0, 6, 3]}, "up": {"texture": "#signal", "uv": [0, 0, 6, 1], "rotation": 90}, "down": {"texture": "#signal", "uv": [0, 3, 6, 4], "rotation": 90}}, "name": "duty flag"},
+    {"from": [14, 10, 2], "to": [16, 12, 13], "faces": {"north": {"texture": "#signal", "uv": [11, 5, 13, 7]}, "east": {"texture": "#plank", "uv": [2, 1, 13, 3]}, "west": {"texture": "#plank", "uv": [2, 13, 13, 15]}, "up": {"texture": "#plank", "uv": [12, 2, 14, 13]}, "down": {"texture": "#plank", "uv": [4, 2, 6, 13]}}, "name": "armrest"},
+    {"from": [14.5, 12, 3], "to": [15.5, 16, 4], "faces": {"north": {"texture": "#bracket", "uv": [1, 4, 2, 8]}, "east": {"texture": "#bracket", "uv": [1, 4, 2, 8]}, "south": {"texture": "#bracket", "uv": [1, 4, 2, 8]}, "west": {"texture": "#bracket", "uv": [1, 4, 2, 8]}, "up": {"texture": "#bracket", "uv": [1, 1, 2, 2]}}, "name": "flagstaff"},
+    {"from": [14.5, 13, 4], "to": [15.5, 16, 10], "faces": {"east": {"texture": "#signal", "uv": [0, 0, 6, 3]}, "south": {"texture": "#signal", "uv": [5, 0, 6, 3]}, "west": {"texture": "#signal", "uv": [0, 0, 6, 3]}, "up": {"texture": "#signal", "uv": [0, 0, 6, 1], "rotation": 90}, "down": {"texture": "#signal", "uv": [0, 3, 6, 4], "rotation": 90}}, "name": "duty flag"}
+  ]
+}

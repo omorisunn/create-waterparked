@@ -20,7 +20,6 @@ import net.omori_sunny.create_waterparked.network.SlideAttachmentEditPayload
 import net.neoforged.neoforge.network.PacketDistributor
 import org.joml.Matrix4f
 import java.util.Locale
-import kotlin.math.abs
 
 // the single red height handle of a grab bar
 class GrabBarHeightEditor(private val bePos: BlockPos) :
@@ -90,15 +89,8 @@ class GrabBarHeightEditor(private val bePos: BlockPos) :
         return listOf(ControlPoint("H", pos, 0.3, up, HANDLE))
     }
 
-    override fun rawValue(point: ControlPoint, eye: Vec3, view: Vec3): Double? {
-        val ctx = resolve() ?: return null
-        val (_, up, _) = SlideAttachmentGeometry.basis(ctx)
-        val ref = axisPoint(ctx)
-        val w0 = eye.subtract(ref)
-        val av = up.dot(view)
-        val denom = 1.0 - av * av
-        if (abs(denom) < 1.0E-4) return null
-        return (w0.dot(up) - w0.dot(view) * av) / denom
+    override fun onDragStart(point: ControlPoint) {
+        beginAxis(point, point.up ?: return, value())
     }
 
     override fun applyValue(point: ControlPoint, value: Double) {

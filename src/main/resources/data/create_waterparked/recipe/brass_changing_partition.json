@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "NWN",
+    "PWP",
+    "NWN"
+  ],
+  "key": {
+    "N": {
+      "item": "create:brass_nugget"
+    },
+    "W": {
+      "item": "create_waterparked:white_pool_tiles"
+    },
+    "P": {
+      "item": "create_waterparked:brass_awning_post"
+    }
+  },
+  "result": {
+    "id": "create_waterparked:brass_changing_partition",
+    "count": 6
+  }
+}

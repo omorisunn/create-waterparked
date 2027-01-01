@@ -15,10 +15,10 @@ import dev.engine_room.flywheel.lib.model.SimpleQuadMesh
 import dev.engine_room.flywheel.lib.model.SingleMeshModel
 import dev.engine_room.flywheel.lib.util.ResourceUtil
 import dev.engine_room.flywheel.lib.vertex.FullVertexView
-import dev.silvergold.simulatedcoasters.track.CoasterBezierRailFrames
 import dev.silvergold.simulatedcoasters.track.CoasterOpenEndExtension
 import dev.silvergold.simulatedcoasters.track.anchor.CoasterAnchorpointBlockEntity
 import net.omori_sunny.create_waterparked.CreateWaterparked
+import net.omori_sunny.create_waterparked.client.editor.WaterslideRadiusEdit
 import net.omori_sunny.create_waterparked.client.compat.IrisColorwheelCompat
 import net.omori_sunny.create_waterparked.client.fusion.TileRect
 import net.omori_sunny.create_waterparked.config.ModClientConfig
@@ -29,6 +29,10 @@ import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlo
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSupportPart
 import net.omori_sunny.create_waterparked.game.flow.solver.SupportFace
 import net.omori_sunny.create_waterparked.game.flow.solver.SupportGeometry
+import net.omori_sunny.create_waterparked.game.flow.solver.SupportTube
+import net.omori_sunny.create_waterparked.game.TubePolygon
+import net.createmod.ponder.api.level.PonderLevel
+import dev.ryanhcode.sable.Sable
 import net.omori_sunny.create_waterparked.game.flow.solver.SupportUV
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorConfig
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorLayout
@@ -37,7 +41,6 @@ import net.omori_sunny.create_waterparked.game.SlideProfile
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.RenderType
 import net.minecraft.client.renderer.block.model.BakedQuad
-import net.minecraft.client.renderer.texture.SpriteContents
 import net.minecraft.client.renderer.texture.TextureAtlas
 import net.minecraft.client.renderer.texture.TextureAtlasSprite
 import net.minecraft.core.Direction
@@ -61,17 +64,19 @@ import kotlin.math.sin
 // shared unit-circle mesh
 object WaterslideTubeMesh {
 
-    private const val LENGTH_SUBDIVISIONS = 4
+    internal const val LENGTH_SUBDIVISIONS = TubePolygon.LENGTH_SUBDIVISIONS
     private const val MAX_FRAME_BLOCKS = 0.5f
 
-    @JvmField
-    val BASE_WALL: Float = 0.1f
+    const val BASE_WALL: Float = 0.1f
     @JvmField
     val SUPPORT_HUG_EPSILON: Float = 0.005f
 
     const val SUPPORT_STRIP_PX: Float = 4f
 
-    private val modelCache = java.util.concurrent.ConcurrentHashMap<String, TubeModels>()
+    // Each mesh owns tracked native vertex buffers. Editing a profile produces
+    // many unique signatures. Evict old references while active visuals retain theirs.
+    private val modelCache = com.google.common.cache.CacheBuilder.newBuilder()
+        .maximumSize(256).build<TubeModelKey, TubeModels>().asMap()
 
     private val TUBE_SHADERS: MaterialShaders = SimpleMaterialShaders(
         ResourceUtil.rl("material/default.vert"),
@@ -87,6 +92,7 @@ object WaterslideTubeMesh {
     private val TUBE_CAP_CUTOUT_MATERIAL: Material =
         SimpleMaterial.builderOf(Materials.CUTOUT_MIPPED_BLOCK)
             .shaders(TUBE_SHADERS)
+            .backfaceCulling(false)
             .build()
 
     private val TUBE_TRANSLUCENT_MATERIAL: Material =
@@ -172,23 +178,36 @@ object WaterslideTubeMesh {
         val prevRadius: Float,
         val currRadius: Float,
         val prevProfile: FloatArray? = null,
-        val currProfile: FloatArray? = null
+        val currProfile: FloatArray? = null,
+        val prevT: Float = 0f, val currT: Float = 1f
     ) {
         val midProfile: FloatArray?
             get() = SlideProfile.blendShared(prevProfile, currProfile, 0.5f)
     }
 
     @JvmStatic
-    fun modelsFor(config: WaterslideSectorConfig, radius: Float): TubeModels {
-        val key = signature(config, radius)
-        return modelCache.getOrPut(key) { build(config, radius) }
-    }
+    fun modelsFor(config: WaterslideSectorConfig, radius: Float): TubeModels =
+        modelsFor(config, radius, null)
 
     @JvmStatic
-    fun modelsFor(config: WaterslideSectorConfig, radius: Float, profile: FloatArray?): TubeModels {
-        if (profile == null) return modelsFor(config, radius)
-        val key = signature(config, radius) + "|p" + SlideProfile.contentSignature(profile)
-        return modelCache.getOrPut(key) { build(config, radius, profile) }
+    fun modelsFor(config: WaterslideSectorConfig, radius: Float, profile: FloatArray?): TubeModels =
+        wallModels(config,radius,profile,null)
+
+    internal fun wallModels(config: WaterslideSectorConfig, radius: Float, profile: FloatArray?,
+                            wall: TubeWallProfile?): TubeModels {
+        val key = TubeModelKey(config, radius, profile, ModClientConfig.polygonScale(),
+            ModClientConfig.fusionConnectedTextures(), ModConfig.wallThickness(), ModConfig.sectorBorderPx(),wall)
+        return modelCache.computeIfAbsent(key) { build(config,radius,profile,wall) }
+    }
+
+    internal fun capModels(config: WaterslideSectorConfig, radius: Float, profile: FloatArray?,
+                           cuts: List<TubeRims.Cut>, start: Boolean): List<SectorCap> {
+        if (cuts.isEmpty()) return emptyList()
+        val key = TubeModelKey(config,radius,profile,ModClientConfig.polygonScale(),
+            ModClientConfig.fusionConnectedTextures(),ModConfig.wallThickness(),ModConfig.sectorBorderPx(),
+            TubeWallProfile.of(profile,profile)).copy(caps=java.util.List.copyOf(cuts))
+        val models = modelCache.computeIfAbsent(key) { build(config,radius,profile,null,cuts) }
+        return if (start) models.sectorStartCaps else models.sectorEndCaps
     }
 
     @JvmStatic
@@ -207,7 +226,7 @@ object WaterslideTubeMesh {
     fun clearModels() {
         modelCache.clear()
         net.omori_sunny.create_waterparked.client.fusion.FusionCompat.clear()
-        sprites.clear(); texSizeCache.clear(); translucency.clear()
+        sprites.clear(); translucency.clear()
         net.omori_sunny.create_waterparked.client.water.render.LiquidMesh.invalidate()
         borderCache.clear()
         synchronized(supportCache) { supportCache.clear() }
@@ -245,30 +264,14 @@ object WaterslideTubeMesh {
     }
 
     @JvmStatic
-    fun bezierArcLength(c0: Vec3, c1: Vec3, t0: Vec3, t1: Vec3): Float {
-        val chord = c1.subtract(c0)
-        val h = chord.length() / 3.0
-        val p0 = c0
-        val p1 = c0.add(t0.scale(h))
-        val p2 = c1.subtract(t1.scale(h))
-        val p3 = c1
-        var sum = 0.0
-        for (i in 0 until 8) {
-            val a = i / 8.0
-            val b = (i + 1) / 8.0
-            sum += (bezierSpeed(p0, p1, p2, p3, a) + bezierSpeed(p0, p1, p2, p3, b)) * 0.5 * (b - a)
-        }
-        return sum.toFloat()
-    }
+    fun bezierArcLength(c0: Vec3, c1: Vec3, t0: Vec3, t1: Vec3): Float =
+        TubeArc.length(c0, c1, t0, t1)
 
-    private fun bezierSpeed(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, t: Double): Double {
-        val omt = 1.0 - t
-        return p1.subtract(p0).scale(3.0 * omt * omt)
-            .add(p2.subtract(p1).scale(6.0 * omt * t))
-            .add(p3.subtract(p2).scale(3.0 * t * t))
-            .length()
+    /** Supply the already sampled tangent so Coaster does not re-read the
+     * handles for each lateral and up vector. Keep its banking policy. */
+    internal fun railLateral(bc: BezierConnection, t: Float, tangent: Vec3, level: Level): Vec3 {
+        return SlideCurveGeometry.railLateral(bc,t,tangent,level)
     }
-
 
     @JvmStatic
     fun sampleSegments(
@@ -286,42 +289,16 @@ object WaterslideTubeMesh {
         val centers = Array(count + 1) { bc.getPosition(ts[it].toDouble()) }
         val tangents = arrayOfNulls<Vec3>(count + 1)
         val lats = arrayOfNulls<Vec3>(count + 1)
-        val ups = arrayOfNulls<Vec3>(count + 1)
         var prevLat: Vec3? = null
+        val tangentAt = SlideCurveGeometry.TangentSampler(bc)
         for (i in 0..count) {
-            var tangent = CoasterBezierRailFrames.unitTangentAt(bc, ts[i])
-            if (tangent.lengthSqr() < 1.0E-12) {
-                val prevIdx = if (i > 0) i - 1 else i
-                val nextIdx = if (i < count) i + 1 else i
-                tangent = if (prevIdx != nextIdx) centers[nextIdx].subtract(centers[prevIdx])
-                else Vec3(0.0, 1.0, 0.0)
-            }
-            tangent = tangent.normalize()
+            val tangent = tangentAt(ts[i])
 
-            var lat: Vec3
-            var up: Vec3
-            if (useRailFrames) {
-                lat = CoasterBezierRailFrames.lateralAt(bc, ts[i], level)
-                if (lat.lengthSqr() < 1.0E-12) {
-                    val (fallbackLat, fallbackUp) = SlideCurveGeometry.stableFrame(tangent)
-                    lat = fallbackLat
-                    up = fallbackUp
-                } else {
-                    lat = lat.normalize()
-                    up = tangent.cross(lat).normalize()
-                }
-            } else {
-                val (stableLat, stableUp) = SlideCurveGeometry.stableFrame(tangent)
-                lat = stableLat
-                up = stableUp
-            }
-            if (prevLat != null && lat.dot(prevLat) < 0.0) {
-                lat = lat.scale(-1.0)
-                up = up.scale(-1.0)
-            }
+            var lat = if (useRailFrames) railLateral(bc, ts[i], tangent, level)
+                else SlideCurveGeometry.stableFrame(tangent).first
+            if (prevLat != null && lat.dot(prevLat) < 0.0) lat = lat.scale(-1.0)
             tangents[i] = tangent
             lats[i] = lat
-            ups[i] = up
             prevLat = lat
         }
 
@@ -339,7 +316,7 @@ object WaterslideTubeMesh {
                 frames += TubeSegmentFrame(
                     centers[0].subtract(tan.scale((ext0 * (1 - f0)).toDouble())).subtract(origin),
                     centers[0].subtract(tan.scale((ext0 * (1 - f1)).toDouble())).subtract(origin),
-                    tan, tan, lats[0]!!, lats[0]!!, r0, r0, sections[0], sections[0]
+                    tan, tan, lats[0]!!, lats[0]!!, r0, r0, sections[0], sections[0], 0f, 0f
                 )
             }
         }
@@ -350,7 +327,7 @@ object WaterslideTubeMesh {
                 tangents[i]!!, tangents[i + 1]!!,
                 lats[i]!!, lats[i + 1]!!,
                 Mth.lerp(ts[i], r0, r1), Mth.lerp(ts[i + 1], r0, r1),
-                sections[i], sections[i + 1]
+                sections[i], sections[i + 1], ts[i], ts[i + 1]
             )
         }
         if (ext1 > 0.01f) {
@@ -362,7 +339,7 @@ object WaterslideTubeMesh {
                 frames += TubeSegmentFrame(
                     centers[count].add(tan.scale((ext1 * f0).toDouble())).subtract(origin),
                     centers[count].add(tan.scale((ext1 * f1).toDouble())).subtract(origin),
-                    tan, tan, lats[count]!!, lats[count]!!, r1, r1, sections[count], sections[count]
+                    tan, tan, lats[count]!!, lats[count]!!, r1, r1, sections[count], sections[count], 1f, 1f
                 )
             }
         }
@@ -385,15 +362,9 @@ object WaterslideTubeMesh {
         val tangents = arrayOfNulls<Vec3>(count + 1)
         val lats = arrayOfNulls<Vec3>(count + 1)
         var prevLat: Vec3? = null
+        val tangentAt = SlideCurveGeometry.TangentSampler(bc)
         for (i in 0..count) {
-            var tangent = CoasterBezierRailFrames.unitTangentAt(bc, ts[i])
-            if (tangent.lengthSqr() < 1.0E-12) {
-                val prevIdx = if (i > 0) i - 1 else i
-                val nextIdx = if (i < count) i + 1 else i
-                tangent = if (prevIdx != nextIdx) centers[nextIdx].subtract(centers[prevIdx])
-                else Vec3(0.0, 1.0, 0.0)
-            }
-            tangent = tangent.normalize()
+            val tangent = tangentAt(ts[i])
 
             var (lat, _) = SlideCurveGeometry.stableFrame(tangent)
             if (prevLat != null && lat.dot(prevLat) < 0.0) {
@@ -424,23 +395,9 @@ object WaterslideTubeMesh {
         return CoasterOpenEndExtension.extensionBlocks(level, anchor)
     }
 
-    private fun signature(config: WaterslideSectorConfig, radius: Float): String =
-        buildString {
-            append(ModClientConfig.polygonScale())
-            append('|').append(ModClientConfig.fusionConnectedTextures())
-            append('|').append(radius)
-            append('|').append(config.startAngle)
-            for (s in config.sectors) {
-                append('|').append(s.id)
-                    .append(',').append(s.material)
-                    .append(',').append(s.blockId)
-                    .append(',').append(s.type)
-                    .append(',').append(s.widthDegrees)
-            }
-        }
-
-    private fun build(config: WaterslideSectorConfig, radius: Float, profile: FloatArray? = null): TubeModels {
-        val placed = WaterslideSectorLayout.place(config)
+    private fun build(config: WaterslideSectorConfig, radius: Float, profile: FloatArray?, wall: TubeWallProfile?,
+                      caps: List<TubeRims.Cut>? = null): TubeModels {
+        val placed = caps?.map { it.span } ?: TubeRims.layout(config)
         val crossN = crossSections()
         val degStep = 360f / crossN
         val gridAnchor = 90f
@@ -566,19 +523,15 @@ object WaterslideTubeMesh {
         ) {
             val a = Math.toRadians(angleDeg.toDouble())
             val m = wallMultiplier(angleDeg)
-            val c = cos(a).toFloat() * m
-            val s = sin(a).toFloat() * m
             val nx = cos(a).toFloat()
             val ny = sin(a).toFloat()
-            // the inner edge vertex equals the inner shell vertex exactly (same position, the
-            // shader gives the marked branch the same inner-surface radius), so the fin always
-            // spans precisely the wall band
-            val innerR = 1f
-            val markZ = 0.25f
-            val markXY = kotlin.math.sqrt(1f - markZ * markZ)
-            // world-arc tiling like the shells: u runs across the fin in blocks (0.001 offset
-            // keeps the inner edge negative), v is the negative-z side-wall sentinel, both
-            // folded by the fragment shader into exact one-block tiles
+            // Tangential normals light the band at the open sector's edge.
+            // Signed normal-z marks both sides, including the z=0 row where
+            // a negative UV alone cannot distinguish a fin from a shell.
+            val markZ = .25f
+            val planar = kotlin.math.sqrt(1f-markZ*markZ)*dir
+            val sideX = -ny*planar
+            val sideY = nx*planar
             val thickBlocks = m * net.omori_sunny.create_waterparked.config.ModConfig.wallThickness()
             val uOuter = -(thickBlocks + 1f)
             val uInner = -1f
@@ -586,26 +539,29 @@ object WaterslideTubeMesh {
             for (k in 0 until LENGTH_SUBDIVISIONS) {
                 val z0 = k / (2f * LENGTH_SUBDIVISIONS)
                 val z1 = (k + 1) / (2f * LENGTH_SUBDIVISIONS)
-                if (dir > 0f) {
-                    add(dst, c, s, z0, nx, ny, 0f, uOuter, -z0, sideRadians, texW, texH, border, su0, su1, sv0, sv1)
-                    add(dst, c * innerR, s * innerR, z0, nx * markXY, ny * markXY, markZ, uInner, -z0, sideRadians, texW, texH, border, su0, su1, sv0, sv1)
-                    add(dst, c * innerR, s * innerR, z1, nx * markXY, ny * markXY, markZ, uInner, -z1, sideRadians, texW, texH, border, su0, su1, sv0, sv1)
-                    add(dst, c, s, z1, nx, ny, 0f, uOuter, -z1, sideRadians, texW, texH, border, su0, su1, sv0, sv1)
-                } else {
-                    add(dst, c, s, z0, nx, ny, 0f, uOuter, -z0, sideRadians, texW, texH, border, su0, su1, sv0, sv1)
-                    add(dst, c, s, z1, nx, ny, 0f, uOuter, -z1, sideRadians, texW, texH, border, su0, su1, sv0, sv1)
-                    add(dst, c * innerR, s * innerR, z1, nx * markXY, ny * markXY, markZ, uInner, -z1, sideRadians, texW, texH, border, su0, su1, sv0, sv1)
-                    add(dst, c * innerR, s * innerR, z0, nx * markXY, ny * markXY, markZ, uInner, -z0, sideRadians, texW, texH, border, su0, su1, sv0, sv1)
+                val r0 = wall?.multiplier(angleDeg,2f*z0) ?: m
+                val r1 = wall?.multiplier(angleDeg,2f*z1) ?: m
+                val c0 = nx*r0
+                val s0 = ny*r0
+                val c1 = nx*r1
+                val s1 = ny*r1
+                fun edge(x: Float, y: Float, z: Float, inner: Boolean) {
+                    add(dst,x,y,z,sideX,sideY,if (inner) markZ else -markZ,if (inner) uInner else uOuter,
+                        -z,sideRadians,texW,texH,border,su0,su1,sv0,sv1)
                 }
+                edge(c0,s0,z0,false)
+                if (dir>0f) edge(c0,s0,z0,true) else edge(c1,s1,z1,false)
+                edge(c1,s1,z1,true)
+                if (dir>0f) edge(c1,s1,z1,false) else edge(c0,s0,z0,true)
             }
         }
 
-        for (p in placed) {
+        for ((idx,p) in placed.withIndex()) {
             if (p.sector.material == SectorMaterial.OPEN) continue
             val blockId = p.sector.blockId ?: continue
             val sprite = spriteFor(blockId) ?: continue
             val connected = net.omori_sunny.create_waterparked.client.fusion.FusionCompat.tiles(sprite) != null
-            val bKey = blockId.toString() + "#" + placed.indexOf(p)
+            val bKey = blockId.toString() + "#" + idx
             val bucket = sectorBuckets.getOrPut(bKey) { ArrayList() }
             val texW = sprite.contents().width().toFloat()
             val texH = sprite.contents().height().toFloat()
@@ -623,119 +579,92 @@ object WaterslideTubeMesh {
             val effBorder = if (glass) borderPxOf(sprite).toFloat() else border
 
             val startNorm = WaterslideSectorLayout.normalize(p.startAngle)
-            val intervals = if (startNorm + sectorDegrees <= 360f)
-                listOf(startNorm to startNorm + sectorDegrees)
-            else
-                listOf(startNorm to 360f, 0f to startNorm + sectorDegrees - 360f)
+            TubeCells.visit(startNorm, sectorDegrees, crossN) { s, e, _, _, rawS, rawE ->
+                val arcS = unitArcRaw(rawS)
+                val arcE = unitArcRaw(rawE)
+                val bounds = sectorUBounds.getOrPut(bKey) { floatArrayOf(Float.MAX_VALUE, -Float.MAX_VALUE) }
+                bounds[0] = minOf(bounds[0], arcS * radius)
+                bounds[1] = maxOf(bounds[1], arcE * radius)
+                val a0 = Math.toRadians(s.toDouble())
+                val a1 = Math.toRadians(e.toDouble())
+                val m0 = caps?.get(idx)?.multiplier(s,crossN,profile) ?: wallMultiplier(s)
+                val m1 = caps?.get(idx)?.multiplier(e,crossN,profile) ?: wallMultiplier(e)
+                val x0 = cos(a0).toFloat()
+                val y0 = sin(a0).toFloat()
+                val x1 = cos(a1).toFloat()
+                val y1 = sin(a1).toFloat()
+                val c0 = x0*m0
+                val s0 = y0*m0
+                val c1 = x1*m1
+                val s1 = y1*m1
+                val midA = a0 + (a1 - a0) / 2.0
+                val cm = cos(midA).toFloat()
+                val sm = sin(midA).toFloat()
 
-            for ((lo, hi) in intervals) {
-                val wrap = if (lo == startNorm) 0f else 360f
-                for (j in 0 until crossN) {
-                    val raw0 = gridAnchor + j * degStep
-                    val raw1 = gridAnchor + (j + 1) * degStep
-                    // each cell carries (wrapped, raw) angles: wrapped for the interval math and
-                    // geometry, raw for the arc - the seam quad must see u grow to the full ring
-                    val cells = if (raw1 <= 360f) listOf((raw0 to raw1) to (raw0 to raw1))
-                    else if (raw0 >= 360f) listOf((raw0 - 360f to raw1 - 360f) to (raw0 to raw1))
-                    else listOf((raw0 to 360f) to (raw0 to 360f), (0f to raw1 - 360f) to (360f to raw1))
-                    for ((wrapped, raw) in cells) {
-                        val (cg0, cg1) = wrapped
-                        val (rr0, rr1) = raw
-                        val s = max(cg0, lo)
-                        val e = min(cg1, hi)
-                        if (e <= s) continue
-                        val arcS = unitArcRaw(rr0 + (s - cg0))
-                        val arcE = unitArcRaw(rr0 + (e - cg0))
-                        val bounds = sectorUBounds.getOrPut(bKey) { floatArrayOf(Float.MAX_VALUE, -Float.MAX_VALUE) }
-                        bounds[0] = minOf(bounds[0], arcS * radius)
-                        bounds[1] = maxOf(bounds[1], arcE * radius)
-                        val f0 = (s + wrap - startNorm) / sectorDegrees
-                        val f1 = (e + wrap - startNorm) / sectorDegrees
-                        val a0 = Math.toRadians(s.toDouble())
-                        val a1 = Math.toRadians(e.toDouble())
-                        val m0 = wallMultiplier(s)
-                        val m1 = wallMultiplier(e)
-                        val c0 = cos(a0).toFloat() * m0
-                        val s0 = sin(a0).toFloat() * m0
-                        val c1 = cos(a1).toFloat() * m1
-                        val s1 = sin(a1).toFloat() * m1
-                        val midA = a0 + (a1 - a0) / 2.0
-                        val cm = cos(midA).toFloat()
-                        val sm = sin(midA).toFloat()
+                // wall shells carry arc*radius (world blocks at the bake radius, one
+                // constant per curve) as negative u; v carries the frame parameter
+                val uArc0 = -(arcS * radius + 1f)
+                val uArc1 = -(arcE * radius + 1f)
+                val wallThickBlocks = net.omori_sunny.create_waterparked.config.ModConfig.wallThickness()
 
-                        // wall shells carry arc*radius (world blocks at the bake radius, one
-                        // constant per curve) as negative u; v carries the frame parameter
-                        val uArc0 = -(arcS * radius + 1f)
-                        val uArc1 = -(arcE * radius + 1f)
-                        val wallThickBlocks = net.omori_sunny.create_waterparked.config.ModConfig.wallThickness()
-
-                        if (!connected) for (k in 0 until LENGTH_SUBDIVISIONS) {
-                            val z0 = k / (2f * LENGTH_SUBDIVISIONS)
-                            val z1 = (k + 1) / (2f * LENGTH_SUBDIVISIONS)
-                            val v0 = k / LENGTH_SUBDIVISIONS.toFloat()
-                            val v1 = (k + 1) / LENGTH_SUBDIVISIONS.toFloat()
-
-                            add(bucket, c0, s0, z0, -cm, -sm, 0f, uArc0, z0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass)
-                            add(wallVerts, c0, s0, z0, -cm, -sm, 0f, uArc0, z0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass)
-                            add(bucket, c0, s0, z1, -cm, -sm, 0f, uArc0, z1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass)
-                            add(wallVerts, c0, s0, z1, -cm, -sm, 0f, uArc0, z1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass)
-                            add(bucket, c1, s1, z1, -cm, -sm, 0f, uArc1, z1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass)
-                            add(wallVerts, c1, s1, z1, -cm, -sm, 0f, uArc1, z1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass)
-                            add(bucket, c1, s1, z0, -cm, -sm, 0f, uArc1, z0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass)
-                            add(wallVerts, c1, s1, z0, -cm, -sm, 0f, uArc1, z0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass)
-
-                            add(bucket, c0, s0, z0, cm, sm, 0f, uArc0, z0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass)
-                            add(wallVerts, c0, s0, z0, cm, sm, 0f, uArc0, z0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass)
-                            add(bucket, c1, s1, z0, cm, sm, 0f, uArc1, z0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass)
-                            add(wallVerts, c1, s1, z0, cm, sm, 0f, uArc1, z0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass)
-                            add(bucket, c1, s1, z1, cm, sm, 0f, uArc1, z1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass)
-                            add(wallVerts, c1, s1, z1, cm, sm, 0f, uArc1, z1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass)
-                            add(bucket, c0, s0, z1, cm, sm, 0f, uArc0, z1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass)
-                            add(wallVerts, c0, s0, z1, cm, sm, 0f, uArc0, z1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass)
-                        }
-
-                        // caps tile the same way as everything else: u across the wall thickness
-                        // in blocks (clamped partial tile), v along the ring arc in blocks; the
-                        // -(x+2) v encoding marks a cap ring for the vertex shader
-                        val capUOuter = -(0.5f * (m0 + m1) * wallThickBlocks + 1f)
-                        val capV0 = -(arcS * radius + 2f)
-                        val capV1 = -(arcE * radius + 2f)
-                        val capEnd = endCapBuckets.getOrPut(bKey) { ArrayList() }
-                        val capStart = startCapBuckets.getOrPut(bKey) { ArrayList() }
-                        add(endCapVerts, c0, s0, 0f, c0, s0, 1f, capUOuter, capV0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
-                        add(capEnd, c0, s0, 0f, c0, s0, 1f, capUOuter, capV0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
-                        add(endCapVerts, c1, s1, 0f, c1, s1, 1f, capUOuter, capV1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
-                        add(capEnd, c1, s1, 0f, c1, s1, 1f, capUOuter, capV1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
-                        add(endCapVerts, c1, s1, 0f, -c1, -s1, 1f, -1f, capV1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
-                        add(capEnd, c1, s1, 0f, -c1, -s1, 1f, -1f, capV1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
-                        add(endCapVerts, c0, s0, 0f, -c0, -s0, 1f, -1f, capV0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
-                        add(capEnd, c0, s0, 0f, -c0, -s0, 1f, -1f, capV0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
-
-                        add(startCapVerts, c0, s0, 0f, c0, s0, -1f, capUOuter, capV0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
-                        add(capStart, c0, s0, 0f, c0, s0, -1f, capUOuter, capV0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
-                        add(startCapVerts, c0, s0, 0f, -c0, -s0, -1f, -1f, capV0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
-                        add(capStart, c0, s0, 0f, -c0, -s0, -1f, -1f, capV0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
-                        add(startCapVerts, c1, s1, 0f, -c1, -s1, -1f, -1f, capV1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
-                        add(capStart, c1, s1, 0f, -c1, -s1, -1f, -1f, capV1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
-                        add(startCapVerts, c1, s1, 0f, c1, s1, -1f, capUOuter, capV1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
-                        add(capStart, c1, s1, 0f, c1, s1, -1f, capUOuter, capV1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
+                if (caps == null && !connected) for (k in 0 until LENGTH_SUBDIVISIONS) {
+                    val z0 = k / (2f * LENGTH_SUBDIVISIONS)
+                    val z1 = (k + 1) / (2f * LENGTH_SUBDIVISIONS)
+                    // Bake the same four endpoint multipliers as TubeRing.point.
+                    // The shader still interpolates the radius and the Bezier frame.
+                    val a00 = wall?.multiplier(s,2f*z0) ?: m0
+                    val a01 = wall?.multiplier(s,2f*z1) ?: m0
+                    val a10 = wall?.multiplier(e,2f*z0) ?: m1
+                    val a11 = wall?.multiplier(e,2f*z1) ?: m1
+                    fun shell(x: Float, y: Float, m: Float, z: Float, u: Float, normal: Float) {
+                        add(bucket,x*m,y*m,z,cm*normal,sm*normal,0f,u,z,arcRadians,texW,texH,
+                            effBorder,su0,su1,sv0,sv1,translucent = glass)
+                        wallVerts.add(bucket.last())
                     }
+                    shell(x0,y0,a00,z0,uArc0,-1f)
+                    shell(x0,y0,a01,z1,uArc0,-1f)
+                    shell(x1,y1,a11,z1,uArc1,-1f)
+                    shell(x1,y1,a10,z0,uArc1,-1f)
+                    shell(x0,y0,a00,z0,uArc0,1f)
+                    shell(x1,y1,a10,z0,uArc1,1f)
+                    shell(x1,y1,a11,z1,uArc1,1f)
+                    shell(x0,y0,a01,z1,uArc0,1f)
                 }
+
+                // caps tile the same way as everything else: u across the wall thickness
+                // in blocks (clamped partial tile), v along the ring arc in blocks; the
+                // -(x+2) v encoding marks a cap ring for the vertex shader
+                val capUOuter = -(0.5f * (m0 + m1) * wallThickBlocks + 1f)
+                val capV0 = -(arcS * radius + 2f)
+                val capV1 = -(arcE * radius + 2f)
+                val capEnd = endCapBuckets.getOrPut(bKey) { ArrayList() }
+                val capStart = startCapBuckets.getOrPut(bKey) { ArrayList() }
+                add(endCapVerts, c0, s0, 0f, x0, y0, 1f, capUOuter, capV0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
+                add(capEnd, c0, s0, 0f, x0, y0, 1f, capUOuter, capV0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
+                add(endCapVerts, c1, s1, 0f, x1, y1, 1f, capUOuter, capV1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
+                add(capEnd, c1, s1, 0f, x1, y1, 1f, capUOuter, capV1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
+                add(endCapVerts, c1, s1, 0f, -x1, -y1, 1f, -1f, capV1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
+                add(capEnd, c1, s1, 0f, -x1, -y1, 1f, -1f, capV1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
+                add(endCapVerts, c0, s0, 0f, -x0, -y0, 1f, -1f, capV0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
+                add(capEnd, c0, s0, 0f, -x0, -y0, 1f, -1f, capV0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
+
+                add(startCapVerts, c0, s0, 0f, x0, y0, -1f, capUOuter, capV0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
+                add(capStart, c0, s0, 0f, x0, y0, -1f, capUOuter, capV0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
+                add(startCapVerts, c0, s0, 0f, -x0, -y0, -1f, -1f, capV0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
+                add(capStart, c0, s0, 0f, -x0, -y0, -1f, -1f, capV0, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
+                add(startCapVerts, c1, s1, 0f, -x1, -y1, -1f, -1f, capV1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
+                add(capStart, c1, s1, 0f, -x1, -y1, -1f, -1f, capV1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
+                add(startCapVerts, c1, s1, 0f, x1, y1, -1f, capUOuter, capV1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
+                add(capStart, c1, s1, 0f, x1, y1, -1f, capUOuter, capV1, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1, translucent = glass, capV = glass)
             }
 
-            val idx = placed.indexOf(p)
+            if (caps != null) continue
             val prev = placed[(idx - 1 + placed.size) % placed.size]
             val next = placed[(idx + 1) % placed.size]
-            val prevOpenLike = prev.sector.material == SectorMaterial.OPEN ||
-                (!glass && prev.sector.blockId != null &&
-                    translucentCache.getOrPut(prev.sector.blockId) { isTranslucent(prev.sector.blockId) })
-            val nextOpenLike = next.sector.material == SectorMaterial.OPEN ||
-                (!glass && next.sector.blockId != null &&
-                    translucentCache.getOrPut(next.sector.blockId) { isTranslucent(next.sector.blockId) })
-            if (prevOpenLike) {
+            if (TubeRims.exposed(glass,prev.sector,::isTranslucent)) {
                 addSideWall(bucket, p.startAngle, -1f, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1)
             }
-            if (nextOpenLike) {
+            if (TubeRims.exposed(glass,next.sector,::isTranslucent)) {
                 addSideWall(bucket, p.endAngle, 1f, arcRadians, texW, texH, effBorder, su0, su1, sv0, sv1)
             }
         }
@@ -767,7 +696,7 @@ object WaterslideTubeMesh {
             val mesh = meshOf(verts,"waterslide_tube_start_cap")
             SectorCap(
                 matId,
-                SingleMeshModel(mesh, if (glass) GLASS_TRANSLUCENT_MATERIAL else TUBE_CAP_CUTOUT_MATERIAL),
+                SingleMeshModel(mesh, if (glass) TUBE_TRANSLUCENT_MATERIAL else TUBE_CAP_CUTOUT_MATERIAL),
                 SingleMeshModel(mesh,TUBE_TRANSLUCENT_MATERIAL),
                 glass
             )
@@ -778,7 +707,7 @@ object WaterslideTubeMesh {
             val mesh = meshOf(verts,"waterslide_tube_end_cap")
             SectorCap(
                 matId,
-                SingleMeshModel(mesh, if (glass) GLASS_TRANSLUCENT_MATERIAL else TUBE_CAP_CUTOUT_MATERIAL),
+                SingleMeshModel(mesh, if (glass) TUBE_TRANSLUCENT_MATERIAL else TUBE_CAP_CUTOUT_MATERIAL),
                 SingleMeshModel(mesh,TUBE_TRANSLUCENT_MATERIAL),
                 glass
             )
@@ -865,7 +794,7 @@ object WaterslideTubeMesh {
                 counts.merge(s, 1, Int::plus)
             }
         }
-        counts.entries.sortedWith(compareByDescending<Map.Entry<TextureAtlasSprite,Int>> { it.value }.thenBy { it.key.contents().name().toString() }).firstOrNull()?.let { return it.key }
+        counts.entries.minWithOrNull(compareByDescending<Map.Entry<TextureAtlasSprite,Int>> { it.value }.thenBy { it.key.contents().name().toString() })?.let { return it.key }
         return model.getParticleIcon(ModelData.EMPTY)
     }
 
@@ -879,46 +808,21 @@ object WaterslideTubeMesh {
         } catch (_: RuntimeException) { it.path.contains("glass") }
     }
 
-    private val borderCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val borderCache = java.util.concurrent.ConcurrentHashMap<TextureAtlasSprite, Int>()
 
-    private fun borderPxOf(sprite: TextureAtlasSprite): Int {
-        val key = sprite.contents().name().toString()
-        return borderCache.getOrPut(key) {
-            try {
-                val field = SpriteContents::class.java.getDeclaredField("mipmapLevelsImages")
-                field.isAccessible = true
-                val img = (field.get(sprite.contents()) as? Array<*>)?.firstOrNull()
-                    ?: return@getOrPut 1
-                val cls = img.javaClass
-                val w = cls.getMethod("getWidth").invoke(img) as Int
-                val h = cls.getMethod("getHeight").invoke(img) as Int
-                val rgba = cls.getMethod("getPixelRGBA", Int::class.java, Int::class.java)
-                fun alpha(x: Int, y: Int): Int =
-                    ((rgba.invoke(img, x, y) as Int) ushr 24) and 0xFF
-                var left = Int.MAX_VALUE
-                var right = Int.MAX_VALUE
-                var top = Int.MAX_VALUE
-                var bottom = Int.MAX_VALUE
-                for (y in 0 until h) {
-                    var l = 0
-                    for (x in 0 until w) { if (alpha(x, y) >= 128) l++ else break }
-                    var r = 0
-                    for (x in w - 1 downTo 0) { if (alpha(x, y) >= 128) r++ else break }
-                    if (l < left) left = l
-                    if (r < right) right = r
-                }
-                for (x in 0 until w) {
-                    var t = 0
-                    for (y in 0 until h) { if (alpha(x, y) >= 128) t++ else break }
-                    var b = 0
-                    for (y in h - 1 downTo 0) { if (alpha(x, y) >= 128) b++ else break }
-                    if (t < top) top = t
-                    if (b < bottom) bottom = b
-                }
-                maxOf(left, right, top, bottom).coerceIn(1, 8)
-            } catch (e: Throwable) {
-                1
+    internal fun borderPxOf(sprite: TextureAtlasSprite): Int = borderCache.computeIfAbsent(sprite) {
+        val contents = it.contents()
+        try {
+            val image = contents.originalImage
+            slideSpriteBorder(contents.width(), contents.height()) { x, y ->
+                image.getPixelRGBA(x, y) ushr 24
             }
+        } catch (_: IllegalStateException) {
+            // A resource reload may already have closed the outgoing atlas.
+            1
+        } catch (_: IllegalArgumentException) {
+            // Some custom atlases supply non-RGBA images.
+            1
         }
     }
 
@@ -941,25 +845,9 @@ object WaterslideTubeMesh {
         }
         val border = if (isTranslucent(rl)) borderPxOf(s).toFloat()
         else net.omori_sunny.create_waterparked.config.ModConfig.sectorBorderPx().toFloat()
-        val (w, h) = spriteSizeOf(s)
-        return floatArrayOf(s.u0, s.u1, s.v0, s.v1, w.toFloat(), h.toFloat(), border)
+        val contents = s.contents()
+        return floatArrayOf(s.u0, s.u1, s.v0, s.v1, contents.width().toFloat(), contents.height().toFloat(), border)
     }
-
-    private val texSizeCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, Int>>()
-
-    private fun spriteSizeOf(sprite: TextureAtlasSprite): Pair<Int, Int> =
-        texSizeCache.getOrPut(sprite.contents().name().toString()) {
-            try {
-                val c = sprite.contents()
-                val wf = SpriteContents::class.java.getDeclaredField("width")
-                val hf = SpriteContents::class.java.getDeclaredField("height")
-                wf.isAccessible = true
-                hf.isAccessible = true
-                (wf.get(c) as Int) to (hf.get(c) as Int)
-            } catch (t: Throwable) {
-                16 to 16
-            }
-        }
 
     @JvmStatic
     fun waterSpriteRect(): FloatArray {
@@ -994,51 +882,66 @@ object WaterslideTubeMesh {
 
     // Slots never retain their BE or level. A ray can populate faces without baking any GPU data.
     private class SupportSlot {
-        var key: List<Any?>? = null
+        val inputs = RenderInputs()
+        var key = Long.MIN_VALUE
         var faces = emptyList<SupportFace>()
         var batches: List<SupportBatch>? = null
     }
 
     private val supportCache = java.util.WeakHashMap<WaterslideAnchorBlockEntity, SupportSlot>()
 
-    private fun supportKey(level: Level, be: WaterslideAnchorBlockEntity) = buildList<Any?> {
-        add(be.blockPos); add(be.mountingFace); add(be.supportRevision)
+    private fun RenderInputs.endpoint(anchor: WaterslideAnchorBlockEntity) {
+        add(WaterslideRadiusEdit.displayedRadius(anchor))
+        add(anchor.anchorPeerCurvesView.size)
+        for (pos in anchor.anchorPeerCurvesView.keys) {
+            add(pos.asLong())
+            profile(anchor.curveProfileFor(pos))
+        }
+    }
+
+    private fun supportKey(inputs: RenderInputs, level: Level, be: WaterslideAnchorBlockEntity) = inputs.record {
+        add(be.blockPos.asLong())
+        token(be.mountingFace)
+        add(be.supportRevision)
         val visible = be.isSupportVisible(WaterslideSupportPart.BEAM)
         add(visible)
-        if (!visible) return@buildList
-        add(be.supportMaterial(WaterslideSupportPart.BEAM))
-        add(be.supportMaterial(WaterslideSupportPart.BRACKET))
-        add(ModConfig.wallThickness()); add(ModConfig.defaultSlideRadius()); add(ModClientConfig.fusionConnectedTextures())
-        fun endpoint(anchor: WaterslideAnchorBlockEntity) {
-            add(anchor.radius)
-            for (pos in anchor.anchorPeerCurvesView.keys) {
-                add(pos); add(anchor.curveProfileFor(pos))
-            }
-        }
+        if (!visible) return@record
+        add(be.isSupportVisible(WaterslideSupportPart.BRACKET))
+        token(be.supportMaterial(WaterslideSupportPart.BEAM))
+        token(be.supportMaterial(WaterslideSupportPart.BRACKET))
+        add(ModConfig.wallThickness())
+        add(ModConfig.defaultSlideRadius())
+        add(ModClientConfig.fusionConnectedTextures())
+        add(crossSections())
+        add(level !is PonderLevel && Sable.HELPER.getContaining(be) != null)
         endpoint(be)
         for ((peer, raw) in be.anchorPeerCurvesView) {
-            add(peer); add(raw.isPrimary); add(raw.material.id)
-            add(raw.starts.first); add(raw.starts.second); add(raw.axes.first); add(raw.axes.second)
-            add(raw.normals.first); add(raw.normals.second); add(raw.smoothing?.first); add(raw.smoothing?.second)
-            add(raw.getSegmentCount())
-            val loaded = level.hasChunkAt(peer)
+            add(peer.asLong())
+            connection(raw)
+            val loaded = level.isLoaded(peer)
             add(loaded)
             if (!loaded) continue
             val neighbor = level.getBlockEntity(peer) as? WaterslideAnchorBlockEntity
+            add(neighbor != null)
             if (neighbor != null) endpoint(neighbor)
             val owner = if (raw.isPrimary) be else neighbor ?: continue
-            val config = owner.sectorConfigs[if (raw.isPrimary) peer else be.blockPos]
-                ?: WaterslideSectorConfig.defaultConfig()
-            add(config.startAngle); addAll(config.sectors)
+            sectors(tubeConfig(level, owner, if (raw.isPrimary) peer else be.blockPos))
         }
     }
 
     private inline fun <T> withSupport(level: Level, be: WaterslideAnchorBlockEntity, read: (SupportSlot) -> T): T {
         val slot = synchronized(supportCache) { supportCache.getOrPut(be, ::SupportSlot) }
         return synchronized(slot) {
-            val key = supportKey(level, be)
+            val key = supportKey(slot.inputs, level, be)
             if (slot.key != key) {
-                slot.faces = SupportGeometry.build(level, be)
+                val rail = level !is PonderLevel && Sable.HELPER.getContaining(be) != null
+                slot.faces = SupportGeometry.build(level, be, crossSections(),
+                    { owner, peer -> tubeConfig(level, owner, peer) }) { raw ->
+                    val curve = WaterslideRadiusEdit.previewCurve(level, raw)
+                    val fallback = ModConfig.defaultSlideRadius()
+                    SupportTube.frames(level, curve, tubeRadius(level, curve.bePositions.first, fallback),
+                        tubeRadius(level, curve.bePositions.second, fallback), rail)
+                }
                 slot.batches = null
                 slot.key = key
             }

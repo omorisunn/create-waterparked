@@ -7,11 +7,16 @@ import com.mojang.blaze3d.vertex.VertexFormat
 import dev.engine_room.flywheel.api.visualization.VisualizationManager
 import net.createmod.catnip.animation.AnimationTickHolder
 import net.omori_sunny.create_waterparked.CreateWaterparked
+import net.minecraft.client.renderer.texture.TextureAtlasSprite
+import net.omori_sunny.create_waterparked.client.flywheel.TubeCells
+import net.omori_sunny.create_waterparked.client.flywheel.TubeLighting
+import net.omori_sunny.create_waterparked.client.flywheel.PortalTubeLighting
+import net.omori_sunny.create_waterparked.content.attachment.SlideAttachmentGeometry
+import net.omori_sunny.create_waterparked.client.flywheel.TubeTiles
 import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeMesh
 import net.omori_sunny.create_waterparked.client.flywheel.WaterslideTubeVisual
 import dev.silvergold.simulatedcoasters.client.track.BezierHandleDragManager
 import dev.silvergold.simulatedcoasters.client.track.BezierHandleEditMode
-import dev.silvergold.simulatedcoasters.track.CoasterBezierRailFrames
 import dev.silvergold.simulatedcoasters.track.CoasterOpenEndExtension
 import dev.silvergold.simulatedcoasters.track.anchor.CoasterAnchorpointBlockEntity
 import net.omori_sunny.create_waterparked.mixin.client.LevelRendererAccessor
@@ -28,11 +33,13 @@ import net.omori_sunny.create_waterparked.content.waterslide.WaterslideAnchorBlo
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorConfig
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideSectorLayout
 import net.omori_sunny.create_waterparked.content.waterslide.WaterslideTrackMaterials
+import net.omori_sunny.create_waterparked.game.AnchorSnapshotSet
 import net.omori_sunny.create_waterparked.game.SlideCurveGeometry
 import net.omori_sunny.create_waterparked.game.SlideProfile
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.LightTexture
 import net.minecraft.client.renderer.LevelRenderer
+import net.minecraft.client.renderer.culling.Frustum
 import net.minecraft.client.renderer.MultiBufferSource
 import net.minecraft.client.renderer.RenderStateShard
 import net.minecraft.client.renderer.RenderType
@@ -83,10 +90,8 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
     companion object {
         private const val WALL_THICKNESS = 0.1f
         private const val PIXELS_PER_BLOCK = 16f
-        private const val TILE_SUBDIVISION_PX = 8f
         private const val MAX_DRAW_DISTANCE_SQ = 192.0 * 192.0
-        private val CLIENT_ANCHORS: MutableSet<WaterslideAnchorBlockEntity> =
-            java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
+        private val CLIENT_ANCHORS = AnchorSnapshotSet<WaterslideAnchorBlockEntity>()
 
         @JvmStatic
         fun registerClientAnchor(be: WaterslideAnchorBlockEntity) {
@@ -107,26 +112,24 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
         fun clientAnchors(): Iterable<WaterslideAnchorBlockEntity> = CLIENT_ANCHORS
 
         @JvmStatic
-        fun renderWorldWater(poseStack: PoseStack, bufferSource: MultiBufferSource, jetsOnly: Boolean) {
-            val mc = Minecraft.getInstance()
-            val level = mc.level ?: return
-            val camera = mc.gameRenderer.mainCamera.position
+        @JvmOverloads
+        fun renderWorldWater(poseStack: PoseStack, bufferSource: MultiBufferSource, jetsOnly: Boolean,
+                             frustum: Frustum? = null, camera: Vec3 = Minecraft.getInstance().gameRenderer.mainCamera.position) {
+            val level = Minecraft.getInstance().level ?: return
             val type = if (jetsOnly) TUBE_STREAM_TRANSLUCENT else TUBE_TRANSLUCENT
-            LiquidMesh.emitWorld(level,camera,poseStack.last(),bufferSource.getBuffer(type),LiquidMesh.renderSeconds(level),jetsOnly)
+            LiquidMesh.emitWorld(level,camera,poseStack.last(),bufferSource.getBuffer(type),LiquidMesh.renderSeconds(level),jetsOnly,frustum)
             if (bufferSource is MultiBufferSource.BufferSource) bufferSource.endBatch(type)
         }
 
         @JvmStatic
-        fun renderAllInEvent(poseStack: PoseStack, bufferSource: MultiBufferSource) {
-            renderDebugTrajectories(poseStack, bufferSource)
+        fun renderAllInEvent(poseStack: PoseStack, bufferSource: MultiBufferSource, camera: Vec3) {
+            renderDebugTrajectories(poseStack, bufferSource, camera)
             endBatches(bufferSource)
         }
 
-        private fun renderDebugTrajectories(poseStack: PoseStack, bufferSource: MultiBufferSource) {
+        private fun renderDebugTrajectories(poseStack: PoseStack, bufferSource: MultiBufferSource, camera: Vec3) {
             val polylines = WaterFlowSimulation.debugPolylines()
             if (polylines.isEmpty()) return
-            val mc = Minecraft.getInstance()
-            val camera = mc.gameRenderer.mainCamera.position
             val lines = bufferSource.getBuffer(RenderType.lines())
             poseStack.pushPose()
             poseStack.translate(-camera.x, -camera.y, -camera.z)
@@ -265,11 +268,12 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
 
         private fun renderCurve(
             level: Level,
-            bc: com.simibubi.create.content.trains.track.BezierConnection,
+            original: com.simibubi.create.content.trains.track.BezierConnection,
             config: WaterslideSectorConfig,
             poseStack: PoseStack,
             bufferSource: MultiBufferSource
         ) {
+            val bc = WaterslideRadiusEdit.previewCurve(level,original)
             val placed = WaterslideSectorLayout.place(config)
             val r0 = radiusAt(level, bc.bePositions.getFirst())
             val r1 = radiusAt(level, bc.bePositions.getSecond())
@@ -284,7 +288,7 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
             if (translucent && BezierHandleDragManager.isDraggingTangentHandle()) return
 
             val materialCache = HashMap<ResourceLocation, Pair<
-                net.minecraft.client.renderer.texture.TextureAtlasSprite, RenderType>?>()
+                TextureAtlasSprite, RenderType>?>()
 
             val crossN = WaterslideTubeMesh.crossSections()
 
@@ -296,15 +300,9 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
             val lats = arrayOfNulls<Vec3>(count + 1)
             val ups = arrayOfNulls<Vec3>(count + 1)
             var prevLat: Vec3? = null
+            val tangentAt = SlideCurveGeometry.TangentSampler(bc)
             for (i in 0..count) {
-                var tangent = CoasterBezierRailFrames.unitTangentAt(bc, ts[i])
-                if (tangent.lengthSqr() < 1.0E-12) {
-                    val prevIdx = if (i > 0) i - 1 else i
-                    val nextIdx = if (i < count) i + 1 else i
-                    tangent = if (prevIdx != nextIdx) centers[nextIdx].subtract(centers[prevIdx])
-                    else Vec3(0.0, 1.0, 0.0)
-                }
-                tangent = tangent.normalize()
+                val tangent = tangentAt(ts[i])
 
                 var (lat, up) = SlideCurveGeometry.stableFrame(tangent)
 
@@ -354,9 +352,21 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
                 extSections += sectionAt(1f)
             }
 
-            var totalLen = 0f
-            for (i in 0 until extCenters.size - 1) {
-                totalLen += extCenters[i].distanceTo(extCenters[i + 1]).toFloat()
+            val smooth = Minecraft.useAmbientOcclusion()
+            val lighting = TubeLighting(extCenters.size - 1)
+            lighting.sample(smooth) { i, t ->
+                lightAt(level, TubeTiles.lerp(extCenters[i], extCenters[i + 1], t))
+            }
+            if (smooth) PortalTubeLighting.on(level, bc)?.let { seams ->
+                val table = SlideAttachmentGeometry.arcTable(bc)
+                val start = if (ext0 > .01f) 1 else 0
+                lighting.join(seams) { i ->
+                    when {
+                        i < start -> -ext0.toDouble()
+                        i > start + count -> table.distance(1.0) + ext1
+                        else -> table.distance(ts[i - start].toDouble())
+                    }
+                }
             }
             var arcBase = 0f
             for (i in 0 until extCenters.size - 1) {
@@ -370,37 +380,25 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
                 val up1 = extUps[i + 1]
                 val rad0 = extRads[i]
                 val rad1 = extRads[i + 1]
-                val segLight = lightAt(level, center0.add(center1).scale(0.5))
-                val segSection = SlideProfile.blend(extSections[i], extSections[i + 1], 0.5f)
-
-                for (p in placed) {
+                val nextArc = arcBase + WaterslideTubeMesh.bezierArcLength(center0, center1, tan0, tan1)
+                val from = TubeEnd(center0, lat0, up0, rad0, extSections[i], arcBase * PIXELS_PER_BLOCK)
+                val to = TubeEnd(center1, lat1, up1, rad1, extSections[i+1], nextArc * PIXELS_PER_BLOCK)
+                for ((idx,p) in placed.withIndex()) {
                     if (p.sector.material == SectorMaterial.OPEN) continue
                     val blockId = p.sector.blockId ?: continue
                     val (sprite, renderType) = tubeMaterial(materialCache, blockId, forcedRenderType) ?: continue
                     val consumer = bufferSource.getBuffer(renderType)
-                    renderSectorSegment(
-                        center0, center1, lat0, lat1, up0, up1, rad0, rad1,
-                        tan0, tan1, p, sprite, poseStack, consumer, crossN, alpha, segLight, segSection
-                    )
-
-                    val idx = placed.indexOf(p)
+                    val patch = Surface(consumer, poseStack.last(), sprite, lighting.start(i), alpha,
+                        lighting.end(i), if (smooth) tan0 else null, if (smooth) tan1 else null)
+                    renderSectorSegment(from, to, p, patch, crossN)
                     val prev = placed[(idx - 1 + placed.size) % placed.size]
                     val next = placed[(idx + 1) % placed.size]
-                    if (prev.sector.material == SectorMaterial.OPEN) {
-                        renderSideWall(
-                            center0, center1, lat0, lat1, up0, up1, rad0, rad1,
-                            tan0, tan1, p.startAngle, -1f, sprite, poseStack, consumer, segLight, alpha, segSection
-                        )
-                    }
-                    if (next.sector.material == SectorMaterial.OPEN) {
-                        renderSideWall(
-                            center0, center1, lat0, lat1, up0, up1, rad0, rad1,
-                            tan0, tan1, p.endAngle, 1f, sprite, poseStack, consumer, segLight, alpha, segSection
-                        )
-                    }
+                    if (prev.sector.material == SectorMaterial.OPEN)
+                        renderSideWall(from, to, p.startAngle, true, patch)
+                    if (next.sector.material == SectorMaterial.OPEN)
+                        renderSideWall(from, to, p.endAngle, false, patch)
                 }
-
-                arcBase += center0.distanceTo(center1).toFloat()
+                arcBase = nextArc
             }
 
             val lastIdx = extCenters.size - 1
@@ -411,7 +409,7 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
                 val radius = extRads[endIdx]
                 val tangent = extTangents[endIdx]
                 val capNormal = if (endIdx == 0) tangent.scale(-1.0) else tangent
-                val capLight = lightAt(level, center)
+                val capLight = lighting.rim(endIdx == 0) ?: lightAt(level, center)
                 for (p in placed) {
                     if (p.sector.material == SectorMaterial.OPEN) continue
                     val blockId = p.sector.blockId ?: continue
@@ -457,10 +455,10 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
 
         private fun tubeMaterial(
             cache: MutableMap<ResourceLocation, Pair<
-                net.minecraft.client.renderer.texture.TextureAtlasSprite, RenderType>?>,
+                TextureAtlasSprite, RenderType>?>,
             blockId: ResourceLocation,
             forcedRenderType: RenderType?
-        ): Pair<net.minecraft.client.renderer.texture.TextureAtlasSprite, RenderType>? {
+        ): Pair<TextureAtlasSprite, RenderType>? {
             return cache.getOrPut(blockId) {
                 val block = BuiltInRegistries.BLOCK.get(blockId) ?: return@getOrPut null
                 val state = block.defaultBlockState()
@@ -540,7 +538,7 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
         private fun crackVertex(
             consumer: VertexConsumer,
             pose: PoseStack.Pose,
-            sprite: net.minecraft.client.renderer.texture.TextureAtlasSprite,
+            sprite: TextureAtlasSprite,
             p: Vec3,
             u: Float,
             v: Float
@@ -559,7 +557,7 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
             radius: Float,
             normal: Vec3,
             placed: PlacedSector,
-            sprite: net.minecraft.client.renderer.texture.TextureAtlasSprite,
+            sprite: TextureAtlasSprite,
             poseStack: PoseStack,
             consumer: VertexConsumer,
             crossN: Int,
@@ -573,244 +571,50 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
             val pose = poseStack.last()
             val width = placed.sectorWidthDegrees()
             if (width <= 0.001f) return
-            val texW = sprite.contents().width()
-            val texH = sprite.contents().height()
-            val border = ModConfig.sectorBorderPx().toFloat()
-            val midRadius = (outer + inner) / 2f
-            val capTargetW = Math.toRadians(width.toDouble()).toFloat() * midRadius * PIXELS_PER_BLOCK
-            val capTargetH = (outer - inner) * PIXELS_PER_BLOCK
-            fun capUv(u: Float, v: Float): Pair<Float, Float> =
-                nineSliceUv(u, v, capTargetW, capTargetH, texW, texH, border)
+            val surface = Surface(consumer, pose, sprite, light, alpha)
+            val capWidth = placed.sectorWidthRadians() * ((outer + inner) * .5f) * PIXELS_PER_BLOCK
+            val capDepth = (outer - inner) * PIXELS_PER_BLOCK
             val startNorm = WaterslideSectorLayout.normalize(placed.startAngle)
-            val intervals = if (startNorm + width <= 360f)
-                listOf(startNorm to startNorm + width)
-            else
-                listOf(startNorm to 360f, 0f to startNorm + width - 360f)
-            val degStep = 360f / crossN
-            val gridAnchor = 90f
-            for ((lo, hi) in intervals) {
-                val wrap = if (lo == startNorm) 0f else 360f
-                for (j in 0 until crossN) {
-                    val raw0 = gridAnchor + j * degStep
-                    val raw1 = gridAnchor + (j + 1) * degStep
-                    val cells = if (raw1 <= 360f) listOf(raw0 to raw1)
-                    else if (raw0 >= 360f) listOf(raw0 - 360f to raw1 - 360f)
-                    else listOf(raw0 to 360f, 0f to raw1 - 360f)
-                    for ((cg0, cg1) in cells) {
-                        val s = max(cg0, lo)
-                        val e = min(cg1, hi)
-                        if (e <= s) continue
-                        val u0 = (s + wrap - startNorm) / width
-                        val u1 = (e + wrap - startNorm) / width
-                        val o0 = tubePoint(center, lat, up, outer, s, section)
-                        val o1 = tubePoint(center, lat, up, outer, e, section)
-                        val i0 = tubePoint(center, lat, up, inner, s, section)
-                        val i1 = tubePoint(center, lat, up, inner, e, section)
-                        if (reverse) {
-                            quad(
-                                consumer, pose, sprite,
-                                o0, i0, i1, o1,
-                                normal, normal, normal, normal,
-                                capUv(u0, 1f), capUv(u0, 0f), capUv(u1, 0f), capUv(u1, 1f),
-                                light, light, light, light,
-                                shadeFor(normal, 0.8f), shadeFor(normal, 0.8f),
-                                shadeFor(normal, 0.8f), shadeFor(normal, 0.8f),
-                                alpha
-                            )
-                        } else {
-                            quad(
-                                consumer, pose, sprite,
-                                o0, o1, i1, i0,
-                                normal, normal, normal, normal,
-                                capUv(u0, 1f), capUv(u1, 1f), capUv(u1, 0f), capUv(u0, 0f),
-                                light, light, light, light,
-                                shadeFor(normal, 0.8f), shadeFor(normal, 0.8f),
-                                shadeFor(normal, 0.8f), shadeFor(normal, 0.8f),
-                                alpha
-                            )
-                        }
-                    }
-                }
+            TubeCells.visit(startNorm, width, crossN) { s, e, u0, u1, _, _ ->
+                val i0 = tubePoint(center, lat, up, inner, s, section)
+                val i1 = tubePoint(center, lat, up, inner, e, section)
+                val o0 = tubePoint(center, lat, up, outer, s, section)
+                val o1 = tubePoint(center, lat, up, outer, e, section)
+                surface.quad(i0, i1, o1, o0, u0*capWidth, u1*capWidth, 0f, capDepth,
+                    !reverse, shadeFor(normal, .8f))
             }
+        }
+
+        private class TubeEnd(
+            val center: Vec3, val lateral: Vec3, val up: Vec3, val radius: Float,
+            val section: FloatArray?, val distance: Float
+        ) {
+            val inner = (radius - WALL_THICKNESS).coerceAtLeast(.001f)
+            val outer = inner + ModConfig.wallThickness()
+
+            fun point(deg: Float, inside: Boolean) =
+                tubePoint(center, lateral, up, if (inside) inner else outer, deg, section)
         }
 
         private fun renderSectorSegment(
-            center0: Vec3,
-            center1: Vec3,
-            lat0: Vec3,
-            lat1: Vec3,
-            up0: Vec3,
-            up1: Vec3,
-            rad0: Float,
-            rad1: Float,
-            tan0: Vec3,
-            tan1: Vec3,
-            placed: PlacedSector,
-            sprite: net.minecraft.client.renderer.texture.TextureAtlasSprite,
-            poseStack: PoseStack,
-            consumer: VertexConsumer,
-            crossN: Int,
-            alpha: Float,
-            segLight: Int,
-            section: FloatArray? = null
+            from: TubeEnd, to: TubeEnd, sector: PlacedSector, surface: Surface, crossN: Int
         ) {
-            val texW = sprite.contents().width()
-            val texH = sprite.contents().height()
-            val border = ModConfig.sectorBorderPx().toFloat()
-            val wallExtra = net.omori_sunny.create_waterparked.config.ModConfig.wallThickness() - WALL_THICKNESS
-            val avgRadius = (rad0 + rad1) / 2f + wallExtra
-            val arcLength = placed.sectorWidthRadians() * avgRadius
-            val targetW0 = placed.sectorWidthRadians() * (rad0 + wallExtra) * PIXELS_PER_BLOCK
-            val targetW1 = placed.sectorWidthRadians() * (rad1 + wallExtra) * PIXELS_PER_BLOCK
-            val targetH = WaterslideTubeMesh.bezierArcLength(center0, center1, tan0, tan1) * PIXELS_PER_BLOCK
-            val m = max(1, Math.ceil((targetH / TILE_SUBDIVISION_PX).toDouble()).toInt())
-            val pose = poseStack.last()
-
-            val width = placed.sectorWidthDegrees()
-            if (width <= 0.001f) return
-            val startNorm = WaterslideSectorLayout.normalize(placed.startAngle)
-            val intervals = if (startNorm + width <= 360f)
-                listOf(startNorm to startNorm + width)
-            else
-                listOf(startNorm to 360f, 0f to startNorm + width - 360f)
-            val degStep = 360f / crossN
-            val gridAnchor = 90f
-            for ((lo, hi) in intervals) {
-                val wrap = if (lo == startNorm) 0f else 360f
-                for (j in 0 until crossN) {
-                    val raw0 = gridAnchor + j * degStep
-                    val raw1 = gridAnchor + (j + 1) * degStep
-                    val cells = if (raw1 <= 360f) listOf(raw0 to raw1)
-                    else if (raw0 >= 360f) listOf(raw0 - 360f to raw1 - 360f)
-                    else listOf(raw0 to 360f, 0f to raw1 - 360f)
-                    for ((cg0, cg1) in cells) {
-                        val s = max(cg0, lo)
-                        val e = min(cg1, hi)
-                        if (e <= s) continue
-                        val u0 = (s + wrap - startNorm) / width
-                        val u1 = (e + wrap - startNorm) / width
-                        for (k in 0 until m) {
-                        val v0 = k.toFloat() / m.toFloat()
-                        val v1 = (k + 1).toFloat() / m.toFloat()
-
-                        val deg0 = s
-                        val deg1 = e
-                        val p00 = tubePoint(center0, lat0, up0, rad0 + wallExtra, deg0, section)
-                        val p10 = tubePoint(center1, lat1, up1, rad1 + wallExtra, deg0, section)
-                        val p11 = tubePoint(center1, lat1, up1, rad1 + wallExtra, deg1, section)
-                        val p01 = tubePoint(center0, lat0, up0, rad0 + wallExtra, deg1, section)
-
-                        val uv00 = nineSliceUv(u0, v0, targetW0, targetH, texW, texH, border)
-                        val uv10 = nineSliceUv(u0, v1, targetW1, targetH, texW, texH, border)
-                        val uv11 = nineSliceUv(u1, v1, targetW1, targetH, texW, texH, border)
-                        val uv01 = nineSliceUv(u1, v0, targetW0, targetH, texW, texH, border)
-
-                        val n00 = radialNormal(p00, center0)
-                        val n01 = radialNormal(p01, center0)
-                        val n11 = radialNormal(p11, center1)
-                        val n10 = radialNormal(p10, center1)
-                        quad(
-                            consumer, pose, sprite,
-                            p00, p01, p11, p10,
-                            n00, n01, n11, n10,
-                            uv00, uv01, uv11, uv10,
-                            segLight, segLight, segLight, segLight,
-                            shadeFor(n00, 1f), shadeFor(n01, 1f),
-                            shadeFor(n11, 1f), shadeFor(n10, 1f),
-                            alpha
-                        )
-
-                        val rIn0 = rad0 - WALL_THICKNESS
-                        val rIn1 = rad1 - WALL_THICKNESS
-                        val i00 = tubePoint(center0, lat0, up0, rIn0, deg0, section)
-                        val i10 = tubePoint(center1, lat1, up1, rIn1, deg0, section)
-                        val i11 = tubePoint(center1, lat1, up1, rIn1, deg1, section)
-                        val i01 = tubePoint(center0, lat0, up0, rIn0, deg1, section)
-                        val in00 = radialNormal(i00, center0).scale(-1.0)
-                        val in10 = radialNormal(i10, center1).scale(-1.0)
-                        val in11 = radialNormal(i11, center1).scale(-1.0)
-                        val in01 = radialNormal(i01, center0).scale(-1.0)
-                        quad(
-                            consumer, pose, sprite,
-                            i00, i10, i11, i01,
-                            in00, in10, in11, in01,
-                            uv00, uv10, uv11, uv01,
-                            segLight, segLight, segLight, segLight,
-                            shadeFor(in00, 0.55f), shadeFor(in10, 0.55f),
-                            shadeFor(in11, 0.55f), shadeFor(in01, 0.55f),
-                            alpha
-                        )
-                        }
-                    }
-                }
+            val width = sector.sectorWidthDegrees()
+            val start = WaterslideSectorLayout.normalize(sector.startAngle)
+            val radians = sector.sectorWidthRadians()
+            val outerWidth = (from.outer + to.outer) * .5f * radians * PIXELS_PER_BLOCK
+            val innerWidth = (from.inner + to.inner) * .5f * radians * PIXELS_PER_BLOCK
+            TubeCells.visit(start, width, crossN) { lo, hi, f0, f1, _, _ ->
+                surface.quad(from.point(lo,false),from.point(hi,false),to.point(hi,false),to.point(lo,false),
+                    f0*outerWidth,f1*outerWidth,from.distance,to.distance,false)
+                surface.quad(from.point(lo,true),from.point(hi,true),to.point(hi,true),to.point(lo,true),
+                    f0*innerWidth,f1*innerWidth,from.distance,to.distance,true)
             }
         }
 
-        private fun renderSideWall(
-            center0: Vec3,
-            center1: Vec3,
-            lat0: Vec3,
-            lat1: Vec3,
-            up0: Vec3,
-            up1: Vec3,
-            rad0: Float,
-            rad1: Float,
-            tan0: Vec3,
-            tan1: Vec3,
-            angleDeg: Float,
-            dir: Float,
-            sprite: net.minecraft.client.renderer.texture.TextureAtlasSprite,
-            poseStack: PoseStack,
-            consumer: VertexConsumer,
-            light: Int,
-            alpha: Float,
-            section: FloatArray? = null
-        ) {
-            val pose = poseStack.last()
-            val a = Math.toRadians(angleDeg.toDouble())
-            val sin = Math.sin(a).toFloat()
-            val cos = Math.cos(a).toFloat()
-            val texW = sprite.contents().width()
-            val texH = sprite.contents().height()
-            val border = ModConfig.sectorBorderPx().toFloat()
-            val sideTargetW = net.omori_sunny.create_waterparked.config.ModConfig.wallThickness() * PIXELS_PER_BLOCK
-            val sideTargetH = WaterslideTubeMesh.bezierArcLength(center0, center1, tan0, tan1) * PIXELS_PER_BLOCK
-            fun sideUv(u: Float, v: Float): Pair<Float, Float> =
-                nineSliceUv(u, v, sideTargetW, sideTargetH, texW, texH, border)
-            val inner0 = rad0 - WALL_THICKNESS
-            val inner1 = rad1 - WALL_THICKNESS
-            val wallExtra = net.omori_sunny.create_waterparked.config.ModConfig.wallThickness() - WALL_THICKNESS
-            val o0 = tubePoint(center0, lat0, up0, rad0 + wallExtra, angleDeg, section)
-            val i0 = tubePoint(center0, lat0, up0, inner0, angleDeg, section)
-            val o1 = tubePoint(center1, lat1, up1, rad1 + wallExtra, angleDeg, section)
-            val i1 = tubePoint(center1, lat1, up1, inner1, angleDeg, section)
-            val n0 = lat0.scale((-sin * dir).toDouble())
-                .add(up0.scale((cos * dir).toDouble()))
-                .normalize()
-            val n1 = lat1.scale((-sin * dir).toDouble())
-                .add(up1.scale((cos * dir).toDouble()))
-                .normalize()
-            if (dir > 0f) {
-                quad(
-                    consumer, pose, sprite,
-                    o0, i0, i1, o1,
-                    n0, n0, n1, n1,
-                    sideUv(0f, 0f), sideUv(1f, 0f), sideUv(1f, 1f), sideUv(0f, 1f),
-                    light, light, light, light,
-                    0.7f, 0.7f, 0.7f, 0.7f,
-                    alpha
-                )
-            } else {
-                quad(
-                    consumer, pose, sprite,
-                    o0, o1, i1, i0,
-                    n0, n0, n1, n1,
-                    sideUv(0f, 0f), sideUv(0f, 1f), sideUv(1f, 1f), sideUv(1f, 0f),
-                    light, light, light, light,
-                    0.7f, 0.7f, 0.7f, 0.7f,
-                    alpha
-                )
-            }
+        private fun renderSideWall(from: TubeEnd, to: TubeEnd, angle: Float, reverse: Boolean, surface: Surface) {
+            surface.quad(from.point(angle,false),from.point(angle,true),to.point(angle,true),to.point(angle,false),
+                0f, ModConfig.wallThickness()*PIXELS_PER_BLOCK, from.distance, to.distance, reverse, .7f)
         }
 
         private fun lightAt(level: Level, p: Vec3): Int =
@@ -847,89 +651,35 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
                 .add(up.scale(Math.sin(rad) * r))
         }
 
-        private fun radialNormal(p: Vec3, center: Vec3): Vec3 =
-            p.subtract(center).normalize()
-
-        private fun nineSliceUv(
-            u01: Float,
-            v01: Float,
-            targetW: Float,
-            targetH: Float,
-            texW: Int,
-            texH: Int,
-            border: Float
-        ): Pair<Float, Float> {
-            val px = u01 * targetW
-            val py = v01 * targetH
-            val centerW = (texW.toFloat() - border * 2f).coerceAtLeast(1f)
-            val centerH = (texH.toFloat() - border * 2f).coerceAtLeast(1f)
-            val uf = mod(border + mod(px, centerW), texW.toFloat()) / texW.toFloat()
-            val vf = mod(border + mod(py, centerH), texH.toFloat()) / texH.toFloat()
-            return uf to vf
-        }
-
-        private fun smoothstep01(edge0: Float, edge1: Float, x: Float): Float {
-            val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
-            return t * t * (3f - 2f * t)
-        }
-
-        private fun mod(v: Float, m: Float): Float = ((v % m) + m) % m
-
-        private fun quad(
-            consumer: VertexConsumer,
-            pose: PoseStack.Pose,
-            sprite: net.minecraft.client.renderer.texture.TextureAtlasSprite,
-            a: Vec3,
-            b: Vec3,
-            c: Vec3,
-            d: Vec3,
-            na: Vec3,
-            nb: Vec3,
-            nc: Vec3,
-            nd: Vec3,
-            uva: Pair<Float, Float>,
-            uvb: Pair<Float, Float>,
-            uvc: Pair<Float, Float>,
-            uvd: Pair<Float, Float>,
-            lightA: Int,
-            lightB: Int,
-            lightC: Int,
-            lightD: Int,
-            shadeA: Float,
-            shadeB: Float,
-            shadeC: Float,
-            shadeD: Float,
-            alpha: Float,
-            tint: FloatArray? = null
+        /** Used for uninstanced coaster anchors. Clip each face once at
+         * every UV wrap, including the open sides and end caps. */
+        private class Surface(
+            private val consumer: VertexConsumer, private val pose: PoseStack.Pose,
+            private val sprite: TextureAtlasSprite,
+            private val light: Int, private val alpha: Float,
+            private val endLight: Int = light,
+            private val startAxis: Vec3? = null, private val endAxis: Vec3? = null
         ) {
-            val fn = b.subtract(a).cross(d.subtract(a)).normalize()
-            val shade = (shadeA + shadeB + shadeC + shadeD) / 4f
-            vertex(consumer, pose, sprite, a, fn, uva, lightA, shade, alpha, tint)
-            vertex(consumer, pose, sprite, b, fn, uvb, lightB, shade, alpha, tint)
-            vertex(consumer, pose, sprite, c, fn, uvc, lightC, shade, alpha, tint)
-            vertex(consumer, pose, sprite, d, fn, uvd, lightD, shade, alpha, tint)
-        }
+            private val width = sprite.contents().width()
+            private val height = sprite.contents().height()
+            private val border = ModConfig.sectorBorderPx().toFloat()
 
-        private fun vertex(
-            consumer: VertexConsumer,
-            pose: PoseStack.Pose,
-            sprite: net.minecraft.client.renderer.texture.TextureAtlasSprite,
-            p: Vec3,
-            normal: Vec3,
-            uv: Pair<Float, Float>,
-            light: Int,
-            shade: Float,
-            alpha: Float,
-            tint: FloatArray? = null
-        ) {
-            val r = tint?.get(0) ?: shade
-            val g = tint?.get(1) ?: shade
-            val b = tint?.get(2) ?: shade
-            consumer.addVertex(pose, p.x.toFloat(), p.y.toFloat(), p.z.toFloat())
-                .setColor(r, g, b, alpha)
-                .setUv(sprite.getU(uv.first), sprite.getV(uv.second))
-                .setLight(light)
-                .setNormal(pose, normal.x.toFloat(), normal.y.toFloat(), normal.z.toFloat())
+            fun quad(a: Vec3, b: Vec3, c: Vec3, d: Vec3, x0: Float, x1: Float, y0: Float, y1: Float,
+                     reverse: Boolean, overrideShade: Float? = null) {
+                fun face(side: Vec3, axis: Vec3) =
+                    (if (reverse) axis.cross(side) else side.cross(axis)).normalize()
+                val first = face(b.subtract(a), startAxis ?: d.subtract(a))
+                val last = if (endAxis == null) first else face(c.subtract(d), endAxis)
+                TubeTiles.quad(a,b,c,d,x0,x1,y0,y1,width,height,border,reverse) { p,u,v,t ->
+                    val normal = if (first === last) first else TubeTiles.lerp(first, last, t.toDouble()).normalize()
+                    val shade = overrideShade ?: shadeFor(normal, if (reverse) .55f else 1f)
+                    consumer.addVertex(pose,p.x.toFloat(),p.y.toFloat(),p.z.toFloat())
+                        .setColor(shade,shade,shade,alpha)
+                        .setUv(sprite.getU(u),sprite.getV(v))
+                        .setLight(TubeLighting.mix(light, endLight, t))
+                        .setNormal(pose,normal.x.toFloat(),normal.y.toFloat(),normal.z.toFloat())
+                }
+            }
         }
 
         private fun radiusAt(level: Level, pos: BlockPos): Float =
@@ -966,7 +716,7 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
             b: Float,
             a: Float
         ) {
-            val primary = if (bc.isPrimary) bc else bc.secondary()
+            val primary = WaterslideRadiusEdit.previewCurve(level,if (bc.isPrimary) bc else bc.secondary())
             if (!WaterslideTrackMaterials.isWaterslide(primary)) return
             val r0 = radiusAt(level, primary.bePositions.getFirst())
             val r1 = radiusAt(level, primary.bePositions.getSecond())
@@ -1007,34 +757,11 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
             val out = ArrayList<OutlineSample>(count + 3)
             var prevLat: Vec3? = null
 
+            val tangentAt = SlideCurveGeometry.TangentSampler(bc)
             fun addSample(center: Vec3, t: Float) {
-                var lat = CoasterBezierRailFrames.lateralAt(bc, t, level)
-                var up = CoasterBezierRailFrames.faceUpAt(bc, t, level)
-                val valid = lat.lengthSqr() > 1.0E-12 &&
-                    up.lengthSqr() > 1.0E-12 &&
-                    !lat.x.isNaN() && !lat.y.isNaN() && !lat.z.isNaN() &&
-                    !up.x.isNaN() && !up.y.isNaN() && !up.z.isNaN()
-                if (!valid) {
-                    var tangent = CoasterBezierRailFrames.unitTangentAt(bc, t)
-                    if (tangent.lengthSqr() < 1.0E-12) tangent = Vec3(0.0, 1.0, 0.0)
-                    tangent = tangent.normalize()
-                    var fallbackUp = Vec3(0.0, 1.0, 0.0)
-                    if (abs(tangent.y) > 0.999) fallbackUp = Vec3(1.0, 0.0, 0.0)
-                    fallbackUp = fallbackUp.subtract(tangent.scale(fallbackUp.dot(tangent)))
-                    if (fallbackUp.lengthSqr() < 1.0E-12) {
-                        fallbackUp = Vec3(0.0, 0.0, 1.0).subtract(tangent.scale(tangent.z))
-                    }
-                    fallbackUp = fallbackUp.normalize()
-                    lat = fallbackUp.cross(tangent)
-                    if (lat.lengthSqr() < 1.0E-12) {
-                        lat = Vec3(0.0, 0.0, 1.0).cross(tangent)
-                    }
-                    lat = lat.normalize()
-                    up = tangent.cross(lat).normalize()
-                } else {
-                    lat = lat.normalize()
-                    up = up.normalize()
-                }
+                val tangent = tangentAt(t)
+                var lat = WaterslideTubeMesh.railLateral(bc, t, tangent, level)
+                var up = tangent.cross(lat).normalize()
                 if (prevLat != null && lat.dot(prevLat!!) < 0.0) {
                     lat = lat.scale(-1.0)
                     up = up.scale(-1.0)
@@ -1047,7 +774,7 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
             val ext0 = openEndExtensionBlocks(level, bc, atFirst = true)
             val ext1 = openEndExtensionBlocks(level, bc, atFirst = false)
             if (ext0 > 0.01f) {
-                val tan = CoasterBezierRailFrames.unitTangentAt(bc, 0f).normalize()
+                val tan = tangentAt(0f)
                 addSample(worldPoint(bc, 0f).subtract(tan.scale(ext0.toDouble())), 0f)
             }
             for (i in 0..count) {
@@ -1055,7 +782,7 @@ class WaterslideCurveRenderer(context: BlockEntityRendererProvider.Context) :
                 addSample(worldPoint(bc, t), t)
             }
             if (ext1 > 0.01f) {
-                val tan = CoasterBezierRailFrames.unitTangentAt(bc, 1f).normalize()
+                val tan = tangentAt(1f)
                 addSample(worldPoint(bc, 1f).add(tan.scale(ext1.toDouble())), 1f)
             }
             return out

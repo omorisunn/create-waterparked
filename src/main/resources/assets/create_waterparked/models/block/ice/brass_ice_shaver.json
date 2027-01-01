@@ -1,0 +1,412 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "badge": "create_waterparked:block/pool/ice/badge",
+    "berry": "create_waterparked:block/pool/ice/berry",
+    "enamel": "create_waterparked:block/pool/ice/enamel",
+    "gold": "create_waterparked:block/pool/ice/gold",
+    "grille": "create_waterparked:block/pool/ice/grille",
+    "hopper": "create_waterparked:block/pool/ice/hopper",
+    "ivory": "create_waterparked:block/pool/ice/ivory",
+    "shade": "create_waterparked:block/pool/ice/shade",
+    "particle": "#enamel"
+  },
+  "elements": [
+    {
+      "name": "Rubber feet",
+      "from": [0.5,0,0.5],
+      "to": [15.5,0.75,15.5],
+      "faces": {
+        "north": {"uv": [0.5,8,15.5,8.75],"texture": "#shade"},
+        "south": {"uv": [0.5,8,15.5,8.75],"texture": "#shade"},
+        "east": {"uv": [0.5,8,15.5,8.75],"texture": "#shade"},
+        "west": {"uv": [0.5,8,15.5,8.75],"texture": "#shade"},
+        "up": {"uv": [0.5,0.5,15.5,15.5],"texture": "#shade"},
+        "down": {"uv": [0.5,0.5,15.5,15.5],"texture": "#shade"}
+      }
+    },
+    {
+      "name": "Enamel counter",
+      "from": [0,0.75,0],
+      "to": [16,2,16],
+      "faces": {
+        "north": {"uv": [0.0,7.0,16.0,8.25],"texture": "#enamel"},
+        "south": {"uv": [0.0,7.0,16.0,8.25],"texture": "#enamel"},
+        "east": {"uv": [0.0,7.0,16.0,8.25],"texture": "#enamel"},
+        "west": {"uv": [0.0,7.0,16.0,8.25],"texture": "#enamel"},
+        "up": {"uv": [0,0,16,16],"texture": "#enamel"},
+        "down": {"uv": [0.0,0.0,16.0,16.0],"texture": "#enamel"}
+      }
+    },
+    {
+      "name": "Catch plate",
+      "from": [4,2,0.4],
+      "to": [12,2.25,6.75],
+      "faces": {
+        "north": {"uv": [4.0,8,12.0,8.25],"texture": "#gold"},
+        "south": {"uv": [4.0,8,12.0,8.25],"texture": "#gold"},
+        "east": {"uv": [4.83,8,11.18,8.25],"texture": "#gold"},
+        "west": {"uv": [4.83,8,11.18,8.25],"texture": "#gold"},
+        "up": {"uv": [4,5,12,11.35],"texture": "#grille"},
+        "down": {"uv": [4.0,4.83,12.0,11.18],"texture": "#gold"}
+      }
+    },
+    {
+      "name": "Brass threshold",
+      "from": [3.5,2,0],
+      "to": [12.5,2.375,0.4],
+      "faces": {
+        "north": {"uv": [3.5,8,12.5,8.375],"texture": "#gold"},
+        "south": {"uv": [3.5,8,12.5,8.375],"texture": "#gold"},
+        "east": {"uv": [8,8,8.4,8.375],"texture": "#gold"},
+        "west": {"uv": [8,8,8.4,8.375],"texture": "#gold"},
+        "up": {"uv": [3.5,8,12.5,8.4],"texture": "#gold"}
+      }
+    },
+    {
+      "name": "Motor body",
+      "from": [1,2,6.75],
+      "to": [15,8.75,15],
+      "faces": {
+        "north": {"uv": [1,5,15,11.75],"texture": "#shade"},
+        "south": {"uv": [1,5,15,11.75],"texture": "#enamel"},
+        "east": {"uv": [4,5,12.25,11.75],"texture": "#enamel"},
+        "west": {"uv": [4,5,12.25,11.75],"texture": "#enamel"}
+      }
+    },
+    {
+      "name": "Rear ventilation",
+      "from": [3,3.5,15],
+      "to": [13,8.75,15.25],
+      "faces": {
+        "south": {"uv": [3,5,13,10.25],"texture": "#grille"},
+        "east": {"uv": [8,5,8.25,10.25],"texture": "#gold"},
+        "west": {"uv": [8,5,8.25,10.25],"texture": "#gold"},
+        "down": {"uv": [3.0,8,13.0,8.25],"texture": "#gold"}
+      }
+    },
+    {
+      "name": "Ivory support",
+      "from": [1,3.5,1.25],
+      "to": [3.75,8.75,6.75],
+      "faces": {
+        "north": {"uv": [6.63,5,9.38,10.25],"texture": "#ivory"},
+        "east": {"uv": [5.12,5,10.62,10.25],"texture": "#ivory"},
+        "west": {"uv": [5.12,5,10.62,10.25],"texture": "#ivory"}
+      }
+    },
+    {
+      "name": "Plinth",
+      "from": [0.875,2,1.125],
+      "to": [3.875,3.5,6.75],
+      "faces": {
+        "north": {"uv": [6.5,7.0,9.5,8.5],"texture": "#gold"},
+        "east": {"uv": [5,7.0,10.625,8.5],"texture": "#gold"},
+        "west": {"uv": [5,7.0,10.625,8.5],"texture": "#gold"},
+        "up": {"uv": [6.5,5,9.5,10.625],"texture": "#gold"}
+      }
+    },
+    {
+      "name": "Candy stripe",
+      "from": [0.9375,5,1.15],
+      "to": [3.8125,6,6.75],
+      "faces": {
+        "north": {"uv": [6.565,8,9.44,9.0],"texture": "#berry"},
+        "east": {"uv": [5.12,8,10.72,9.0],"texture": "#berry"},
+        "west": {"uv": [5.12,8,10.72,9.0],"texture": "#berry"},
+        "up": {"uv": [6.565,5.12,9.44,10.72],"texture": "#berry"},
+        "down": {"uv": [6.565,5.12,9.44,10.72],"texture": "#berry"}
+      }
+    },
+    {
+      "name": "Brass stud",
+      "from": [1.75,6.5,0.95],
+      "to": [3,7.75,1.3],
+      "faces": {
+        "north": {"uv": [7.0,7.0,8.25,8.25],"texture": "#gold"},
+        "south": {"uv": [7.0,7.0,8.25,8.25],"texture": "#gold"},
+        "east": {"uv": [8,7.0,8.35,8.25],"texture": "#gold"},
+        "west": {"uv": [8,7.0,8.35,8.25],"texture": "#gold"},
+        "up": {"uv": [7.0,8,8.25,8.35],"texture": "#gold"},
+        "down": {"uv": [7.0,8,8.25,8.35],"texture": "#gold"}
+      }
+    },
+    {
+      "name": "Ivory support",
+      "from": [12.25,3.5,1.25],
+      "to": [15.0,8.75,6.75],
+      "faces": {
+        "north": {"uv": [6.63,5,9.38,10.25],"texture": "#ivory"},
+        "east": {"uv": [5.12,5,10.62,10.25],"texture": "#ivory"},
+        "west": {"uv": [5.12,5,10.62,10.25],"texture": "#ivory"}
+      }
+    },
+    {
+      "name": "Plinth",
+      "from": [12.125,2,1.125],
+      "to": [15.125,3.5,6.75],
+      "faces": {
+        "north": {"uv": [6.5,7.0,9.5,8.5],"texture": "#gold"},
+        "east": {"uv": [5,7.0,10.625,8.5],"texture": "#gold"},
+        "west": {"uv": [5,7.0,10.625,8.5],"texture": "#gold"},
+        "up": {"uv": [6.5,5,9.5,10.625],"texture": "#gold"}
+      }
+    },
+    {
+      "name": "Candy stripe",
+      "from": [12.1875,5,1.15],
+      "to": [15.0625,6,6.75],
+      "faces": {
+        "north": {"uv": [6.565,8,9.44,9.0],"texture": "#berry"},
+        "east": {"uv": [5.12,8,10.72,9.0],"texture": "#berry"},
+        "west": {"uv": [5.12,8,10.72,9.0],"texture": "#berry"},
+        "up": {"uv": [6.565,5.12,9.44,10.72],"texture": "#berry"},
+        "down": {"uv": [6.565,5.12,9.44,10.72],"texture": "#berry"}
+      }
+    },
+    {
+      "name": "Brass stud",
+      "from": [13.0,6.5,0.95],
+      "to": [14.25,7.75,1.3],
+      "faces": {
+        "north": {"uv": [7.0,7.0,8.25,8.25],"texture": "#gold"},
+        "south": {"uv": [7.0,7.0,8.25,8.25],"texture": "#gold"},
+        "east": {"uv": [8,7.0,8.35,8.25],"texture": "#gold"},
+        "west": {"uv": [8,7.0,8.35,8.25],"texture": "#gold"},
+        "up": {"uv": [7.0,8,8.25,8.35],"texture": "#gold"},
+        "down": {"uv": [7.0,8,8.25,8.35],"texture": "#gold"}
+      }
+    },
+    {
+      "name": "Shaft bushing",
+      "from": [0.5,4.75,4.75],
+      "to": [1.5,11.25,11.25],
+      "faces": {
+        "north": {"uv": [8,4.75,9.0,11.25],"texture": "#gold"},
+        "south": {"uv": [8,4.75,9.0,11.25],"texture": "#gold"},
+        "east": {"uv": [5,5,11.5,11.5],"texture": "#gold"},
+        "west": {"uv": [5,5,11.5,11.5],"texture": "#gold"},
+        "up": {"uv": [8,4.75,9.0,11.25],"texture": "#gold"},
+        "down": {"uv": [8,4.75,9.0,11.25],"texture": "#gold"}
+      }
+    },
+    {
+      "name": "Bearing rim",
+      "from": [0.25,5.5,5.5],
+      "to": [1.75,10.5,10.5],
+      "faces": {
+        "north": {"uv": [7.0,5.5,8.5,10.5],"texture": "#grille"},
+        "south": {"uv": [7.0,5.5,8.5,10.5],"texture": "#grille"},
+        "east": {"uv": [5.5,5.5,10.5,10.5],"texture": "#grille"},
+        "west": {"uv": [5.5,5.5,10.5,10.5],"texture": "#grille"},
+        "up": {"uv": [7.0,5.5,8.5,10.5],"texture": "#grille"},
+        "down": {"uv": [7.0,5.5,8.5,10.5],"texture": "#grille"}
+      }
+    },
+    {
+      "name": "Shaft bushing",
+      "from": [14.5,4.75,4.75],
+      "to": [15.5,11.25,11.25],
+      "faces": {
+        "north": {"uv": [8,4.75,9.0,11.25],"texture": "#gold"},
+        "south": {"uv": [8,4.75,9.0,11.25],"texture": "#gold"},
+        "east": {"uv": [5,5,11.5,11.5],"texture": "#gold"},
+        "west": {"uv": [5,5,11.5,11.5],"texture": "#gold"},
+        "up": {"uv": [8,4.75,9.0,11.25],"texture": "#gold"},
+        "down": {"uv": [8,4.75,9.0,11.25],"texture": "#gold"}
+      }
+    },
+    {
+      "name": "Bearing rim",
+      "from": [14.25,5.5,5.5],
+      "to": [15.75,10.5,10.5],
+      "faces": {
+        "north": {"uv": [7.0,5.5,8.5,10.5],"texture": "#grille"},
+        "south": {"uv": [7.0,5.5,8.5,10.5],"texture": "#grille"},
+        "east": {"uv": [5.5,5.5,10.5,10.5],"texture": "#grille"},
+        "west": {"uv": [5.5,5.5,10.5,10.5],"texture": "#grille"},
+        "up": {"uv": [7.0,5.5,8.5,10.5],"texture": "#grille"},
+        "down": {"uv": [7.0,5.5,8.5,10.5],"texture": "#grille"}
+      }
+    },
+    {
+      "name": "Cold chamber",
+      "from": [3.75,8.25,1.5],
+      "to": [12.25,8.75,6.75],
+      "faces": {
+        "north": {"uv": [3.75,8,12.25,8.5],"texture": "#shade"},
+        "down": {"uv": [3.75,5.25,12.25,10.5],"texture": "#shade"}
+      }
+    },
+    {
+      "name": "Spout mount",
+      "from": [6,7.75,2.25],
+      "to": [10,8.25,5.75],
+      "faces": {
+        "north": {"uv": [6.0,8,10.0,8.5],"texture": "#gold"},
+        "south": {"uv": [6.0,8,10.0,8.5],"texture": "#gold"},
+        "east": {"uv": [6.25,8,9.75,8.5],"texture": "#gold"},
+        "west": {"uv": [6.25,8,9.75,8.5],"texture": "#gold"},
+        "up": {"uv": [6.0,6.25,10.0,9.75],"texture": "#gold"},
+        "down": {"uv": [6.0,6.25,10.0,9.75],"texture": "#gold"}
+      }
+    },
+    {
+      "name": "Spout",
+      "from": [7,7.1,3],
+      "to": [9,7.75,5],
+      "faces": {
+        "north": {"uv": [7.0,8,9.0,8.65],"texture": "#grille"},
+        "south": {"uv": [7.0,8,9.0,8.65],"texture": "#grille"},
+        "east": {"uv": [7.0,8,9.0,8.65],"texture": "#grille"},
+        "west": {"uv": [7.0,8,9.0,8.65],"texture": "#grille"},
+        "up": {"uv": [7.0,7.0,9.0,9.0],"texture": "#grille"},
+        "down": {"uv": [7.0,7.0,9.0,9.0],"texture": "#grille"}
+      }
+    },
+    {
+      "name": "Brass frame",
+      "from": [0.75,8.75,0.75],
+      "to": [15.25,9.5,15.25],
+      "faces": {
+        "north": {"uv": [0.75,8,15.25,8.75],"texture": "#gold"},
+        "south": {"uv": [0.75,8,15.25,8.75],"texture": "#gold"},
+        "east": {"uv": [0.75,8,15.25,8.75],"texture": "#gold"},
+        "west": {"uv": [0.75,8,15.25,8.75],"texture": "#gold"},
+        "up": {"uv": [0.75,0.75,15.25,15.25],"texture": "#gold"},
+        "down": {"uv": [0.75,0.75,15.25,15.25],"texture": "#gold"}
+      }
+    },
+    {
+      "name": "Dome",
+      "from": [1,9.5,1],
+      "to": [15,12.5,15],
+      "faces": {
+        "north": {"uv": [1,7,15,10],"texture": "#enamel"},
+        "south": {"uv": [1,7,15,10],"texture": "#enamel"},
+        "east": {"uv": [1,7,15,10],"texture": "#enamel"},
+        "west": {"uv": [1,7,15,10],"texture": "#enamel"},
+        "up": {"uv": [1.0,1.0,15.0,15.0],"texture": "#enamel"}
+      }
+    },
+    {
+      "name": "Badge",
+      "from": [6,8.875,0.39],
+      "to": [10,12.875,1.1],
+      "faces": {
+        "north": {"uv": [4,4,12,12],"texture": "#badge"},
+        "south": {"uv": [6.0,6.0,10.0,10.0],"texture": "#gold"},
+        "east": {"uv": [8,6.0,8.71,10.0],"texture": "#gold"},
+        "west": {"uv": [8,6.0,8.71,10.0],"texture": "#gold"},
+        "up": {"uv": [6.0,8,10.0,8.71],"texture": "#gold"},
+        "down": {"uv": [6.0,8,10.0,8.71],"texture": "#gold"}
+      }
+    },
+    {
+      "name": "Light socket",
+      "from": [11.25,10,0.5],
+      "to": [13.75,12,1],
+      "faces": {
+        "north": {"uv": [6.75,7.0,9.25,9.0],"texture": "#shade"},
+        "south": {"uv": [6.75,7.0,9.25,9.0],"texture": "#shade"},
+        "east": {"uv": [8,7.0,8.5,9.0],"texture": "#shade"},
+        "west": {"uv": [8,7.0,8.5,9.0],"texture": "#shade"},
+        "up": {"uv": [6.75,8,9.25,8.5],"texture": "#shade"},
+        "down": {"uv": [6.75,8,9.25,8.5],"texture": "#shade"}
+      }
+    },
+    {
+      "name": "Crown",
+      "from": [1.5,12.5,1.5],
+      "to": [14.5,13.25,14.5],
+      "faces": {
+        "north": {"uv": [1.5,8,14.5,8.75],"texture": "#ivory"},
+        "south": {"uv": [1.5,8,14.5,8.75],"texture": "#ivory"},
+        "east": {"uv": [1.5,8,14.5,8.75],"texture": "#ivory"},
+        "west": {"uv": [1.5,8,14.5,8.75],"texture": "#ivory"},
+        "up": {"uv": [1.5,1.5,14.5,14.5],"texture": "#ivory"}
+      }
+    },
+    {
+      "name": "Hopper gasket",
+      "from": [2.82,13.25,2.82],
+      "to": [13.18,13.56,13.18],
+      "faces": {
+        "north": {"uv": [2.82,8,13.18,8.31],"texture": "#enamel"},
+        "south": {"uv": [2.82,8,13.18,8.31],"texture": "#enamel"},
+        "east": {"uv": [2.82,8,13.18,8.31],"texture": "#enamel"},
+        "west": {"uv": [2.82,8,13.18,8.31],"texture": "#enamel"},
+        "up": {"uv": [2.82,2.82,13.18,13.18],"texture": "#enamel"}
+      }
+    },
+    {
+      "name": "Ingredient hopper",
+      "from": [3,13.56,3],
+      "to": [13,15.5,13],
+      "faces": {
+        "north": {"uv": [3,7,13,8.94],"texture": "#hopper"},
+        "south": {"uv": [3,7,13,8.94],"texture": "#hopper"},
+        "east": {"uv": [3,7,13,8.94],"texture": "#hopper"},
+        "west": {"uv": [3,7,13,8.94],"texture": "#hopper"}
+      }
+    },
+    {
+      "name": "Hopper upright",
+      "from": [2.85,13.56,2.85],
+      "to": [3.5700000000000003,15.5,3.5700000000000003],
+      "faces": {
+        "north": {"uv": [8,7.0,8.72,8.94],"texture": "#gold"},
+        "south": {"uv": [8,7.0,8.72,8.94],"texture": "#gold"},
+        "east": {"uv": [8,7.0,8.72,8.94],"texture": "#gold"},
+        "west": {"uv": [8,7.0,8.72,8.94],"texture": "#gold"}
+      }
+    },
+    {
+      "name": "Hopper upright",
+      "from": [2.85,13.56,12.43],
+      "to": [3.5700000000000003,15.5,13.15],
+      "faces": {
+        "north": {"uv": [8,7.0,8.72,8.94],"texture": "#gold"},
+        "south": {"uv": [8,7.0,8.72,8.94],"texture": "#gold"},
+        "east": {"uv": [8,7.0,8.72,8.94],"texture": "#gold"},
+        "west": {"uv": [8,7.0,8.72,8.94],"texture": "#gold"}
+      }
+    },
+    {
+      "name": "Hopper upright",
+      "from": [12.43,13.56,2.85],
+      "to": [13.15,15.5,3.5700000000000003],
+      "faces": {
+        "north": {"uv": [8,7.0,8.72,8.94],"texture": "#gold"},
+        "south": {"uv": [8,7.0,8.72,8.94],"texture": "#gold"},
+        "east": {"uv": [8,7.0,8.72,8.94],"texture": "#gold"},
+        "west": {"uv": [8,7.0,8.72,8.94],"texture": "#gold"}
+      }
+    },
+    {
+      "name": "Hopper upright",
+      "from": [12.43,13.56,12.43],
+      "to": [13.15,15.5,13.15],
+      "faces": {
+        "north": {"uv": [8,7.0,8.72,8.94],"texture": "#gold"},
+        "south": {"uv": [8,7.0,8.72,8.94],"texture": "#gold"},
+        "east": {"uv": [8,7.0,8.72,8.94],"texture": "#gold"},
+        "west": {"uv": [8,7.0,8.72,8.94],"texture": "#gold"}
+      }
+    },
+    {
+      "name": "Hopper border",
+      "from": [2.75,15.5,2.75],
+      "to": [13.25,16,13.25],
+      "faces": {
+        "north": {"uv": [2.75,8,13.25,8.5],"texture": "#gold"},
+        "south": {"uv": [2.75,8,13.25,8.5],"texture": "#gold"},
+        "east": {"uv": [2.75,8,13.25,8.5],"texture": "#gold"},
+        "west": {"uv": [2.75,8,13.25,8.5],"texture": "#gold"},
+        "up": {"uv": [3,3,13.5,13.5],"texture": "#grille"},
+        "down": {"uv": [2.75,2.75,13.25,13.25],"texture": "#gold"}
+      }
+    }
+  ]
+}

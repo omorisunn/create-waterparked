@@ -1,0 +1,164 @@
+{
+  "variants": {
+    "facing=north,piece=base,triggered=false": {
+      "model": "create_waterparked:block/slalom/base",
+      "y": 0
+    },
+    "facing=east,piece=base,triggered=false": {
+      "model": "create_waterparked:block/slalom/base",
+      "y": 90
+    },
+    "facing=south,piece=base,triggered=false": {
+      "model": "create_waterparked:block/slalom/base",
+      "y": 180
+    },
+    "facing=west,piece=base,triggered=false": {
+      "model": "create_waterparked:block/slalom/base",
+      "y": 270
+    },
+    "facing=north,piece=base,triggered=true": {
+      "model": "create_waterparked:block/slalom/base_lit",
+      "y": 0
+    },
+    "facing=east,piece=base,triggered=true": {
+      "model": "create_waterparked:block/slalom/base_lit",
+      "y": 90
+    },
+    "facing=south,piece=base,triggered=true": {
+      "model": "create_waterparked:block/slalom/base_lit",
+      "y": 180
+    },
+    "facing=west,piece=base,triggered=true": {
+      "model": "create_waterparked:block/slalom/base_lit",
+      "y": 270
+    },
+    "facing=north,piece=center": {
+      "model": "minecraft:block/air",
+      "y": 0
+    },
+    "facing=east,piece=center": {
+      "model": "minecraft:block/air",
+      "y": 90
+    },
+    "facing=south,piece=center": {
+      "model": "minecraft:block/air",
+      "y": 180
+    },
+    "facing=west,piece=center": {
+      "model": "minecraft:block/air",
+      "y": 270
+    },
+    "facing=north,piece=crown": {
+      "model": "create_waterparked:block/slalom/crown",
+      "y": 0
+    },
+    "facing=east,piece=crown": {
+      "model": "create_waterparked:block/slalom/crown",
+      "y": 90
+    },
+    "facing=south,piece=crown": {
+      "model": "create_waterparked:block/slalom/crown",
+      "y": 180
+    },
+    "facing=west,piece=crown": {
+      "model": "create_waterparked:block/slalom/crown",
+      "y": 270
+    },
+    "facing=north,piece=left": {
+      "model": "create_waterparked:block/slalom/left",
+      "y": 0
+    },
+    "facing=east,piece=left": {
+      "model": "create_waterparked:block/slalom/left",
+      "y": 90
+    },
+    "facing=south,piece=left": {
+      "model": "create_waterparked:block/slalom/left",
+      "y": 180
+    },
+    "facing=west,piece=left": {
+      "model": "create_waterparked:block/slalom/left",
+      "y": 270
+    },
+    "facing=north,piece=right": {
+      "model": "create_waterparked:block/slalom/right",
+      "y": 0
+    },
+    "facing=east,piece=right": {
+      "model": "create_waterparked:block/slalom/right",
+      "y": 90
+    },
+    "facing=south,piece=right": {
+      "model": "create_waterparked:block/slalom/right",
+      "y": 180
+    },
+    "facing=west,piece=right": {
+      "model": "create_waterparked:block/slalom/right",
+      "y": 270
+    },
+    "facing=north,piece=upper_left": {
+      "model": "create_waterparked:block/slalom/upper_left",
+      "y": 0
+    },
+    "facing=east,piece=upper_left": {
+      "model": "create_waterparked:block/slalom/upper_left",
+      "y": 90
+    },
+    "facing=south,piece=upper_left": {
+      "model": "create_waterparked:block/slalom/upper_left",
+      "y": 180
+    },
+    "facing=west,piece=upper_left": {
+      "model": "create_waterparked:block/slalom/upper_left",
+      "y": 270
+    },
+    "facing=north,piece=upper_right": {
+      "model": "create_waterparked:block/slalom/upper_right",
+      "y": 0
+    },
+    "facing=east,piece=upper_right": {
+      "model": "create_waterparked:block/slalom/upper_right",
+      "y": 90
+    },
+    "facing=south,piece=upper_right": {
+      "model": "create_waterparked:block/slalom/upper_right",
+      "y": 180
+    },
+    "facing=west,piece=upper_right": {
+      "model": "create_waterparked:block/slalom/upper_right",
+      "y": 270
+    },
+    "facing=north,piece=lower_left": {
+      "model": "create_waterparked:block/slalom/lower_left",
+      "y": 0
+    },
+    "facing=east,piece=lower_left": {
+      "model": "create_waterparked:block/slalom/lower_left",
+      "y": 90
+    },
+    "facing=south,piece=lower_left": {
+      "model": "create_waterparked:block/slalom/lower_left",
+      "y": 180
+    },
+    "facing=west,piece=lower_left": {
+      "model": "create_waterparked:block/slalom/lower_left",
+      "y": 270
+    },
+    "facing=north,piece=lower_right": {
+      "model": "create_waterparked:block/slalom/lower_right",
+      "y": 0
+    },
+    "facing=east,piece=lower_right": {
+      "model": "create_waterparked:block/slalom/lower_right",
+      "y": 90
+    },
+    "facing=south,piece=lower_right": {
+      "model": "create_waterparked:block/slalom/lower_right",
+      "y": 180
+    },
+    "facing=west,piece=lower_right": {
+      "model": "create_waterparked:block/slalom/lower_right",
+      "y": 270
+    }
+  }
+}

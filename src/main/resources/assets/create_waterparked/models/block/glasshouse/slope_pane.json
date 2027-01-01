@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "elements": [
+    {"from":[0,7.9375,0.0625],"to":[16,8.0625,15.9375],"rotation":{"origin":[8,8,8],"axis":"x","angle":45,"rescale":true},"faces":{"up":{"uv":[4,2.387339924,12,13.612660076],"texture":"#pane"},"down":{"uv":[4,13.612660076,12,2.387339924],"texture":"#pane"}}}
+  ]
+}

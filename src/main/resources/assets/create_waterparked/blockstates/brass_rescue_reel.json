@@ -1,0 +1,200 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "facing": "north"
+      },
+      "apply": {
+        "model": "create_waterparked:block/station/reel",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "phase": "ready"
+      },
+      "apply": {
+        "model": "create_waterparked:block/station/reel_ready",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "phase": "missed"
+      },
+      "apply": {
+        "model": "create_waterparked:block/station/reel_missed",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "phase": "out"
+      },
+      "apply": {
+        "model": "create_waterparked:block/station/reel_out",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "phase": "rewinding"
+      },
+      "apply": {
+        "model": "create_waterparked:block/station/reel_rewinding",
+        "y": 0
+      }
+    },
+    {
+      "when": {
+        "facing": "east"
+      },
+      "apply": {
+        "model": "create_waterparked:block/station/reel",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "phase": "ready"
+      },
+      "apply": {
+        "model": "create_waterparked:block/station/reel_ready",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "phase": "missed"
+      },
+      "apply": {
+        "model": "create_waterparked:block/station/reel_missed",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "phase": "out"
+      },
+      "apply": {
+        "model": "create_waterparked:block/station/reel_out",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "phase": "rewinding"
+      },
+      "apply": {
+        "model": "create_waterparked:block/station/reel_rewinding",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south"
+      },
+      "apply": {
+        "model": "create_waterparked:block/station/reel",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "phase": "ready"
+      },
+      "apply": {
+        "model": "create_waterparked:block/station/reel_ready",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "phase": "missed"
+      },
+      "apply": {
+        "model": "create_waterparked:block/station/reel_missed",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "phase": "out"
+      },
+      "apply": {
+        "model": "create_waterparked:block/station/reel_out",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "phase": "rewinding"
+      },
+      "apply": {
+        "model": "create_waterparked:block/station/reel_rewinding",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west"
+      },
+      "apply": {
+        "model": "create_waterparked:block/station/reel",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "phase": "ready"
+      },
+      "apply": {
+        "model": "create_waterparked:block/station/reel_ready",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "phase": "missed"
+      },
+      "apply": {
+        "model": "create_waterparked:block/station/reel_missed",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "phase": "out"
+      },
+      "apply": {
+        "model": "create_waterparked:block/station/reel_out",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "phase": "rewinding"
+      },
+      "apply": {
+        "model": "create_waterparked:block/station/reel_rewinding",
+        "y": 270
+      }
+    }
+  ]
+}

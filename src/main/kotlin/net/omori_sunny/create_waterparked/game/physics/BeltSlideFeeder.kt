@@ -13,6 +13,7 @@ import net.minecraft.world.phys.Vec3
 import net.omori_sunny.create_waterparked.content.attachment.grab_bar.GrabBarAttachment
 import net.omori_sunny.create_waterparked.content.raft.InflatableBoat1x2Item
 import net.omori_sunny.create_waterparked.content.roller.RollerConveyorBlockEntity
+import net.omori_sunny.create_waterparked.game.cargo.spawnCargo
 import kotlin.math.abs
 
 // belt ends near a slide mouth feed end-segment items into the tube (Core BeltInterception pattern)
@@ -20,7 +21,6 @@ object BeltSlideFeeder {
 
     private const val BELT_SCAN_RADIUS = 3
     private const val MOUTH_REFRESH_TICKS = 20L
-    private const val BELT_RESCAN_TICKS = 40L
     private const val END_SEGMENT = 0.25f
 
     private class FeederMouth(
@@ -29,72 +29,61 @@ object BeltSlideFeeder {
         val localPos: Vec3,
         val localTangent: Vec3
     ) {
-        var belts: List<BlockPos> = emptyList()
-        var decks: List<BlockPos> = emptyList()
-        var nextBeltScan: Long = 0L
+        val belts = ArrayList<BlockPos>()
+        val decks = ArrayList<BlockPos>()
+
+        // The mouth itself is replaced every refresh. Inspect each of the 7³ positions
+        // once and retain only immutable hits, in the original x/y/z traversal order.
+        fun scanInputs() {
+            val cursor = BlockPos.MutableBlockPos()
+            val range = -BELT_SCAN_RADIUS..BELT_SCAN_RADIUS
+            for (dx in range) for (dy in range) for (dz in range) {
+                cursor.setWithOffset(scanCenter, dx, dy, dz)
+                when (val segment = access.getBlockEntity(cursor)) {
+                    is BeltBlockEntity -> if (segment.index == 0 || segment.index == segment.beltLength - 1)
+                        belts.add(cursor.immutable())
+                    is RollerConveyorBlockEntity -> {
+                        val controller = segment.controllerPosition() ?: cursor
+                        if (controller !in decks && (controller == cursor ||
+                                access.getBlockEntity(controller) is RollerConveyorBlockEntity))
+                            decks.add(controller.immutable())
+                    }
+                }
+            }
+        }
     }
 
-    private val mouths = HashMap<ResourceKey<Level>, Pair<Long, MutableList<FeederMouth>>>()
+    private data class Snapshot(val level: ServerLevel, val time: Long, val mouths: List<FeederMouth>)
+    private val mouths = HashMap<ResourceKey<Level>, Snapshot>()
+
+    internal fun clear() = mouths.clear()
+    internal fun unload(level: ServerLevel) {
+        val key = level.dimension()
+        if (mouths[key]?.level === level) mouths.remove(key)
+    }
 
     @JvmStatic
-    fun tick(level: ServerLevel) {
+    fun tick(level: ServerLevel) = tick(level) { PlayerSlideController.allSlideMouths(level) }
+
+    internal fun tick(level: ServerLevel, openEnds: () -> List<PlayerSlideController.SlideMouth>) {
         val time = level.gameTime
         val cached = mouths[level.dimension()]
-        val list: MutableList<FeederMouth> = when {
-            cached != null && time - cached.first in 0L until MOUTH_REFRESH_TICKS &&
-                (cached.second.isEmpty() || cached.second.first().access.level === level) -> cached.second
-            else -> {
-                val rebuilt = PlayerSlideController.allSlideMouths(level)
-                    .filter {
-                        !GrabBarAttachment.blocksEntry(level, it.access, it.curve, it.towardSecond, null)
-                    }
-                    .map { m ->
-                        FeederMouth(
-                            m.access,
-                            // sub-level belts live at plot coords
-                            BlockPos.containing(m.localPos), m.localPos, m.access.worldNormalToLocal(m.worldTangent)
-                        )
-                    }.toMutableList()
-                mouths[level.dimension()] = time to rebuilt
-                rebuilt
+        val active = if (cached != null && cached.level === level && time - cached.time in 0L until MOUTH_REFRESH_TICKS) {
+            cached.mouths
+        } else {
+            val inputs = ArrayList<FeederMouth>()
+            for (m in openEnds()) {
+                if (GrabBarAttachment.blocksEntry(level, m.access, m.curve, m.towardSecond, null)) continue
+                // Sub-level belts live at plot coordinates.
+                val mouth = FeederMouth(m.access, BlockPos.containing(m.localPos), m.localPos,
+                    m.access.worldNormalToLocal(m.worldTangent))
+                mouth.scanInputs()
+                if (mouth.belts.isNotEmpty() || mouth.decks.isNotEmpty()) inputs.add(mouth)
             }
+            mouths[level.dimension()] = Snapshot(level, time, inputs)
+            inputs
         }
-        for (mouth in list) {
-            if (mouth.belts.isEmpty() && mouth.decks.isEmpty() && time < mouth.nextBeltScan) continue
-            if (time >= mouth.nextBeltScan) {
-                mouth.nextBeltScan = time + BELT_RESCAN_TICKS
-                mouth.belts = scanBelts(mouth)
-                mouth.decks = scanDecks(mouth)
-            }
-            feed(level, mouth)
-        }
-    }
-
-    private fun scanBelts(mouth: FeederMouth): List<BlockPos> {
-        val out = ArrayList<BlockPos>()
-        val r = BELT_SCAN_RADIUS
-        for (dx in -r..r) for (dy in -r..r) for (dz in -r..r) {
-            val pos = mouth.scanCenter.offset(dx, dy, dz)
-            val segment = mouth.access.getBlockEntity(pos) as? BeltBlockEntity ?: continue
-            if (segment.index == 0 || segment.index == segment.beltLength - 1) out += pos.immutable()
-        }
-        return out
-    }
-
-    // one entry per deck run, keyed by the controller that owns its loads
-    private fun scanDecks(mouth: FeederMouth): List<BlockPos> {
-        val out = ArrayList<BlockPos>()
-        val r = BELT_SCAN_RADIUS
-        for (dx in -r..r) for (dy in -r..r) for (dz in -r..r) {
-            val pos = mouth.scanCenter.offset(dx, dy, dz)
-            val segment = mouth.access.getBlockEntity(pos) as? RollerConveyorBlockEntity ?: continue
-            val controller = segment.controllerPosition() ?: pos
-            if (out.contains(controller)) continue
-            if (mouth.access.getBlockEntity(controller) is RollerConveyorBlockEntity) {
-                out += controller.immutable()
-            }
-        }
-        return out
+        for (mouth in active) feed(level, mouth)
     }
 
     private fun feed(level: ServerLevel, mouth: FeederMouth) {
@@ -197,7 +186,7 @@ object BeltSlideFeeder {
             entity.xRot = Math.toDegrees(kotlin.math.atan2(-direction.y, direction.horizontalDistance())).toFloat()
             entity.setDefaultPickUpDelay()
             entity.hurtMarked = true
-            if (!level.addFreshEntity(entity)) return false
+            if (!entity.spawnCargo()) return false
             stack.count = 0
         }
         return true

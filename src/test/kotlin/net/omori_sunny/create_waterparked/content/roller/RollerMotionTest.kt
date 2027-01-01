@@ -9,6 +9,7 @@ import net.minecraft.world.phys.shapes.Shapes
 import net.omori_sunny.create_waterparked.content.raft.RaftClearance
 import net.omori_sunny.create_waterparked.game.physics.RaftLaunch
 import net.omori_sunny.create_waterparked.game.physics.SlideSpace
+import java.util.UUID
 import kotlin.math.abs
 
 /** No game bootstrap. Exercise the contact and pre-collision movement used by the roller hook. */
@@ -27,12 +28,33 @@ object RollerMotionTest {
         launchSupport()
         retryAfterObstruction()
         tickOwnership()
+        passengerBounds()
         hingeAssembly()
+        legacyAdoption()
         shaftMotion()
+        landingMotion()
+        beltMotion()
         motion()
+        boatCorner()
+        poolInlet()
         wall()
         tilt()
-        println("RollerMotionTest: ownership, hull intake/exit, tick deduplication, reversal, walking, jump, wall and plot tilt OK")
+        println("RollerMotionTest: ownership, hull intake/exit, tick deduplication, landing speed, reversal, walking, jump, wall, plot tilt and legacy adoption OK")
+    }
+
+    private fun beltMotion() {
+        for (sign in listOf(-1f, 1f)) {
+            val drive = sign * .125f
+            val incoming = -sign * .25f
+            check(RollerMotion.beltSpeed(drive, false, 0f, false) == drive)
+            check(RollerMotion.beltSpeed(drive, false, incoming, false) == incoming)
+            check(RollerMotion.beltSpeed(drive, true, incoming, false) == -incoming)
+            check(RollerMotion.beltSpeed(drive, true, incoming, true) == drive)
+            check(RollerMotion.beltSpeed(drive, false, incoming, true) == -drive)
+            check(RollerMotion.beltSpeed(0f, true, incoming, false) == 0f)
+            check(RollerMotion.beltSpeed(0f, false, incoming, false) == incoming)
+            check(RollerMotion.beltSpeed(drive, false, -drive / 2f, false) == -drive)
+        }
     }
 
     private fun retryAfterObstruction() {
@@ -105,6 +127,29 @@ object RollerMotionTest {
         check(motion.claim(46) == null) // missed a tick entirely
     }
 
+    private fun passengerBounds() {
+        check(RollerMotion.passengerActive(41L, 41L, 0))
+        check(RollerMotion.passengerActive(41L, 43L, 1))
+        check(!RollerMotion.passengerActive(41L, 42L, 2))
+        check(!RollerMotion.passengerActive(41L, 44L, 0))
+        check(!RollerMotion.passengerActive(41L, 40L, 0))
+        val head = BlockPos(-12, 64, 52)
+        val body = AABB(-.5, .0, -.5, .5, 1.5, .5)
+        for (facing in Direction.Plane.HORIZONTAL) {
+            val forward = Vec3.atLowerCornerOf(facing.normal)
+            for (pitch in listOf(.0, .45, 1.1)) {
+                val axis = if (facing.axis == Direction.Axis.X) forward.zRot(pitch.toFloat()) else forward.xRot(pitch.toFloat())
+                fun overlaps(offset: Double) = RollerMotion.overlapsRun(
+                    body, Vec3.atCenterOf(head).add(forward.scale(offset - .5)), axis, head, facing, 3
+                )
+                check(overlaps(.0) && overlaps(3.0) && overlaps(1.25))
+                check(!overlaps(-.51) && !overlaps(3.51))
+                check(overlaps(-.3) == (pitch < 1.0))
+                check(overlaps(3.3) == (pitch < 1.0))
+            }
+        }
+    }
+
     private fun wall() {
         // Feed the composed step to the same shape clip used by Entity.move, with 1/32 block clearance.
         for (sense in listOf(1.0, -1.0)) for (boat in listOf(false, true)) {
@@ -129,6 +174,51 @@ object RollerMotionTest {
         }
     }
 
+    private fun legacyAdoption() {
+        val queue = RollerAdoptionQueue()
+        val other = RollerAdoptionQueue()
+        val arrivals = List(133) { UUID(0, it.toLong()) }
+        arrivals.forEach { queue.add(it) }
+        val shared = arrivals.first()
+        val cancelled = arrivals[4]
+        val reloaded = arrivals[5]
+        queue.add(shared)
+        queue.cancel(cancelled)
+        queue.cancel(cancelled)
+        other.add(shared)
+
+        // A fresh assembly has its own shaft. It must neither enqueue nor tick migration work.
+        RollerSubLevelScope.around {
+            queue.add(UUID(0, 999))
+            repeat(21) { queue.tick { error("migration during assembly") } }
+        }
+        repeat(20) { queue.tick { error("before tag delay") } }
+        val seen = mutableListOf<UUID>()
+        for (batch in listOf(64, 64, 4)) {
+            val before = seen.size
+            queue.tick { id ->
+                seen.add(id)
+                when (id) {
+                    shared -> Adoption.RETRY // its world chunk is still absent
+                    arrivals[3] -> { queue.cancel(id); Adoption.RETRY }
+                    reloaded -> { queue.cancel(id); queue.add(id); Adoption.SKIP }
+                    else -> Adoption.ADOPTED
+                }
+            }
+            check(seen.size - before == batch)
+        }
+        check(seen == arrivals - cancelled)
+        check(!queue.isEmpty)
+        // A second dimension advances its own clock, even for the same ID.
+        repeat(20) { other.tick { error("clock shared between dimensions") } }
+        other.tick { check(it == shared); Adoption.ADOPTED }
+        check(other.isEmpty)
+        repeat(18) { queue.tick { error("retry overtook the rest of the batch") } }
+        val retried = mutableListOf<UUID>()
+        queue.tick { retried.add(it); Adoption.ADOPTED }
+        check(retried == listOf(shared, reloaded) && queue.isEmpty)
+    }
+
     private fun shaftMotion() {
         val pose = Pose3d().apply { orientation().rotateY(Math.PI / 2).rotateX(-Math.PI / 6) }
         for (facing in Direction.Plane.HORIZONTAL) {
@@ -143,6 +233,23 @@ object RollerMotionTest {
             }
             check(RollerMotion.shaftSpeed(facing, 0f, assembled = true, virtual = false) == 0f)
             close(RollerMotion.shaftSpeed(facing, 0f, assembled = false, virtual = false).toDouble(), 32.0 / 480)
+        }
+    }
+
+    private fun landingMotion() {
+        val pose = Pose3d()
+        for (facing in Direction.Plane.HORIZONTAL) {
+            val axis = Vec3.atLowerCornerOf(facing.normal)
+            val across = Vec3.atLowerCornerOf(facing.clockWise.normal)
+            for (speed in listOf(-.35, .0, .35)) {
+                val local = axis.scale(speed).add(across.scale(.44)).add(.0, -.2, .0)
+                close(RollerMotion.landingSpeed(facing, local, null).toDouble(), speed)
+                for (i in 0..12) {
+                    pose.orientation().identity().rotateXYZ(i * .31, i * .17, i * -.26)
+                    val world = pose.transformNormal(local)
+                    close(RollerMotion.landingSpeed(facing, world, pose).toDouble(), speed)
+                }
+            }
         }
     }
 
@@ -165,6 +272,53 @@ object RollerMotionTest {
             near(RollerMotion.step(walking, false, facing, 0.0, null, .5), walking)
             near(RollerMotion.step(gravity, true, facing, sense * 256 / 480, null, .5), gravity.add(axis.scale(sense * .5)))
             near(RollerMotion.step(gravity, false, facing, sense * 256 / 480, null, .5), gravity.add(axis.scale(sense * .5)))
+        }
+    }
+
+    private fun boatCorner() {
+        val cell = BlockPos(-12_345_678, 59, 8_765_432)
+        val centre = Vec3.atBottomCenterOf(cell).add(.0, TOP, .0)
+        for (facing in Direction.Plane.HORIZONTAL) {
+            val along = Vec3.atLowerCornerOf(facing.normal)
+            val side = Vec3.atLowerCornerOf(facing.clockWise.normal)
+            for (speed in listOf(-.5, -.067, .125, .5)) for (offset in listOf(-.499, -.125, .0, .125, .499)) {
+                val old = gravity.add(side.scale(kotlin.math.sign(offset) * .45))
+                val driven = RollerMotion.step(old, true, facing, speed, null, .5)
+                near(driven, gravity.add(along.scale(speed)))
+                val foot = centre.add(side.scale(offset))
+                val move = RollerMotion.align(driven, facing, foot, cell)
+                close(abs(move.x) + abs(move.z), abs(speed))
+                close(move.y, gravity.y)
+                close(move.dot(side), -offset.coerceIn(-abs(speed), abs(speed)))
+                check(move.dot(along) * speed >= 0.0)
+            }
+        }
+    }
+
+    private fun poolInlet() {
+        for (cell in listOf(BlockPos(0, -16, -1), BlockPos(12_345_678, 41, -9_900_001))) {
+            for (facing in Direction.Plane.HORIZONTAL) {
+                val forward = Vec3.atLowerCornerOf(facing.normal)
+                val side = Vec3.atLowerCornerOf(facing.clockWise.normal)
+                val surface = cell.y - 1.0 / 9
+                val shore = Vec3.atBottomCenterOf(cell).subtract(forward.scale(.5))
+                val hull = AABB.ofSize(shore.subtract(forward.scale(1.125)).add(.0, 1.0 / 32 - 1.0 / 9, .0),
+                    2.0, 3.0 / 16, 2.0)
+                val glide = forward.scale(.25)
+                check(RollerShore.waitingForBow(shore.subtract(forward.scale(1.01)), cell, facing))
+                check(!RollerShore.waitingForBow(shore.subtract(forward.scale(.99)), cell, facing))
+                check(RollerShore.inlet(hull, glide, surface) == cell)
+                check(RollerShore.inlet(hull, forward.scale(.125), surface) == null)
+                check(RollerShore.inlet(hull, Vec3.ZERO, surface) == null)
+                check(RollerShore.inlet(hull, glide.add(side.scale(.1)), surface) == null)
+                check(RollerShore.inlet(hull.move(side.scale(.45)), glide, surface) == null)
+                check(RollerShore.inlet(hull.move(side.scale(.35)), glide.add(side.scale(.05)), surface) == null)
+                check(RollerShore.inlet(hull.move(side.scale(.25)), glide, surface) == cell)
+                check(RollerShore.inlet(hull.move(.0, -.1, .0), glide, surface) == null)
+                check(RollerShore.inlet(hull.move(.0, .078125, .0), glide, surface) == null)
+                check(RollerShore.inlet(hull, glide, surface - .2) == null)
+                check(RollerShore.inlet(hull, glide.add(.0, .12, .0), surface) == null)
+            }
         }
     }
 

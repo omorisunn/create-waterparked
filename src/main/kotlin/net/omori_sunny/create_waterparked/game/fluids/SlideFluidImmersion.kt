@@ -16,6 +16,9 @@ import net.omori_sunny.create_waterparked.content.raft.InflatableBoat2x2Entity
 import net.omori_sunny.create_waterparked.game.flow.api.*
 import net.omori_sunny.create_waterparked.game.flow.solver.FlowMath
 import net.omori_sunny.create_waterparked.game.flow.solver.FilmContact
+import net.omori_sunny.create_waterparked.game.flow.solver.ContactIndex
+import net.omori_sunny.create_waterparked.game.flow.solver.JetIndex
+import net.omori_sunny.create_waterparked.game.physics.MainSlideSpaceAccess
 import net.omori_sunny.create_waterparked.game.physics.SlideSpaceAccess
 import net.omori_sunny.create_waterparked.game.water.ServerWaterSimulation as Water
 import java.util.WeakHashMap
@@ -51,6 +54,9 @@ data class FlowResponse(val k: Double = ModConfig.flowResponse(), val kMax: Doub
     }
 }
 
+/** Read-only view of a single published space, valid for the current server tick. */
+internal class ImmersionSpace(val access: SlideSpaceAccess, val contacts: ContactIndex, val jets: JetIndex)
+
 /** Effects never advance inventory, sessions or position. An actual contact is required on every application. */
 object SlideFluidImmersion {
     private class History(val level: ServerLevel,var position: Vec3,var tick: Long) {
@@ -60,6 +66,9 @@ object SlideFluidImmersion {
     }
     private val history = WeakHashMap<Entity,History>()
     fun clear() = history.clear()
+    internal fun unload(level: ServerLevel) {
+        history.values.removeIf { it.level === level }
+    }
     fun wet(entity: Entity) = history[entity]?.let { it.level === entity.level() && it.wetThrough >= it.level.gameTime } == true
     private fun exempt(e: Entity) = e.isRemoved || e.isSpectator || !e.isAlive
     private inline fun body(e: Entity,p: Vec3,visit: (Vec3,Double)->Unit) {
@@ -70,26 +79,35 @@ object SlideFluidImmersion {
             visit(p.add(.0,r+(h-2*r)*i*.5,.0),r)
         }
     }
-    private fun probe(e: Entity, p: Vec3, a: SlideSpaceAccess): FilmContact? {
+    private fun probe(e: Entity, p: Vec3, space: ImmersionSpace): FilmContact? {
+        if (space.contacts.isEmpty) return null
+        val a = space.access
         var best: FilmContact? = null
         body(e,p) { center,r ->
-            val radius = a.localVector(p,Vec3(.0,r,.0)).length()
-            val hit = Water.contact(a,a.worldToLocal(center),radius) ?: return@body
+            val radius = if (a is MainSlideSpaceAccess) r else a.localVector(p,Vec3(.0,r,.0)).length()
+            val hit = space.contacts.at(a.worldToLocal(center),radius) ?: return@body
             if (hit.depth > (best?.depth ?: -1.0)) best = hit
         }
         return best
     }
-    private fun jet(e: Entity,p: Vec3,a: SlideSpaceAccess): SlideFluidSpec? {
-        body(e,p) { center,r -> Water.jetFluid(a,center,r)?.let { return it } }
+    private fun jet(e: Entity, p: Vec3, space: ImmersionSpace): SlideFluidSpec? {
+        if (space.jets.isEmpty) return null
+        body(e,p) { center,r -> space.jets.at(center,r)?.let { return it } }
         return null
     }
-    fun tick(level: ServerLevel) {
-        if (!ModConfig.slideImmersion()) return
-        val accesses = Water.accesses(level)
+    fun tick(level: ServerLevel) = tick(level, Water.accesses(level).mapNotNull(Water::immersion))
+
+    internal fun tick(level: ServerLevel, accesses: List<ImmersionSpace>) {
+        if (accesses.isEmpty() || !ModConfig.slideImmersion()) return
         val now = level.gameTime
         val candidates = LinkedHashSet<Entity>()
-        for (access in accesses) Water.nearby(access) { box ->
+        val collect = { box: net.minecraft.world.phys.AABB ->
             candidates.addAll(level.getEntities(null,box) { (it is LivingEntity || it is ItemEntity) && !exempt(it) })
+            Unit
+        }
+        for (space in accesses) {
+            space.contacts.nearby(space.access, collect)
+            space.jets.nearby(collect)
         }
         for (entity in candidates) {
             val p = entity.position()
@@ -126,10 +144,15 @@ object SlideFluidImmersion {
     /** Call only for the FREE motion owner; gravity and wall response have already run in vanilla. */
     fun pushFree(entity: Entity) {
         val level = entity.level() as? ServerLevel ?: return
-        if (exempt(entity) || entity.isPassenger || entity is LivingEntity && entity.isFallFlying ||
+        pushFree(entity, Water.accesses(level).mapNotNull(Water::immersion))
+    }
+
+    internal fun pushFree(entity: Entity, spaces: List<ImmersionSpace>) {
+        if (spaces.isEmpty() || exempt(entity) || entity.isPassenger || entity is LivingEntity && entity.isFallFlying ||
             entity is Player && entity.abilities.flying) return
-        for (a in Water.accesses(level)) {
-            val hit = probe(entity,entity.position(),a) ?: continue
+        for (space in spaces) {
+            val hit = probe(entity,entity.position(),space) ?: continue
+            val a = space.access
             val carrier = a.worldVelocityAt(hit.point)
             val local = a.localVector(a.toWorld(hit.point),entity.deltaMovement.scale(20.0).subtract(carrier))
             val wet = (hit.depth/.035).coerceIn(.0,1.0)

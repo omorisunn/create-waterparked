@@ -1,0 +1,120 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "particle": "#underside",
+    "intake": "create_waterparked:block/pool/current/intake",
+    "well": "create_waterparked:block/pool/current/well",
+    "outlet": "create_waterparked:block/pool/current/outlet",
+    "bearing": "create:block/brass_gearbox",
+    "underside": "create:block/brass_casing",
+    "marker": "create_waterparked:block/pool/current/arrow",
+    "bore": "create:block/industrial_iron_block"
+  },
+  "elements": [
+    {
+      "name": "Upper rim",
+      "from": [0, 12, 0], "to": [16, 16, 16],
+      "faces": {
+        "north": {"texture": "#outlet", "uv": [0, 0, 16, 4], "cullface": "north"},
+        "south": {"texture": "#intake", "uv": [0, 0, 16, 4], "cullface": "south"},
+        "up": {"texture": "#marker", "uv": [0, 0, 16, 16], "cullface": "up"},
+        "down": {"texture": "#bore", "uv": [0, 0, 16, 16]},
+        "west": {"texture": "#bearing", "uv": [0, 0, 16, 4], "cullface": "west"},
+        "east": {"texture": "#bearing", "uv": [0, 0, 16, 4], "cullface": "east"}
+      }
+    },
+    {
+      "name": "Lower rim",
+      "from": [0, 0, 0], "to": [16, 4, 16],
+      "faces": {
+        "north": {"texture": "#outlet", "uv": [0, 12, 16, 16], "cullface": "north"},
+        "south": {"texture": "#intake", "uv": [0, 12, 16, 16], "cullface": "south"},
+        "up": {"texture": "#bore", "uv": [0, 0, 16, 16]},
+        "down": {"texture": "#underside", "uv": [0, 0, 16, 16], "cullface": "down"},
+        "west": {"texture": "#bearing", "uv": [0, 12, 16, 16], "cullface": "west"},
+        "east": {"texture": "#bearing", "uv": [0, 12, 16, 16], "cullface": "east"}
+      }
+    },
+    {
+      "name": "Outlet frame",
+      "from": [0, 4, 0], "to": [16, 12, 4],
+      "faces": {
+        "north": {"texture": "#outlet", "uv": [0, 4, 16, 12], "cullface": "north"},
+        "south": {"texture": "#bore", "uv": [0, 4, 16, 12]},
+        "west": {"texture": "#bearing", "uv": [0, 4, 4, 12], "cullface": "west"},
+        "east": {"texture": "#bearing", "uv": [12, 4, 16, 12], "cullface": "east"}
+      }
+    },
+    {
+      "name": "Intake frame",
+      "from": [0, 4, 12], "to": [16, 12, 16],
+      "faces": {
+        "north": {"texture": "#bore", "uv": [0, 4, 16, 12]},
+        "south": {"texture": "#intake", "uv": [0, 4, 16, 12], "cullface": "south"},
+        "west": {"texture": "#bearing", "uv": [12, 4, 16, 12], "cullface": "west"},
+        "east": {"texture": "#bearing", "uv": [0, 4, 4, 12], "cullface": "east"}
+      }
+    },
+    {
+      "name": "Upper sleeve",
+      "from": [2, 11, 4], "to": [14, 12, 12],
+      "faces": {
+        "down": {"texture": "#bore", "uv": [2, 4, 14, 12]},
+        "west": {"texture": "#bearing", "uv": [4, 4, 12, 5]},
+        "east": {"texture": "#bearing", "uv": [4, 4, 12, 5]}
+      }
+    },
+    {
+      "name": "Lower sleeve",
+      "from": [2, 4, 4], "to": [14, 5, 12],
+      "faces": {
+        "up": {"texture": "#bore", "uv": [2, 4, 14, 12]},
+        "west": {"texture": "#bearing", "uv": [4, 11, 12, 12]},
+        "east": {"texture": "#bearing", "uv": [4, 11, 12, 12]}
+      }
+    },
+    {
+      "name": "Front sleeve",
+      "from": [2, 5, 4], "to": [14, 11, 5],
+      "faces": {
+        "south": {"texture": "#bore", "uv": [2, 5, 14, 11]},
+        "west": {"texture": "#bearing", "uv": [4, 5, 5, 11]},
+        "east": {"texture": "#bearing", "uv": [11, 5, 12, 11]}
+      }
+    },
+    {
+      "name": "Rear sleeve",
+      "from": [2, 5, 11], "to": [14, 11, 12],
+      "faces": {
+        "north": {"texture": "#bore", "uv": [2, 5, 14, 11]},
+        "west": {"texture": "#bearing", "uv": [11, 5, 12, 11]},
+        "east": {"texture": "#bearing", "uv": [4, 5, 5, 11]}
+      }
+    },
+    {
+      "from": [0, 0, 1.5], "to": [16, 16, 2.5],
+      "faces": {
+        "north": {"texture": "#well", "uv": [0, 0, 16, 16], "cullface": "north"}
+      }
+    },
+    {
+      "from": [3, 5, 0.25], "to": [13, 6, 1.25],
+      "rotation": {"axis": "x", "angle": 22.5, "origin": [8, 5.5, 0.75]},
+      "faces": {
+        "north": {"texture": "#well", "uv": [3, 1, 13, 2], "cullface": "north"},
+        "up": {"texture": "#well", "uv": [3, 0, 13, 1], "cullface": "north"},
+        "down": {"texture": "#well", "uv": [3, 15, 13, 16], "cullface": "north"}
+      }
+    },
+    {
+      "from": [3, 10, 0.25], "to": [13, 11, 1.25],
+      "rotation": {"axis": "x", "angle": 22.5, "origin": [8, 10.5, 0.75]},
+      "faces": {
+        "north": {"texture": "#well", "uv": [3, 1, 13, 2], "cullface": "north"},
+        "up": {"texture": "#well", "uv": [3, 0, 13, 1], "cullface": "north"},
+        "down": {"texture": "#well", "uv": [3, 15, 13, 16], "cullface": "north"}
+      }
+    }
+  ]
+}

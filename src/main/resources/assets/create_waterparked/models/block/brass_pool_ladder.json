@@ -1,0 +1,116 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "create_waterparked:block/pool/brass_pool_ladder",
+    "metal": "create_waterparked:block/pool/brass_pool_ladder"
+  },
+  "elements": [
+    {
+      "name": "stile",
+      "from": [1,0,13],
+      "to": [3,16,15],
+      "faces": {
+        "north": {"uv": [1,0,3,16], "texture": "#metal"},
+        "east": {"uv": [1,0,3,16], "texture": "#metal"},
+        "south": {"uv": [1,0,3,16], "texture": "#metal"},
+        "west": {"uv": [1,0,3,16], "texture": "#metal"},
+        "up": {"uv": [1,0,3,2], "texture": "#metal", "cullface": "up"},
+        "down": {"uv": [1,0,3,2], "texture": "#metal", "cullface": "down"}
+      }
+    },
+    {
+      "name": "wall bracket",
+      "from": [1,2,15],
+      "to": [3,4,16],
+      "faces": {
+        "east": {"uv": [1,2,2,4], "texture": "#metal"},
+        "south": {"uv": [1,2,3,4], "texture": "#metal", "cullface": "south"},
+        "west": {"uv": [1,2,2,4], "texture": "#metal"},
+        "up": {"uv": [1,2,3,3], "texture": "#metal"},
+        "down": {"uv": [1,2,3,3], "texture": "#metal"}
+      }
+    },
+    {
+      "name": "wall bracket",
+      "from": [1,12,15],
+      "to": [3,14,16],
+      "faces": {
+        "east": {"uv": [1,2,2,4], "texture": "#metal"},
+        "south": {"uv": [1,2,3,4], "texture": "#metal", "cullface": "south"},
+        "west": {"uv": [1,2,2,4], "texture": "#metal"},
+        "up": {"uv": [1,2,3,3], "texture": "#metal"},
+        "down": {"uv": [1,2,3,3], "texture": "#metal"}
+      }
+    },
+    {
+      "name": "stile",
+      "from": [13,0,13],
+      "to": [15,16,15],
+      "faces": {
+        "north": {"uv": [1,0,3,16], "texture": "#metal"},
+        "east": {"uv": [1,0,3,16], "texture": "#metal"},
+        "south": {"uv": [1,0,3,16], "texture": "#metal"},
+        "west": {"uv": [1,0,3,16], "texture": "#metal"},
+        "up": {"uv": [1,0,3,2], "texture": "#metal", "cullface": "up"},
+        "down": {"uv": [1,0,3,2], "texture": "#metal", "cullface": "down"}
+      }
+    },
+    {
+      "name": "wall bracket",
+      "from": [13,2,15],
+      "to": [15,4,16],
+      "faces": {
+        "east": {"uv": [1,2,2,4], "texture": "#metal"},
+        "south": {"uv": [1,2,3,4], "texture": "#metal", "cullface": "south"},
+        "west": {"uv": [1,2,2,4], "texture": "#metal"},
+        "up": {"uv": [1,2,3,3], "texture": "#metal"},
+        "down": {"uv": [1,2,3,3], "texture": "#metal"}
+      }
+    },
+    {
+      "name": "wall bracket",
+      "from": [13,12,15],
+      "to": [15,14,16],
+      "faces": {
+        "east": {"uv": [1,2,2,4], "texture": "#metal"},
+        "south": {"uv": [1,2,3,4], "texture": "#metal", "cullface": "south"},
+        "west": {"uv": [1,2,2,4], "texture": "#metal"},
+        "up": {"uv": [1,2,3,3], "texture": "#metal"},
+        "down": {"uv": [1,2,3,3], "texture": "#metal"}
+      }
+    },
+    {
+      "name": "step",
+      "from": [3,2,13],
+      "to": [13,4,15],
+      "faces": {
+        "north": {"uv": [3,2,13,4], "texture": "#metal"},
+        "south": {"uv": [3,2,13,4], "texture": "#metal"},
+        "up": {"uv": [3,2,13,4], "texture": "#metal"},
+        "down": {"uv": [3,2,13,4], "texture": "#metal"}
+      }
+    },
+    {
+      "name": "step",
+      "from": [3,7,13],
+      "to": [13,9,15],
+      "faces": {
+        "north": {"uv": [3,2,13,4], "texture": "#metal"},
+        "south": {"uv": [3,2,13,4], "texture": "#metal"},
+        "up": {"uv": [3,2,13,4], "texture": "#metal"},
+        "down": {"uv": [3,2,13,4], "texture": "#metal"}
+      }
+    },
+    {
+      "name": "step",
+      "from": [3,12,13],
+      "to": [13,14,15],
+      "faces": {
+        "north": {"uv": [3,2,13,4], "texture": "#metal"},
+        "south": {"uv": [3,2,13,4], "texture": "#metal"},
+        "up": {"uv": [3,2,13,4], "texture": "#metal"},
+        "down": {"uv": [3,2,13,4], "texture": "#metal"}
+      }
+    }
+  ]
+}
