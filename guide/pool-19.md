@@ -23,4 +23,4 @@ python3 assetgen/models/check_item_icons.py build/libs/create_waterparked-1.0.1-
 python3 assetgen/models/check_decor.py
 ```
 
-宣传地图《潮汐长夏》的拍摄控制和场景材质由独立的地图组件提供。常规存档不需要安装地图组件。
+宣传地图《Create: Waterparked Trailer Pack》的拍摄控制和场景材质由独立的地图组件提供。常规存档不需要安装地图组件。

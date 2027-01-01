@@ -1,0 +1,18 @@
+﻿Create: Waterparked Trailer Pack 1.1.0
+适用于 Minecraft Java 1.21.1 的单人地图，与 Mojang、Microsoft 无隶属关系。
+
+Create: Waterparked    1.1.0-beta    omori_sunny
+https://github.com/omorisunn/create-waterparked
+Tidal Show    1.1.0    Waterparked
+
+随包提供 Apache-2.0 授权文本。两份 JAR 各自保留原有的授权和声明。
+本地图不附带 Minecraft 本体或音乐。游客采用自制角色贴图，由地图组件绘制，
+无需另装 NPC 模组。公开版使用本项目原创的 16 像素墙纸、地面、天花板、
+瓷砖和灯具。
+
+Create、Kotlin for Forge、Sable、Simulated Coasters、Create Aeronautics、
+Create Deco、Sodium、ReForgedPlay 和 Sable ReForgedPlay Compat 由各自作者
+发布，遵循各自的许可。整合包从 Modrinth 或 CurseForge 的发行地址下载这些
+依赖。下载链接和校验值保存在 dependencies.json。
+
+发布地图时请保留随包指南和授权说明。

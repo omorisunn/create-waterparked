@@ -1,0 +1,176 @@
+[slide]
+	#Maximum distance in blocks from a slide attachment base to its mounting point.
+	#0 keeps each attachment's normal range (8 or 16). Both the base and the slide must be loaded.
+	# Default: 64
+	# Range: 0 ~ 1024
+	maxSlideAttachmentDistance = 192
+	#Maximum total trajectory length for one slide ride, in blocks.
+	# Default: 1000.0
+	# Range: 50.0 ~ 10000.0
+	slideMaxTrajectoryBlocks = 4096.0
+	#Cooldown in ticks before a player can start a new slide after cancelling with Shift.
+	# Default: 20
+	# Range: 0 ~ 200
+	slideCancelCooldownTicks = 20
+	#Switch players to ragdoll physics only after fully clearing the final open end, not during jumps.
+	#Requires Ragdoll Reactions and Sable Player Ragdoll. Independent of in-slide ragdolls (Beta).
+	ragdollOnSlideExit = true
+	#Request Sable Player Ragdoll on each slide entry, independently of automatic reaction cooldowns.
+	#Also applies to grab bars. Retry busy entrances briefly while the normal ride continues.
+	enableRagdollReactionsCompat = true
+	#Server-wide limit including ragdolls waiting for a seat. At most one new launch per tick. A busy entrance retries during the first second of the ride.
+	# Default: 8
+	# Range: 1 ~ 8
+	ragdollMaxActive = 8
+	#Whole Sable sub-levels can ride water slides. Enabled by default on integrated (singleplayer/LAN) servers, disabled by default on dedicated servers for performance - set to true in create_waterparked-server.toml to enable.
+	subLevelSlideRiding = true
+
+[water]
+	#Friction multiplier inside water-filled slide pipes.
+	# Default: 0.01
+	# Range: 0.0 ~ 1.0
+	slideWaterFriction = 0.01
+	#Particles sampled per water source anchor for the server water simulation.
+	# Default: 20
+	# Range: 1 ~ 256
+	waterSimParticleCount = 20
+	#Maximum particle path length in the server water simulation.
+	# Default: 512.0
+	# Range: 64.0 ~ 2048.0
+	waterSimMaxBlocks = 512.0
+	#Minimum ticks between server water simulation recalculations.
+	# Default: 20
+	# Range: 20 ~ 600
+	waterSimCooldownTicks = 20
+	#Length of one watered slide sub-segment, in blocks.
+	# Default: 0.5
+	# Range: 0.25 ~ 4.0
+	waterSegmentLength = 0.5
+	#Water consumed per second while a slide is watered, in millibuckets.
+	# Default: 50.0
+	# Range: 0.0 ~ 1000.0
+	waterDrainRate = 50.0
+	#Water capacity of a slide anchor, in millibuckets.
+	# Default: 1000
+	# Range: 1 ~ 10000
+	anchorFluidCapacity = 1000
+	#Pipe wall thickness in blocks. Server authoritative, synced to clients.
+	# Default: 0.5
+	# Range: 0.1 ~ 0.5
+	wallThickness = 0.5
+	#Allow new non-water supplies. Disabling must not discard stored fluids.
+	multiFluidSlides = true
+	slideImmersion = true
+	slideFluidDamage = true
+	slidePotionEffects = true
+	#Full-contact water response rate in 1/s. Zero disables relative flow impulse.
+	# Default: 4.0
+	# Range: 0.0 ~ 12.0
+	flowResponse = 4.0
+	#Maximum response rate after immersion and viscosity scaling, in 1/s.
+	# Default: 12.0
+	# Range: 0.0 ~ 64.0
+	flowMaxResponse = 12.0
+	#Maximum absolute flow acceleration in blocks/s^2, excluding gravity and boosters.
+	# Default: 40.0
+	# Range: 0.0 ~ 256.0
+	flowMaxAcceleration = 40.0
+	#Absolute target speed for flow exchange in blocks/s, not a rider speed cap.
+	# Default: 30.0
+	# Range: 1.0 ~ 128.0
+	flowTargetSpeedLimit = 30.0
+	#Solver safety speed in blocks/s.
+	# Default: 64.0
+	# Range: 1.0 ~ 256.0
+	flowSafetySpeedLimit = 64.0
+
+[slide_cargo]
+	#Enable slide logistics. Retain existing parcels and inventories when disabled.
+	slideCargo = true
+	# Default: 32
+	# Range: 1 ~ 256
+	cargoMaxPerEdge = 32
+	# Default: 2048
+	# Range: 1 ~ 16384
+	cargoMaxPerDimension = 2048
+	# Default: 4
+	# Range: 1 ~ 200
+	cargoTransferIntervalTicks = 4
+
+[accelerator]
+	#Stress units per RPM consumed by a slide accelerator.
+	# Default: 8.0
+	# Range: 0.0 ~ 64.0
+	acceleratorStressImpact = 8.0
+	#Speed a slide accelerator adds at the reference RPM, in blocks per second.
+	# Default: 4.0
+	# Range: 0.5 ~ 32.0
+	acceleratorBaseSpeed = 4.0
+	#RPM at which a slide accelerator adds its base speed; faster rotation scales up linearly.
+	# Default: 16.0
+	# Range: 1.0 ~ 256.0
+	acceleratorReferenceRpm = 16.0
+
+[ice_shaver]
+	#Stress units per RPM consumed by a brass ice shaver.
+	# Default: 2.0
+	# Range: 0.0 ~ 64.0
+	iceShaverStressImpact = 2.0
+
+[current_jet]
+	#Stress units per RPM consumed by a brass current jet.
+	# Default: 2.0
+	# Range: 0.0 ~ 64.0
+	currentJetStressImpact = 2.0
+
+[roller_conveyor]
+	#Stress units per RPM consumed by one roller conveyor block of a deck.
+	# Default: 1.0
+	# Range: 0.0 ~ 64.0
+	rollerConveyorStressImpact = 1.0
+	#Longest roller conveyor run that a shaft may turn into a tilting sub-level.
+	# Default: 16
+	# Range: 1 ~ 64
+	hingeMaxLength = 16
+	#Longest roller conveyor run a deck walks and carries loads along, apart from the hinge limit.
+	# Default: 64
+	# Range: 1 ~ 256
+	deckMaxLength = 64
+	#Fastest a load may ride along a deck, in blocks per tick; 0.5 is about ten blocks a second.
+	# Default: 0.5
+	# Range: 0.1 ~ 1.0
+	deckSpeedLimit = 0.5
+	#Degrees a hinged run may tilt before it stops following its shaft; 0 keeps it free.
+	# Default: 0.0
+	# Range: 0.0 ~ 360.0
+	hingeMaxAngleDegrees = 0.0
+	#How strongly main world gravity pulls a load down a tilted deck.
+	# Default: 1.0
+	# Range: 0.0 ~ 8.0
+	hingeSlideScale = 1.0
+	#Entity ids the deck never carries. The deck only takes over entity passengers; a floating contraption or sub-level runs on its own physics next to the deck. Add an entity id here when one of them has to be exempt.
+	carryExemptEntities = []
+	#Ticks between authoritative load positions. Entries, exits and holds also send updates. Clients simulate motion between updates and smooth small position corrections.
+	# Default: 20
+	# Range: 5 ~ 40
+	deckSyncIntervalTicks = 20
+	#How far a client's own load may sit from the keyframe before it is put where the keyframe says instead of being smoothed there, in blocks.
+	# Default: 0.5
+	# Range: 0.05 ~ 4.0
+	deckCorrectionThreshold = 0.5
+
+[grab_bar]
+	#Distance in blocks in front of a slide grab bar at which an entity takes hold.
+	# Default: 1.5
+	# Range: 0.5 ~ 8.0
+	grabDistance = 1.5
+	#Ticks of holding forward needed to fill the grab bar charge and start the slide.
+	# Default: 20
+	# Range: 5 ~ 200
+	grabChargeTicks = 20
+
+[micro]
+	#RENEWABLE samples renewable vanilla pools without changing blocks.
+	#ALLOW_BUCKET_PICKUP also permits removing finite vanilla sources in whole buckets.
+	#Allowed Values: CAPABILITY_ONLY, RENEWABLE, ALLOW_BUCKET_PICKUP
+	microSourceMode = "RENEWABLE"

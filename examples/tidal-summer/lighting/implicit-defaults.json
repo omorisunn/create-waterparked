@@ -1,0 +1,353 @@
+{
+ "create:brown_seat": {
+  "waterlogged": "false"
+ },
+ "create:cogwheel": {
+  "waterlogged": "false"
+ },
+ "create:controls": {
+  "waterlogged": "false"
+ },
+ "create:cyan_seat": {
+  "waterlogged": "false"
+ },
+ "create:depot": {
+  "waterlogged": "false"
+ },
+ "create:large_cogwheel": {
+  "waterlogged": "false"
+ },
+ "create:mechanical_piston_head": {
+  "waterlogged": "false"
+ },
+ "create:piston_extension_pole": {
+  "waterlogged": "false"
+ },
+ "create:red_seat": {
+  "waterlogged": "false"
+ },
+ "create:shaft": {
+  "waterlogged": "false"
+ },
+ "create:small_bogey": {
+  "waterlogged": "false"
+ },
+ "create:track_station": {
+  "waterlogged": "false"
+ },
+ "create_waterparked:brass_awning_post": {
+  "waterlogged": "false"
+ },
+ "create_waterparked:brass_cafe_table": {
+  "negative": "false",
+  "positive": "false",
+  "waterlogged": "false"
+ },
+ "create_waterparked:brass_finish_pad": {
+  "waterlogged": "false"
+ },
+ "create_waterparked:brass_lifeguard_chair": {
+  "on_duty": "false",
+  "waterlogged": "false"
+ },
+ "create_waterparked:brass_pool_railing": {
+  "east": "false",
+  "north": "false",
+  "south": "false",
+  "waterlogged": "false",
+  "west": "false"
+ },
+ "create_waterparked:brass_towel_rail": {
+  "waterlogged": "false"
+ },
+ "create_waterparked:cyan_sun_lounger": {
+  "waterlogged": "false"
+ },
+ "create_waterparked:pool_pennants": {
+  "waterlogged": "false"
+ },
+ "create_waterparked:portal_attachment": {
+  "powered": "false"
+ },
+ "create_waterparked:red_sun_lounger": {
+  "waterlogged": "false"
+ },
+ "create_waterparked:slatted_pool_bench": {
+  "left": "false",
+  "right": "false",
+  "waterlogged": "false"
+ },
+ "create_waterparked:waterslide_anchor": {
+  "chain_lift_shaft": "false",
+  "track_connected": "false"
+ },
+ "create_waterparked:yellow_sun_lounger": {
+  "waterlogged": "false"
+ },
+ "minecraft:amethyst_cluster": {
+  "waterlogged": "false"
+ },
+ "minecraft:azalea_leaves": {
+  "distance": "7",
+  "waterlogged": "false"
+ },
+ "minecraft:barrel": {
+  "open": "false"
+ },
+ "minecraft:birch_leaves": {
+  "waterlogged": "false"
+ },
+ "minecraft:birch_log": {
+  "axis": "y"
+ },
+ "minecraft:cake": {
+  "bites": "0"
+ },
+ "minecraft:campfire": {
+  "signal_fire": "false",
+  "waterlogged": "false"
+ },
+ "minecraft:candle": {
+  "waterlogged": "false"
+ },
+ "minecraft:chain": {
+  "waterlogged": "false"
+ },
+ "minecraft:cherry_leaves": {
+  "waterlogged": "false"
+ },
+ "minecraft:cherry_log": {
+  "axis": "y"
+ },
+ "minecraft:cobblestone_wall": {
+  "east": "none",
+  "north": "none",
+  "south": "none",
+  "up": "true",
+  "waterlogged": "false",
+  "west": "none"
+ },
+ "minecraft:dark_oak_fence": {
+  "east": "false",
+  "north": "false",
+  "south": "false",
+  "waterlogged": "false",
+  "west": "false"
+ },
+ "minecraft:dark_oak_log": {
+  "axis": "y"
+ },
+ "minecraft:dark_oak_slab": {
+  "waterlogged": "false"
+ },
+ "minecraft:dark_oak_stairs": {
+  "half": "bottom",
+  "shape": "straight",
+  "waterlogged": "false"
+ },
+ "minecraft:dark_oak_wood": {
+  "axis": "y"
+ },
+ "minecraft:dark_prismarine_slab": {
+  "type": "bottom",
+  "waterlogged": "false"
+ },
+ "minecraft:deepslate": {
+  "axis": "y"
+ },
+ "minecraft:flowering_azalea_leaves": {
+  "distance": "7",
+  "waterlogged": "false"
+ },
+ "minecraft:light_blue_stained_glass_pane": {
+  "east": "false",
+  "north": "false",
+  "south": "false",
+  "waterlogged": "false",
+  "west": "false"
+ },
+ "minecraft:grass_block": {
+  "snowy": "false"
+ },
+ "minecraft:hanging_roots": {
+  "waterlogged": "false"
+ },
+ "minecraft:iron_bars": {
+  "east": "false",
+  "north": "false",
+  "south": "false",
+  "waterlogged": "false",
+  "west": "false"
+ },
+ "minecraft:jungle_leaves": {
+  "distance": "7",
+  "waterlogged": "false"
+ },
+ "minecraft:jungle_log": {
+  "axis": "y"
+ },
+ "minecraft:jungle_stairs": {
+  "shape": "straight",
+  "waterlogged": "false"
+ },
+ "minecraft:jungle_wood": {
+  "axis": "y"
+ },
+ "minecraft:lantern": {
+  "hanging": "false",
+  "waterlogged": "false"
+ },
+ "minecraft:lectern": {
+  "has_book": "false",
+  "powered": "false"
+ },
+ "minecraft:lever": {
+  "powered": "false"
+ },
+ "minecraft:light": {
+  "waterlogged": "false"
+ },
+ "minecraft:lightning_rod": {
+  "powered": "false",
+  "waterlogged": "false"
+ },
+ "minecraft:oak_door": {
+  "powered": "false"
+ },
+ "minecraft:oak_fence": {
+  "east": "false",
+  "north": "false",
+  "south": "false",
+  "waterlogged": "false",
+  "west": "false"
+ },
+ "minecraft:oak_leaves": {
+  "waterlogged": "false"
+ },
+ "minecraft:oak_log": {
+  "axis": "y"
+ },
+ "minecraft:oak_slab": {
+  "type": "bottom",
+  "waterlogged": "false"
+ },
+ "minecraft:oak_stairs": {
+  "half": "bottom",
+  "shape": "straight",
+  "waterlogged": "false"
+ },
+ "minecraft:ochre_froglight": {
+  "axis": "y"
+ },
+ "minecraft:pearlescent_froglight": {
+  "axis": "y"
+ },
+ "minecraft:podzol": {
+  "snowy": "false"
+ },
+ "minecraft:pointed_dripstone": {
+  "waterlogged": "false"
+ },
+ "minecraft:polished_andesite_stairs": {
+  "half": "bottom",
+  "shape": "straight",
+  "waterlogged": "false"
+ },
+ "minecraft:smoker": {
+  "lit": "false"
+ },
+ "minecraft:smooth_quartz_slab": {
+  "type": "bottom",
+  "waterlogged": "false"
+ },
+ "minecraft:smooth_quartz_stairs": {
+  "half": "bottom",
+  "shape": "straight",
+  "waterlogged": "false"
+ },
+ "minecraft:smooth_sandstone_stairs": {
+  "half": "bottom",
+  "shape": "straight",
+  "waterlogged": "false"
+ },
+ "minecraft:smooth_stone_slab": {
+  "type": "bottom",
+  "waterlogged": "false"
+ },
+ "minecraft:soul_lantern": {
+  "waterlogged": "false"
+ },
+ "minecraft:spruce_fence": {
+  "east": "false",
+  "north": "false",
+  "south": "false",
+  "waterlogged": "false",
+  "west": "false"
+ },
+ "minecraft:spruce_leaves": {
+  "distance": "7",
+  "waterlogged": "false"
+ },
+ "minecraft:spruce_log": {
+  "axis": "y"
+ },
+ "minecraft:spruce_slab": {
+  "type": "bottom",
+  "waterlogged": "false"
+ },
+ "minecraft:spruce_stairs": {
+  "half": "bottom",
+  "shape": "straight",
+  "waterlogged": "false"
+ },
+ "minecraft:spruce_wood": {
+  "axis": "y"
+ },
+ "minecraft:stripped_dark_oak_log": {
+  "axis": "y"
+ },
+ "minecraft:stripped_dark_oak_wood": {
+  "axis": "y"
+ },
+ "minecraft:stripped_jungle_wood": {
+  "axis": "y"
+ },
+ "minecraft:stripped_oak_log": {
+  "axis": "y"
+ },
+ "minecraft:stripped_oak_wood": {
+  "axis": "y"
+ },
+ "minecraft:stripped_spruce_log": {
+  "axis": "y"
+ },
+ "minecraft:stripped_spruce_wood": {
+  "axis": "y"
+ },
+ "minecraft:stripped_warped_stem": {
+  "axis": "y"
+ },
+ "minecraft:verdant_froglight": {
+  "axis": "y"
+ },
+ "minecraft:water": {
+  "level": "0"
+ },
+ "minecraft:waxed_oxidized_cut_copper_slab": {
+  "waterlogged": "false"
+ },
+ "minecraft:waxed_oxidized_cut_copper_stairs": {
+  "half": "bottom",
+  "shape": "straight",
+  "waterlogged": "false"
+ },
+ "minecraft:waxed_weathered_cut_copper_slab": {
+  "type": "bottom",
+  "waterlogged": "false"
+ },
+ "minecraft:waxed_weathered_cut_copper_stairs": {
+  "half": "bottom",
+  "shape": "straight",
+  "waterlogged": "false"
+ }
+}

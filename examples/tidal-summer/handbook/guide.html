@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>[[TITLE]] [[VERSION]] · 游玩指南</title>
+<link rel="icon" href="[[ICON]]">
+<style>
+*{box-sizing:border-box}
+:root{--ink:#112f39;--sea:#075964;--tide:#11737b;--paper:#faf8f0;--foam:#e1eee9;--line:#c9d7d1;--red:#af4023;--sun:#ffad77;--mono:ui-monospace,Consolas,"SFMono-Regular","Noto Sans Mono CJK SC",monospace}
+body{background:var(--paper);color:var(--ink);font:16px/1.8 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;margin:0}
+main,header,footer{width:min(1112px,91%);margin:auto}
+header,header>a,nav,footer,summary,.cue{display:flex;align-items:center}
+header,footer,summary{justify-content:space-between}
+header{min-height:72px;gap:16px}
+header img{width:36px;height:36px;image-rendering:pixelated;border-radius:6px;margin-right:10px}
+a,summary{color:var(--sea);text-underline-offset:.25em;text-decoration-thickness:1px}
+header a,.downloads a{text-decoration:none}
+header>a{font-weight:bold;line-height:1.3;letter-spacing:-.012em}
+nav{gap:clamp(14px,2.3vw,30px);font-size:14px}
+nav a{padding:9px 0}
+a:hover,summary:hover{color:var(--red)}
+a:focus-visible,summary:focus-visible{outline:3px solid #c66524;outline-offset:4px}
+.front{display:grid;grid-template-columns:38% 62%;background:var(--ink);color:var(--paper)}
+.cover{width:100%;height:100%;object-fit:cover;display:block}
+.blurb{padding:clamp(27px,3.4vw,48px);align-self:center}
+.eyebrow,.edition,code,.path,.chapter span,footer,.downloads span{font-family:var(--mono)}
+.eyebrow{color:#94e2d2;letter-spacing:.22em;font-size:13px;font-weight:bold}
+h1{font-size:clamp(30px,3.45vw,42px);line-height:1.13;margin:12px 0 20px;letter-spacing:-.026em;text-wrap:balance;overflow-wrap:anywhere}
+.blurb p{font-size:clamp(15px,1.4vw,17px);color:#e1f3ec;margin:0 0 29px;line-height:1.85}
+.edition{color:#ffe4ab;font-size:13px;border-left:25px solid var(--sun);padding-left:12px;line-height:1.12}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);background:var(--foam);padding:19px 0}
+.stats p{margin:0;text-align:center;color:#275961;font-size:14px}
+.stats p+p{border-left:1px solid #a2c4bd}
+.stats b{display:block;font-size:21px;color:var(--ink);line-height:1.4;font-variant-numeric:tabular-nums}
+section{margin:54px 0;scroll-margin-top:20px}
+h2,h3,p{margin:0}
+h2{font-size:clamp(23px,2.6vw,31px);line-height:1.4;letter-spacing:.02em;margin-bottom:14px}
+h2 em{font:normal .88em Georgia,serif;color:var(--red);margin-right:14px}
+h3{font-size:18px;line-height:1.55;margin-bottom:6px}
+p{margin-bottom:14px}
+.note,.downloads small,figcaption{color:#3d5b60}
+.note,.downloads small{font-size:14px}
+kbd{font:inherit;font-weight:bold;color:var(--sea)}
+code,.path{font-size:.92em;color:var(--sea);overflow-wrap:anywhere}
+code{user-select:all;white-space:normal}
+.grid,.columns,.trip{display:grid}
+.grid{grid-template-columns:repeat(3,1fr);gap:22px;margin-top:22px}
+figure{margin:0}
+figure img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-bottom:3px solid var(--tide)}
+figure:last-child img{border-color:#d86435}
+figcaption{padding-top:12px;font-size:15px;line-height:1.7}
+figcaption h3{color:var(--ink)}
+figcaption span{color:var(--red);margin-right:9px}
+.cue{justify-content:space-between;flex-wrap:wrap;gap:16px 24px;margin-top:26px;padding:20px 26px;background:var(--foam)}
+.cue div{flex:1 1 355px}
+.cue p{margin:0}
+.cue code{font-size:16px;font-weight:bold;border-left:3px solid var(--red);padding-left:16px}
+.columns{grid-template-columns:1fr 1fr;column-gap:7%;row-gap:18px;align-items:start;border-top:1px solid var(--line);padding-top:36px}
+.columns>div{min-width:0}
+.columns h3:not(:first-child){margin-top:22px}
+.steps{list-style:none;padding:0;margin:6px 0 18px}
+.steps li{display:grid;grid-template-columns:6.3em 1fr;gap:10px;line-height:1.75;font-size:15px;padding:9px 0}
+.steps b{color:var(--sea)}
+.downloads{list-style:none;padding:0;margin:15px 0}
+.downloads a{display:grid;grid-template-columns:minmax(0,1fr) max-content max-content 18px;align-items:center;gap:12px;font-size:15px;padding:10px 0;border-bottom:1px solid var(--line)}
+.downloads b{line-height:1.45}
+.downloads i{text-align:right;font-style:normal}
+.downloads li:last-child small{color:var(--red)}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:11px 22px;margin:20px 0;font-size:15px}
+dt,dd{margin:0}
+dt code{white-space:nowrap;font-size:14px;font-weight:bold}
+.fares{border-left:3px solid var(--tide);padding-left:20px}
+.fares dl{margin-top:15px}
+summary{cursor:pointer;font-weight:bold;gap:10px;list-style:none;padding:14px 0}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";color:var(--red);font-size:22px;font-weight:400;line-height:1}
+details[open]>summary:after{content:"−"}
+details{border-bottom:1px solid var(--line)}
+details p{font-size:15px}
+#appendix{padding:0 clamp(17px,2.3vw,30px);background:var(--foam);border:0;scroll-margin-top:16px}
+#appendix>summary{font-size:18px;padding:21px 0}
+.trip{gap:20px;padding-bottom:24px}
+.trip aside{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:5%;border-top:1px solid #bdcfc8;padding-top:22px}
+.chapter{display:grid;grid-auto-flow:column;grid-template-rows:repeat(6,auto);grid-template-columns:1fr 1fr;column-gap:5%;list-style:none;margin:0;padding:0}
+.chapter li{display:grid;grid-template-columns:2em 1fr;gap:10px;font-size:14px;padding:9px 0;line-height:1.65;break-inside:avoid}
+.chapter li+li:not(:nth-child(7)){border-top:1px solid #bdcfc8}
+.chapter span{color:var(--red);font-weight:bold}
+.chapter b{display:block;color:var(--sea);font-size:15px}
+footer{font-size:12px;color:#416269;flex-wrap:wrap;gap:6px 16px;padding:25px 0 38px}
+@media(max-width:880px){
+.front{grid-template-columns:1fr 1.3fr}.blurb{padding:24px}.blurb p{margin-bottom:19px}
+.columns{grid-template-columns:1fr;row-gap:24px}.columns>div+div{margin-top:4px}
+.grid{gap:15px}.trip{gap:24px}.fares{padding-left:16px}
+}
+@media(max-width:680px){
+.front,.trip aside,.grid{grid-template-columns:1fr}.trip aside{gap:12px}.chapter{display:block}.chapter li:nth-child(7){border-top:1px solid #bdcfc8}
+header{flex-wrap:wrap;padding:14px 0 8px;gap:5px}nav{width:100%;justify-content:space-between}header{min-height:60px}header img{width:29px;height:29px;margin-right:7px}
+header>a{font-size:15px}nav{font-size:13px;gap:15px}.cover{height:auto;aspect-ratio:16/8.5}
+h1{font-size:clamp(26px,7.9vw,40px);margin:7px 0 12px}.grid{gap:24px}.cue{gap:9px;padding:17px}
+section{margin:34px 0}.columns{padding-top:26px;row-gap:16px}
+.stats{padding:15px 0}.stats p{font-size:12px;padding:0 5px}.stats b{font-size:clamp(14px,4.7vw,19px)}
+.stats p:first-child{white-space:nowrap}
+.steps li{grid-template-columns:1fr;gap:3px}.downloads a{gap:7px;font-size:14px}
+dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:12px}.trip{gap:12px}
+}
+@media(max-width:420px){
+nav{gap:10px}header{gap:8px}header img{display:none}.stats{grid-template-columns:1.35fr 1fr 1fr}
+.stats b{font-size:14px}.stats p{font-size:11px}.edition{font-size:12px}
+.downloads a{font-size:13px;gap:6px}.downloads small{font-size:12px}
+}
+@media print{
+body{font-size:11pt;background:#fff}header,footer,main{width:100%}nav{display:none}
+section{margin:24px 0}.front{grid-template-columns:1fr 1.2fr}.blurb,.blurb p,.eyebrow,.edition{color:#112f39}
+figure,.cue,.stats,.downloads li,dl{break-inside:avoid}.grid{grid-template-columns:repeat(3,1fr)}
+.columns{grid-template-columns:1fr 1fr;gap:24px}.steps li,dl{grid-template-columns:1fr;gap:4px}
+summary:after{display:none}
+}
+</style>
+</head>
+<body>
+<header>
+  <a href="#home"><img src="[[ICON]]" alt="">[[TITLE]]</a>
+  <nav aria-label="目录"><a href="#walk">出发</a><a href="#install">安装</a><a href="#commands">指令</a><a href="#film">拍摄</a></nav>
+</header>
+<main id="home">
+  <div class="front">
+    <div class="blurb">
+      <div class="eyebrow">单人拍摄整合包</div>
+      <h1>[[TITLE]]</h1>
+      <p>推开木门，沿小径走进后院。<br>那座红滑梯比看起来长得多。</p>
+      <div class="edition">Minecraft [[GAME]]　·　Java 21</div>
+    </div>
+    <img class="cover" src="[[hero]]" alt="水上乐园主景">
+  </div>
+  <div class="stats" aria-label="主线概览">
+    <p><b>约 3 分 18 秒</b>从起滑到落水</p>
+    <p><b>13 次</b>腾空飞跃</p>
+    <p><b>自由视角</b>可选自动运镜</p>
+  </div>
+  <section id="walk">
+    <h2><em>01</em>从客厅走到后院</h2>
+    <p>开门、散步、登台，都由你自己来。上面的时间从起滑算起，想在木台上看多久都行。</p>
+    <div class="grid">
+      <figure>
+        <img src="[[living]]" alt="客厅地毯尽头，灯笼下有一对木门">
+        <figcaption><h3><span>1</span>推开木门</h3>沿着客厅的地毯往前走。到灯笼下，右击任意一扇木门，穿过门廊。</figcaption>
+      </figure>
+      <figure>
+        <img src="[[stairs]]" alt="两排花丛之间的小径通向滑梯的木阶">
+        <figcaption><h3><span>2</span>走上木台</h3>顺着石径走到花丛尽头，沿木阶上台。站在正中，面朝红色滑槽。</figcaption>
+      </figure>
+      <figure>
+        <img src="[[entry]]" alt="站在木台正中看向红色滑槽入口">
+        <figcaption><h3><span>3</span>走进滑槽</h3>按 <kbd>W</kbd> 正常走进去，开始滑动就松开移动键。飞跃时不用按跳跃键。潜行会中断滑行。</figcaption>
+      </figure>
+    </div>
+    <div class="cue">
+      <div><b>想让镜头跟着弯道转？</b><p>切到第一人称，按 <kbd>T</kbd> 输入这条指令并回车。步行时仍由你取景，起滑后才会自动运镜。</p></div>
+      <code>/tidal camera on</code>
+    </div>
+  </section>
+
+  <section id="install" class="columns">
+    <div>
+      <h2><em>02</em>安装到单人游戏</h2>
+      <p>Minecraft Java [[GAME]] · NeoForge [[LOADER]] · Java 21</p>
+      <p>选一种方式安装，然后在单人游戏里打开《[[TITLE]]》。启动器需要填写实例目录时，可用 <span class="path">[[SAVE]]</span>。</p>
+      <ul class="steps">
+        <li><b>导入整合包</b><span>将整合包拖入 PCL，或用其他支持 Modrinth 整合包的启动器导入 <span class="path">[[STEM]].mrpack</span>，等待依赖下载完成。建议使用独立实例。</span></li>
+        <li><b>手动安装</b><span>按上方版本新建实例。将 <span class="path">manual/[[STEM]].zip</span> 里的 <b>mods</b>、<b>saves</b>、<b>config</b> 和 <b>options.txt</b> 合并到新实例根目录，再把清单中的模组放进 <b>mods</b>。</span></li>
+        <li><b>只安装存档</b><span>已有配套模组时，将 <span class="path">map/[[STEM]].zip</span> 里的 <b>[[SAVE]]</b> 文件夹解压到 <b>saves</b>。先备份旧存档，避免覆盖。</span></li>
+      </ul>
+      <p class="note">地图没出现在列表里？检查是否多套了一层文件夹。游戏目录里应有 <span class="path">saves/[[SAVE]]/level.dat</span>。保留完整存档，尤其是 <b>tidal-show.json</b>、<b>data/chunks.dat</b> 和 <b>serverconfig</b>。</p>
+    </div>
+    <div>
+      <h3>手动安装清单</h3>
+      <p class="note">整合包从 Modrinth 和 CurseForge 自动下载以下模组。手动安装时点击名称即可下载。两种安装包都已包含 Waterparked [[PARK]] 和 Tidal Show [[VERSION]]。</p>
+      <ul class="downloads">[[MODS]]</ul>
+      <p class="note">Create Aeronautics 用清单里的 bundled 版。Sable 已带 Veil，Create 已带 Flywheel 和 Ponder。同一模组只装一份。</p>
+    </div>
+  </section>
+
+  <section id="commands" class="columns">
+    <div>
+      <h2><em>03</em>换个视角，再滑一次</h2>
+      <p>按 <kbd>T</kbd> 打开聊天栏，输入指令后按回车。默认可以自由转头，镜头设置不改变速度和落点。</p>
+      <dl>
+        <dt><code>/tidal reset</code></dt><dd>回到客厅，恢复冒险模式，关上木门并重置演出。</dd>
+        <dt><code>/tidal camera on</code></dt><dd>开启第一人称自动运镜。</dd>
+        <dt><code>/tidal camera off</code></dt><dd>恢复自由视角。</dd>
+        <dt><code>/tidal camera</code></dt><dd>切换自动运镜开关。</dd>
+        <dt><code>/tidal free</code></dt><dd>退出滑梯，切换到创造模式飞行参观。</dd>
+        <dt><code>/tidal guide</code></dt><dd>打开简明指引，按 <kbd>Esc</kbd> 返回。</dd>
+      </dl>
+      <p class="note">复位会保留本次游戏的运镜设置。拆改过的方块、消耗的原料和工厂库存不会回滚。想恢复原貌，请退出游戏，备份旧存档，再从原始压缩包解出一份新存档。</p>
+    </div>
+    <div>
+      <div class="fares">
+        <h3>从别处出发</h3>
+        <dl>
+          <dt><code>/tidal train</code></dt><dd>直达海岸车站，从主线的列车段接着滑。</dd>
+          <dt><code>/tidal sky</code></dt><dd>从云港段接着滑，体验 4 次空中飞跃。</dd>
+        </dl>
+        <p>用这两条指令抵达木台后，等栅栏门自动打开。保持初始朝向，按 <kbd>W</kbd> 直走，滑起来再松手。普通步速就够了。</p>
+        <p class="note">列车会自己倒车就位，不用追车。想重试，再输入一次对应的指令。想回客厅，输入 <code>/tidal reset</code>。</p>
+      </div>
+      <details>
+        <summary>走到槽口，为什么还没滑起来？</summary>
+        <p>松开潜行键（默认左 Shift），从木台正中直走进滑槽。刚用过自由飞行的话，先输入 <code>/tidal reset</code> 回到冒险模式。</p>
+        <p>如果滑梯或地图指令缺失，先退出游戏，检查存档和 Tidal Show 是否都是 [[VERSION]]，再核对必需模组。</p>
+      </details>
+    </div>
+  </section>
+
+  <section id="film" class="columns">
+    <div>
+      <h2><em>04</em>从开门拍到落水</h2>
+      <p><b>进入单人存档即开始录制。</b>回放保存在实例的 <span class="path">replay_recordings</span>。只想游玩时，可以在进入存档前关闭单人录制。</p>
+      <p>想让画面全程没有文字，可以在客厅先设好镜头，收起聊天栏，关闭声音字幕和其他模组的屏幕提示。进入地图时界面默认隐藏，按 <kbd>F1</kbd> 切换。沿途不会自动弹出指引。</p>
+      <p>建议第一人称，渲染距离 <b>16 区块</b>，模拟距离 <b>10 区块</b>，粒子设为全部。等窗外的景物加载完整，再开始录屏。开门时可以在门廊停一下，给后院留一个完整的镜头。</p>
+    </div>
+    <div>
+      <details>
+        <summary>光影与远处滑道缺段</summary>
+        <p>先关闭光影和其他调整镜头的模组试滑。想加光影，可以搭配 Sodium 0.8.12、Iris 1.8.14-beta.1 和 Visual Vibrance 0.3.5a。Iris 和光影包需另行安装。将光影包 ZIP 放入 <span class="path">shaderpacks</span>，在游戏里选中它。</p>
+        <p>先检查透过传送门看到的水面和滑道，确认画面完整、流畅再录制。不同显卡和光影设置下的效果可能有差异。</p>
+        <p>整合包和手动包将 Sodium 的区块更新预设为「立即」(Immediate)，让传送门出口附近的地形及时出现。如果实时游玩时帧时间不稳，可试用 Soon，允许延后一帧。</p>
+        <p>整合包和手动包已预设 Flywheel 的 instancing 后端。如果在旧实例里看见远处的滑道断开，可以试用 <code>/flywheel backend flywheel:instancing</code>。</p>
+      </details>
+      <details>
+        <summary>本地回放与 2K 导出</summary>
+        <p>拍摄包会安装 <a href="https://www.curseforge.com/minecraft/mc-mods/reforgedplay-mod">ReForgedPlay 0.3</a> 和 <a href="https://modrinth.com/mod/sable-reforgedplay-compat">Sable ReForgedPlay Compat 1.0.0</a>。单人存档默认在本机自动录制，联机服务器录制已关闭。</p>
+        <p>保存退出，在回放查看器中打开录像，选择普通回放，避开 Quick Mode。先用 <code>/tidal train</code> 或 <code>/tidal sky</code> 试录一段，检查列车、飞艇和游客的动作。</p>
+        <p>保存录像时点「完成」。主菜单点 Realms 右边的回放图标，选中录像并加载。按 <kbd>B</kbd> 打开玩家列表，点自己的名字，按 <kbd>Esc</kbd> 收起列表。若画面贴着角色的脸，重新选中玩家即可。</p>
+        <p>按 <kbd>P</kbd> 暂停或继续，按 <kbd>F1</kbd> 隐藏或恢复界面。设好时间与视角关键帧后，使用 2560 × 1440、60 fps 的导出预设，选择新文件名。导出用带 libx264 的 FFmpeg，需要能从系统 PATH 找到它。导出视频需另行配音。</p>
+        <p>保留录制时的模组版本和配套的 Tidal Show。回放中的游客和演出依赖组件内的布景数据。建议同时保存直接录屏和回放文件。</p>
+        <p><b>分享前检查隐私。</b> 隐藏界面后，回放文件里仍可能有聊天记录。只想分享画面时，可以先导出视频，检查后再发布。</p>
+      </details>
+    </div>
+  </section>
+
+  <details id="appendix">
+    <summary>沿途看点　·　含剧透</summary>
+    <div class="trip">
+      <ol class="chapter">[[CHAPTERS]]</ol>
+      <aside>
+        <div>
+          <h3>再来一趟，换个地方看</h3>
+          <p>主线有 17 对滑梯传送门，其中 4 对藏在黄色回廊里。13 次飞跃之外，还有最后一次落水。经过海岸车站时，把镜头对准弯道，看列车从侧面驶来。</p>
+          <p>后院的两扇门都只允许单向通行。第一扇通往洞穴，第二扇让你从高空滑道回到红滑梯。在池边回头看看，能看到整条红滑梯。</p>
+          <p><b>海底廊道的出口通向云港。</b> 从转台跃上升降台，飞入飞艇，在甲板里盘旋两圈。留意远处的码头，船身转向后，下一段滑道就会出现在眼前。</p>
+        </div>
+        <figure>
+          <img src="[[end]]" alt="从后院的小水池回望红滑梯和小屋">
+          <figcaption>回头看，还是那座红滑梯。</figcaption>
+        </figure>
+      </aside>
+    </div>
+  </details>
+</main>
+<footer><span>CREATE: WATERPARKED　[[PARK]]</span><span>TIDAL SHOW　[[VERSION]]　·　MC [[GAME]]</span></footer>
+</body>
+</html>

@@ -38,6 +38,8 @@ New pairs and existing saves allow travel in both directions by default. Right-c
 
 Only the approach side shows the destination and lets riders through. From the back, riders continue along their original slide. Use the Wrench on the other base to swap the entrance and exit. Turning the exit with an empty hand preserves the entrance setting.
 
+In [Create: Waterparked Trailer Pack](../examples/tidal-summer/README.md), two one-way pairs share the red garden slide. The first sends you to the grotto. The second brings you back from the high flume. Looking back from the pool, you see the garden slide.
+
 ## Move the opening
 
 Right-click the side of the base with a wrench in your main hand, then approach its mount on the slide. Hold the right mouse button over the handle and drag along the tube. You can pick it through the slide wall. Release to save. Sneak and right-click or switch slots to finish. To reverse the connection, put away the wrench and empty your off hand.

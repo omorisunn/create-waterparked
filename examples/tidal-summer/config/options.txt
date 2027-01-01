@@ -1,0 +1,15 @@
+version:3955
+lang:zh_cn
+ao:true
+renderDistance:16
+simulationDistance:10
+fov:0.0
+bobView:false
+soundCategory_music:0.0
+autoJump:false
+showAutosaveIndicator:false
+tutorialStep:none
+graphicsMode:1
+entityDistanceScaling:1.0
+particles:0
+showSubtitles:false

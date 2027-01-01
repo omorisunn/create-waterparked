@@ -1,0 +1,23 @@
+{
+  "block.tidalshow.wallpaper_1": "Wallpaper 1",
+  "block.tidalshow.wallpaper_2": "Wallpaper 2",
+  "block.tidalshow.wallpaper_3": "Wallpaper 3",
+  "block.tidalshow.yellow_carpet": "Yellow Carpet",
+  "block.tidalshow.yellow_ceiling": "Yellow Ceiling",
+  "block.tidalshow.white_tile": "White Tile",
+  "block.tidalshow.led_cover": "Led Cover",
+  "block.tidalshow.led_cover_2": "Led Cover 2",
+  "block.tidalshow.observation_glass": "Observation Glass",
+  "screen.tidalshow.guide.title": "Create: Waterparked Trailer Pack",
+  "screen.tidalshow.guide.door": "Right-click a door. Climb the garden steps.",
+  "screen.tidalshow.guide.start": "Walk into the red slide. Release W as you slide.",
+  "screen.tidalshow.guide.look": "Look freely. No jumping needed. Sneak to stop.",
+  "screen.tidalshow.guide.auto": "Auto camera in first person",
+  "screen.tidalshow.guide.manual": "Return to free look",
+  "screen.tidalshow.guide.reset": "Restart at the house",
+  "screen.tidalshow.guide.free": "Explore in Creative mode",
+  "screen.tidalshow.guide.train": "Main ride from the station",
+  "screen.tidalshow.guide.sky": "Start at the Cloud Harbour airship",
+  "screen.tidalshow.guide.gate": "Wait for the gate to open, then walk straight.",
+  "screen.tidalshow.guide.inventory": "Reset keeps edits and won't restock the factory."
+}

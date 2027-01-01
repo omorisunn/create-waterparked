@@ -1,0 +1,116 @@
+﻿Create: Waterparked Trailer Pack
+Minecraft Java 1.21.1  ·  NeoForge 21.1.248  ·  Java 21  ·  单人地图
+Create: Waterparked 1.1.0-beta  ·  Tidal Show 1.1.0
+
+打开 Create： Waterparked Trailer Pack.html，可离线查看配图和完整指南。
+用 PCL 导入 .mrpack 后新建独立实例。若需手填实例目录名，请使用 Create Waterparked Trailer Pack。
+
+拍摄提示
+  进入单人存档时默认在本机自动录制。若只想游玩，可在进入世界前关闭单人录制。
+  联机服务器录制默认关闭。保存退出时点「完成」，在主菜单点 Realms 右边的回放图标。
+  选中录像并加载。按 B 打开玩家列表，点自己的名字，按 Esc 收起列表。
+  若画面贴着角色的脸，可重新选中玩家。P 暂停或继续，F1 隐藏或恢复界面。
+  回放文件位于 replay_recordings，分享前请检查聊天内容和玩家信息。
+
+第一次来
+  1  顺着客厅的地毯走到灯笼下，右击打开木门。
+  2  穿过门廊，沿花丛间的小径走上木阶。开门和登台都由你自己控制。
+  3  对准红色滑槽中央，按 W 正常走进去。开始滑动后松开移动键。
+     飞跃时不用按跳跃键。潜行（默认左 Shift）会中断滑行。
+
+  主线从起滑到落回后院水池约 3 分 18 秒，沿途有 17 对传送门、13 次飞跃。
+  开门、散步和登台的时间另算。实际用时会随起滑速度和游戏运行情况变化。
+  默认可以自由转头。想让镜头跟着弯道转？切到第一人称，输入 /tidal camera on。
+  步行时仍由你取景。自动运镜只在滑行时生效，不改变速度和落点。
+
+再滑一次
+  按 T 打开聊天栏，输入指令后按回车。按 F1 可以显示或隐藏界面。
+
+  /tidal reset        回到客厅，恢复冒险模式，关上木门并重置演出
+  /tidal camera on    开启第一人称自动运镜
+  /tidal camera off   恢复自由视角
+  /tidal camera       切换自动运镜开关
+  /tidal free         退出滑梯，切换到创造模式飞行参观
+  /tidal guide        打开简明指引，按 Esc 返回
+
+  复位保留本次游戏的运镜设置。拆改过的方块、消耗的原料和工厂库存不会回滚。
+  要恢复原貌，请退出游戏，备份旧存档，再从原始压缩包解出一份新存档。
+
+从别处出发
+  /tidal train        直达海岸车站，从主线的列车段接着滑
+  /tidal sky          直达云港，从主线的转台、升降台和飞艇段接着滑
+
+  用这两条指令抵达木台后，等栅栏门自动打开。保持初始朝向，按 W 直走，
+  滑起来再松手。普通步速就够了。海岸车站的列车会倒车就位，不用追车。
+  云港的 4 次飞跃已计入主线。离开飞艇后会接上高空滑道，最后回到后院。
+  后院的两扇门都是单向的。从池边往回看，只能看到红滑梯。
+  任何时候都可以输入 /tidal reset 返回客厅。
+
+安装  ·  任选一种
+  整合包    用支持 Modrinth 整合包的启动器导入 .mrpack，等依赖下载完成。
+  手动包    按页首版本新建游戏实例，将 manual 文件夹内的 ZIP 解压，连同 options.txt 一起
+            合并到新实例根目录，再按下方清单安装模组。
+  仅存档    已装好配套模组时，将 map 文件夹内 ZIP 中的 Create Waterparked Trailer Pack 解压到 saves。
+            请先备份旧存档，不要直接覆盖。
+
+  随包的 config/fml.toml 让 Create Deco 和 Aeronautics 在 Create 之后初始化。
+  请新建独立实例，已有自定义启动配置时请先备份。
+
+  进入单人游戏，打开《Create: Waterparked Trailer Pack》。存档与 Tidal Show 均使用 1.1.0。
+  如果列表中没有地图，检查 saves/Create Waterparked Trailer Pack/level.dat 是否存在。
+  保留完整存档，尤其是 tidal-show.json、data/chunks.dat 和 serverconfig。
+
+拍摄前
+  进入地图时界面默认隐藏，沿途不弹出指引。先在客厅选好运镜模式，收起聊天栏，
+  关闭声音字幕和其他模组的屏幕提示。建议第一人称，渲染距离 16 区块，
+  模拟距离 10 区块，粒子设为全部。等窗外景物加载完整再开始录屏。
+  整合包和手动包将 Sodium 的区块更新预设为「立即」(Immediate)，避免穿门后近景迟到。
+  若实时游玩时帧时间不稳，可试用 Soon，允许延后一帧。
+  如果远处的滑道有缺口，可试用 /flywheel backend flywheel:instancing。
+
+  光影    先关闭光影试滑，再按需搭配 Sodium 0.8.12、Iris 1.8.14-beta.1
+          和 Visual Vibrance 0.3.5a。将光影包 ZIP 放入 shaderpacks。
+          先看看传送门内的水面和滑道是否完整，确认画面流畅再录制。
+
+  回放    整合包会安装 ReForgedPlay 0.3 和 Sable ReForgedPlay Compat 1.0.0。
+          进入存档即录制。选择普通回放，避开 Quick Mode。可先用 /tidal train
+          或 /tidal sky 试录一段，检查移动装置和游客能否正常回放。
+          保留录制时的模组版本和配套的 Tidal Show，另存一份直接录屏。
+          回放文件可能包含聊天内容，分享前请检查。
+
+  导出    以第一人称跟随录制玩家，设置时间和视角关键帧。导出预设为 2560 × 1440，
+          60 fps，H.264，CRF 16。请使用新文件名。若未检测到 FFmpeg，请安装含
+          libx264 的版本，并加入系统 PATH。成片另行配音。
+  本包默认无光影。想启用光影时需另装 Iris 和光影包。
+
+手动安装清单
+  整合包会自动下载下列模组。手动包和整合包均已包含 Waterparked 和 Tidal Show。
+  Sable 已含 Veil，Create 已含 Flywheel 和 Ponder。Create Aeronautics 选 bundled 版。
+  同一模组只装一份。下载地址和校验值也保存在 dependencies.json。
+
+  必需    Create 6.0.10
+  https://cdn.modrinth.com/data/LNytGWDc/versions/UjX6dr61/create-1.21.1-6.0.10.jar
+
+  必需    Kotlin for Forge 5.14.0
+  https://cdn.modrinth.com/data/ordsPcFz/versions/v0NdfFtE/kotlinforforge-5.14.0-all.jar
+
+  必需    Sable 2.0.3
+  https://cdn.modrinth.com/data/T9PomCSv/versions/1L6XJqnY/sable-neoforge-1.21.1-2.0.3.jar
+
+  必需    Simulated Coasters 0.1.5
+  https://cdn.modrinth.com/data/W1ZUfWdr/versions/PGhQoSBq/simulatedcoasters-0.1.5.jar
+
+  必需    Create Aeronautics 1.3.3
+  https://cdn.modrinth.com/data/oWaK0Q19/versions/demX2roU/create-aeronautics-bundled-1.21.1-1.3.3.jar
+
+  必需    Create Deco 2.1.3
+  https://cdn.modrinth.com/data/sMvUb4Rb/versions/qrcMVoBD/createdeco-2.1.3.jar
+
+  推荐    Sodium 0.8.12
+  https://cdn.modrinth.com/data/AANobbMI/versions/S3DUMfBo/sodium-neoforge-0.8.12%2Bmc1.21.1.jar
+
+  拍摄    ReForgedPlay 0.3
+  https://mediafilez.forgecdn.net/files/6942/967/reforgedplaymod-1.21.1-0.3.jar
+
+  拍摄    Sable ReForgedPlay Compat 1.0.0
+  https://cdn.modrinth.com/data/n5DHyhc5/versions/8BohHA51/sablereforgedplay-1.21.1-1.0.0.jar

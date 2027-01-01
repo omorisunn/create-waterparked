@@ -1,0 +1,17 @@
+{
+  "recording": {
+    "recordSingleplayer": true,
+    "recordServer": false,
+    "autoStartRecording": true,
+    "indicator": false,
+    "autoPostProcess": true,
+    "renameDialog": true
+  },
+  "replay": {
+    "showChat": false,
+    "showServerIPs": false
+  },
+  "core": {
+    "notifications": false
+  }
+}

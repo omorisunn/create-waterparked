@@ -1,0 +1,7 @@
+# Keep curved slide segments visible from distant camera angles.
+backend = "flywheel:instancing"
+limitUpdates = true
+workerThreads = -1
+
+[flw_backends]
+lightSmoothness = "SMOOTH"

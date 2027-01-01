@@ -1,0 +1,22 @@
+// From the Waterparked project, run with --no-configuration-cache.
+// This init script is optional. It never adds the show to the base mod.
+gradle.projectsEvaluated {
+    def project = gradle.rootProject
+    def parkJar = project.tasks.named('jar')
+    def cp = project.sourceSets.main.compileClasspath
+    def output = project.layout.buildDirectory.file('tidal/classpath.txt')
+    project.tasks.register('tidalClasspath') {
+        group = 'build'
+        description = 'Export the development classpath and Waterparked for the standalone Tidal Show example'
+        dependsOn(parkJar)
+        inputs.files(cp)
+        inputs.file(parkJar.flatMap { it.archiveFile })
+        outputs.file(output)
+        doLast {
+            def out = output.get().asFile
+            out.parentFile.mkdirs()
+            out.setText(cp.asPath + File.pathSeparator + parkJar.get().archiveFile.get().asFile.absolutePath, 'UTF-8')
+            logger.lifecycle("Tidal Show classpath saved to " + out)
+        }
+    }
+}

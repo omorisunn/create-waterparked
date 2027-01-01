@@ -1,0 +1,148 @@
+{
+  "formatVersion": 1,
+  "game": "minecraft",
+  "versionId": "1.1.0",
+  "name": "Create: Waterparked Trailer Pack",
+  "summary": "单人拍摄整合包，进入存档即开始录制回放。主线约 3 分 18 秒，含 17 对传送门和 13 次飞跃。可从家中自由步行入滑，也可从车站或云港出发。",
+  "files": [
+    {
+      "path": "mods/create-1.21.1-6.0.10.jar",
+      "fileSize": 19123767,
+      "hashes": {
+        "sha1": "0e97e49837bed766e6f28a4c95b04885d6acc353",
+        "sha512": "11cc8fc049d2f67f6548c7abfada6b82a3adb5c7ca410a742de04bbca76e03862c518721b88d806f6e6d768a4d68531fdb903a85859b25d1484d550cc7bafd4b"
+      },
+      "env": {
+        "client": "required",
+        "server": "unsupported"
+      },
+      "downloads": [
+        "https://cdn.modrinth.com/data/LNytGWDc/versions/UjX6dr61/create-1.21.1-6.0.10.jar"
+      ]
+    },
+    {
+      "path": "mods/kotlinforforge-5.14.0-all.jar",
+      "fileSize": 7545646,
+      "hashes": {
+        "sha1": "85b436c4fcbb72515ead36e164afae7f92411216",
+        "sha512": "d57d343ec737e4f2eef21a5e06a946b68c5694db4bc379f39e241a153ef134bb1d40c5871a0ba5e6379cde9dc8b5993945092807503fd22a21c9c3036c47f913"
+      },
+      "env": {
+        "client": "required",
+        "server": "unsupported"
+      },
+      "downloads": [
+        "https://cdn.modrinth.com/data/ordsPcFz/versions/v0NdfFtE/kotlinforforge-5.14.0-all.jar"
+      ]
+    },
+    {
+      "path": "mods/sable-neoforge-1.21.1-2.0.3.jar",
+      "fileSize": 12889000,
+      "hashes": {
+        "sha1": "f3ba9a497122ba29d9e94ebe6f9a3a3aaa5fa756",
+        "sha512": "c13c4da086001c205361905cd3a6c59a76e3c7d4c082265aaf3baf2fd30c79808f6634bca89aba29db5c096aa7da4066f76454093c306c3ae91c6c0d4d63ae0d"
+      },
+      "env": {
+        "client": "required",
+        "server": "unsupported"
+      },
+      "downloads": [
+        "https://cdn.modrinth.com/data/T9PomCSv/versions/1L6XJqnY/sable-neoforge-1.21.1-2.0.3.jar"
+      ]
+    },
+    {
+      "path": "mods/simulatedcoasters-0.1.5.jar",
+      "fileSize": 1892119,
+      "hashes": {
+        "sha1": "4d3381b781a1129f793358b8ae13e0abcd2e655b",
+        "sha512": "1fd31aaac63755e7cdf76de1498c9e0b38973977e66aaf49e380774ec30a1b09834f1c44e3e9ccc965403d440e4cafc46bce42f83307979bf790b6689d3cfb1f"
+      },
+      "env": {
+        "client": "required",
+        "server": "unsupported"
+      },
+      "downloads": [
+        "https://cdn.modrinth.com/data/W1ZUfWdr/versions/PGhQoSBq/simulatedcoasters-0.1.5.jar"
+      ]
+    },
+    {
+      "path": "mods/sodium-neoforge-0.8.12+mc1.21.1.jar",
+      "fileSize": 1291418,
+      "hashes": {
+        "sha1": "762251ab3d6825d5accfd89c3f02f1145376105e",
+        "sha512": "2a689e1b1e16acc790c011b42ec21958956207c3b49cb99cb5c006e639786adf1cc36559f9840e2c1d27485c00da9712d34020fa4279eb6810eaa54bf20b19b0"
+      },
+      "env": {
+        "client": "required",
+        "server": "unsupported"
+      },
+      "downloads": [
+        "https://cdn.modrinth.com/data/AANobbMI/versions/S3DUMfBo/sodium-neoforge-0.8.12%2Bmc1.21.1.jar"
+      ]
+    },
+    {
+      "path": "mods/create-aeronautics-bundled-1.21.1-1.3.3.jar",
+      "fileSize": 33133981,
+      "hashes": {
+        "sha1": "fc2757dad6ac888fc7624865d8ad2d2e02fad8f3",
+        "sha512": "e28026fd6447b997f2c9b81c1d939094cf26c5c8572c6194b65282106f17257729efaecec670d0f2c84c6d7b2160102b08abb4e5822cf0fc01a4f4c74e5640a8"
+      },
+      "env": {
+        "client": "required",
+        "server": "unsupported"
+      },
+      "downloads": [
+        "https://cdn.modrinth.com/data/oWaK0Q19/versions/demX2roU/create-aeronautics-bundled-1.21.1-1.3.3.jar"
+      ]
+    },
+    {
+      "path": "mods/createdeco-2.1.3.jar",
+      "fileSize": 3328498,
+      "hashes": {
+        "sha1": "93d9eff58b46c6953e907d071e6be4e3ce07be38",
+        "sha512": "c536662f9d47ad57a37419165ded14835b23ad6c3e82a920298ecd7ee074244b0b6062ef9cc7ea4501ddd35919a840faccd7fc64e43eb8df31e12076681c3c0d"
+      },
+      "env": {
+        "client": "required",
+        "server": "unsupported"
+      },
+      "downloads": [
+        "https://cdn.modrinth.com/data/sMvUb4Rb/versions/qrcMVoBD/createdeco-2.1.3.jar"
+      ]
+    },
+    {
+      "path": "mods/reforgedplaymod-1.21.1-0.3.jar",
+      "fileSize": 17406874,
+      "hashes": {
+        "sha1": "0e7d8794fb81756e58d8559fc3ab88abc9b6d511",
+        "sha512": "c75532fc88638097c03647df131378c12a0ac343693fb5617790ff65c32eba033740951123bfd1e3c9e2e83f42f417bbb47cb14721c68198a7684661a1471d1f"
+      },
+      "env": {
+        "client": "required",
+        "server": "unsupported"
+      },
+      "downloads": [
+        "https://mediafilez.forgecdn.net/files/6942/967/reforgedplaymod-1.21.1-0.3.jar"
+      ]
+    },
+    {
+      "path": "mods/sablereforgedplay-1.21.1-1.0.0.jar",
+      "fileSize": 7097,
+      "hashes": {
+        "sha1": "faeb493ac18996a1e6debf3fe03d9a3afe35d89f",
+        "sha512": "c0965b53b7a4e238a04d6666a4b72aa32fc0cd3533929f2494225407c742134235eb92bcb29d680717e5067fe271d8a7b115e32a8b842dcececaf44c6e1ef5f1"
+      },
+      "env": {
+        "client": "required",
+        "server": "unsupported"
+      },
+      "downloads": [
+        "https://cdn.modrinth.com/data/n5DHyhc5/versions/8BohHA51/sablereforgedplay-1.21.1-1.0.0.jar"
+      ]
+    }
+  ],
+  "dependencies": {
+    "minecraft": "1.21.1",
+    "neoforge": "21.1.248"
+  }
+}

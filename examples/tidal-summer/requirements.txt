@@ -1,0 +1,5 @@
+# Tested with CPython 3.12
+nbtlib==2.0.4
+numpy==2.3.5
+# Connected hull generation and spatial clearance checks
+scipy==1.17.0

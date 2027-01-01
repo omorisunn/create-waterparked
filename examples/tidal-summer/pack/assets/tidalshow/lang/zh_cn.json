@@ -1,0 +1,23 @@
+{
+  "block.tidalshow.wallpaper_1": "旧黄墙纸",
+  "block.tidalshow.wallpaper_2": "踢脚线墙纸",
+  "block.tidalshow.wallpaper_3": "压边墙纸",
+  "block.tidalshow.yellow_carpet": "蜂蜜色地毯",
+  "block.tidalshow.yellow_ceiling": "格栅天花板",
+  "block.tidalshow.white_tile": "泳池白瓷砖",
+  "block.tidalshow.led_cover": "长条灯罩",
+  "block.tidalshow.led_cover_2": "方格灯罩",
+  "block.tidalshow.observation_glass": "观景玻璃",
+  "screen.tidalshow.guide.title": "Create: Waterparked Trailer Pack",
+  "screen.tidalshow.guide.door": "右击木门，沿后院小径走上木台。",
+  "screen.tidalshow.guide.start": "对准红色滑槽正中走进去，起滑后松开移动键。",
+  "screen.tidalshow.guide.look": "默认可自由转头。飞跃不用跳，潜行会中断滑行。",
+  "screen.tidalshow.guide.auto": "开启第一人称自动运镜",
+  "screen.tidalshow.guide.manual": "恢复自由视角",
+  "screen.tidalshow.guide.reset": "回到客厅，重置演出",
+  "screen.tidalshow.guide.free": "切换到创造模式飞行参观",
+  "screen.tidalshow.guide.train": "从主线的海岸车站出发",
+  "screen.tidalshow.guide.sky": "从主线的云港飞艇段出发",
+  "screen.tidalshow.guide.gate": "直达车站或云港时，等栅栏门打开再按 W 直走。",
+  "screen.tidalshow.guide.inventory": "复位会保留方块改动，不会补回消耗的库存。"
+}

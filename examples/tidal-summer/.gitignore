@@ -1,0 +1,6 @@
+work/
+__pycache__/
+*.py[cod]
+.venv/
+lighting/cache-*/
+.ruff_cache/

@@ -1,0 +1,30 @@
+{
+  "variants": {
+    "facing=down": {
+      "model": "tidalshow:block/led_cover"
+    },
+    "facing=up": {
+      "model": "tidalshow:block/led_cover",
+      "x": 180
+    },
+    "facing=north": {
+      "model": "tidalshow:block/led_cover",
+      "x": 270
+    },
+    "facing=east": {
+      "model": "tidalshow:block/led_cover",
+      "x": 270,
+      "y": 90
+    },
+    "facing=south": {
+      "model": "tidalshow:block/led_cover",
+      "x": 270,
+      "y": 180
+    },
+    "facing=west": {
+      "model": "tidalshow:block/led_cover",
+      "x": 270,
+      "y": 270
+    }
+  }
+}

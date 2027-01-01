@@ -1,0 +1,5 @@
+# These add-ons look up Create's items and blocks in their constructors.
+# Order them after Create in this instance without disabling any dependency.
+[dependencyOverrides]
+createdeco = ["+create"]
+aeronautics = ["+create"]
